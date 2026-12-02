@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { TRASH, type Txn } from './lib/types';
 import { BALL, binAt, handTop, pickTarget, rectOf, throwTxn, type Rect } from './fx';
 import { addPaper, removePaper, type Paper } from './paper';
+import { RH, RW } from './lib/receiptTexture';
 import { useStore } from './store';
 import { shoot } from './sport';
 import { setUI } from './store';
@@ -19,7 +20,7 @@ export interface DragSession {
   color: string;
   rect: Rect;
   grab: { x: number; y: number };
-  /** The sheet that crumples into a ball on pickup (cards only; a new crumple every drag). */
+  /** The sheet that crumples into a ball on pickup (a new crumple every drag). */
   paper: Paper | null;
 }
 
@@ -30,7 +31,7 @@ interface DragStore {
   target: string | null;
   /** Ghost flying back to where it came from after a drop on nothing. */
   returning: boolean;
-  /** A dragged card is crumpled into a ball. */
+  /** The dragged receipt is crumpled into a ball. */
   crumpled: boolean;
   /** The paper is perfectly flat, so the crisp card is shown instead of the canvas. */
   flat: boolean;
@@ -48,7 +49,7 @@ export const useDrag = create<DragStore>(() => ({
 
 /** Pose the dragged paper: the flat sheet under the grab point, the ball centered on the pointer. */
 function posePaper(paper: Paper, rect: Rect, grab: { x: number; y: number }, x: number, y: number, tiltDeg: number) {
-  paper.flat = { cx: x - grab.x + rect.w / 2, cy: y - grab.y + rect.h / 2, w: rect.w, h: rect.h, rot: (tiltDeg * Math.PI) / 180 };
+  paper.flat = { ...paper.flat, cx: x - grab.x + rect.w / 2, cy: y - grab.y + rect.h / 2, rot: (tiltDeg * Math.PI) / 180 };
   paper.center = { x, y };
 }
 
@@ -126,16 +127,16 @@ export function beginDrag(
       document.body.classList.add('is-dragging');
       setUI({ keyboard: false });
       opts.onStart?.();
-      let paper: Paper | null = null;
-      if (opts.variant === 'card') {
-        paper = addPaper(opts.txn, rect, { radius: BALL * 0.42 });
-        paper.hidden = true;
-        paper.pTarget = 1;
-        paper.onFlat = (flat) => {
-          paper!.hidden = flat;
-          useDrag.setState({ flat });
-        };
-      }
+      // A card is a flat sheet; a row out of a bin's list is a folded receipt that starts half crumpled.
+      const row = opts.variant === 'row';
+      const sheet = row ? { x: rect.x + rect.w / 2 - RW / 2, y: rect.y + rect.h / 2 - RH / 2, w: RW, h: RH } : rect;
+      const paper = addPaper(opts.txn, sheet, { p: row ? 0.55 : 0, radius: BALL * 0.42 });
+      paper.hidden = !row;
+      paper.pTarget = 1;
+      paper.onFlat = (flat) => {
+        paper.hidden = flat;
+        useDrag.setState({ flat });
+      };
       useDrag.setState({
         session: {
           txn: opts.txn,
@@ -148,11 +149,10 @@ export function beginDrag(
         },
         returning: false,
         crumpled: false,
-        flat: true,
+        flat: !row,
       });
     }
     const v = velocity();
-    const crumpled = opts.variant === 'card';
     shown = resolveTarget(ev.clientX, ev.clientY, false);
     const tilt = Math.max(-14, Math.min(14, v.x / 90));
     const { session } = useDrag.getState();
@@ -163,7 +163,7 @@ export function beginDrag(
       pos: { x: ev.clientX, y: ev.clientY },
       tilt,
       target: shown,
-      crumpled,
+      crumpled: true,
     });
   };
 
@@ -225,14 +225,15 @@ export function beginDrag(
     const home = { x: rect.x + session.grab.x, y: rect.y + session.grab.y };
     useDrag.setState({ returning: true, target: null, crumpled: false, pos: home, tilt: 0 });
     if (paper && paper.p > 0) {
-      paper.pTarget = 0;
+      // A card smooths out on the way back; a row stays a ball and drops back into the list.
+      paper.pTarget = opts.variant === 'card' ? 0 : paper.p;
       const from = { ...paper.center };
       const t0 = performance.now();
       const glide = (now: number) => {
         const k = Math.min(1, (now - t0) / 240);
         const e = 1 - (1 - k) ** 3;
         posePaper(paper, rect, session.grab, from.x + (home.x - from.x) * e, from.y + (home.y - from.y) * e, 0);
-        if (k < 1 || paper.p > 0) requestAnimationFrame(glide);
+        if (k < 1 || paper.p > (paper.pTarget ?? 0)) requestAnimationFrame(glide);
         else {
           removePaper(paper);
           useDrag.setState({ session: null, returning: false, flat: true });

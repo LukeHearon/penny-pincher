@@ -11,7 +11,7 @@ export function DragLayer() {
   const { session, pos, tilt, returning, flat } = useDrag();
   if (!session) return null;
   const { rect, grab, txn, variant } = session;
-  const show = variant === 'row' || flat;
+  const show = flat;
   const style: CSSProperties = {
     width: rect.w,
     height: rect.h,
