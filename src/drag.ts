@@ -30,7 +30,8 @@ interface DragStore {
 export const useDrag = create<DragStore>(() => ({ session: null, pos: { x: 0, y: 0 }, tilt: 0, target: null, returning: false }));
 
 function overHand(x: number, y: number) {
-  const el = handEl.current;
+  // The whole bottom strip (hand plus its side columns) accepts cards back.
+  const el = handEl.current?.closest('.hand-area') ?? handEl.current;
   if (!el) return false;
   const r = el.getBoundingClientRect();
   return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;

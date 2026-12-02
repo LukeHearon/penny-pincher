@@ -31,7 +31,7 @@ export function Tween({ value, format }: { value: number; format: (v: number) =>
   return <>{format(shown)}</>;
 }
 
-const whole = (v: number) => money(v, { round: Math.abs(v) >= 1000_00 });
+const whole = (v: number) => money(v, { round: true });
 
 export function Scoreboard() {
   const month = useStore((s) => s.ui.month);
@@ -43,7 +43,7 @@ export function Scoreboard() {
 
   return (
     <div className="scoreboard">
-      <div className="stat">
+      <div className="stat" data-tip={`Budget ${money(sum.budget)}${sum.carryIn ? `\nCarried in ${money(sum.carryIn, { signed: true })}` : ''}`}>
         <label>Budget</label>
         <div className="stat-value">
           <Tween value={sum.budget} format={whole} />
@@ -60,7 +60,7 @@ export function Scoreboard() {
         )}
       </div>
       <div className="stat-op">−</div>
-      <div className="stat">
+      <div className="stat" data-tip={`Spent ${money(sum.spent)} (filed transactions only)`}>
         <label>Spent</label>
         <div className="stat-value">
           <Tween value={sum.spent} format={whole} />
@@ -72,10 +72,10 @@ export function Scoreboard() {
         )}
       </div>
       <div className="stat-op">=</div>
-      <div className={`stat surplus ${surplusPositive ? 'pos' : 'neg'}`}>
+      <div className={`stat surplus ${surplusPositive ? 'pos' : 'neg'}`} data-tip={`${surplusPositive ? 'Surplus' : 'Deficit'} ${money(sum.surplus, { signed: true })}`}>
         <label>{surplusPositive ? 'Surplus' : 'Deficit'}</label>
         <div className="stat-value big">
-          <Tween value={sum.surplus} format={(v) => money(v, { signed: true, round: Math.abs(v) >= 1000_00 })} />
+          <Tween value={sum.surplus} format={(v) => money(v, { signed: true, round: true })} />
         </div>
       </div>
       <button

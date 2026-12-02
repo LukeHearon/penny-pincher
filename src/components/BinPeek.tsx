@@ -45,7 +45,7 @@ export function BinPeek({
           {binLabel(binId, state.bins)}
         </span>
         <span className="peek-total">
-          {rows.length} · {money(total)}
+          {rows.length} · {total < 0 ? `+${money(-total)}` : money(total)}
         </span>
       </div>
       <div className="peek-list">

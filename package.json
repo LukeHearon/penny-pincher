@@ -5,11 +5,12 @@
   "description": "Throw your card transactions into monthly budget bins.",
   "type": "module",
   "scripts": {
+    "start": "node server/index.mjs",
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
-    "preview": "vite preview",
+    "build": "vite build",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "check": "tsc --noEmit && vitest run"
   },
   "dependencies": {
     "idb-keyval": "^6.3.0",
@@ -24,5 +25,8 @@
     "typescript": "5.9",
     "vite": "^5.4.21",
     "vitest": "^2.1.9"
+  },
+  "engines": {
+    "node": ">=18"
   }
 }
