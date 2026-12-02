@@ -48,5 +48,3 @@ and don't mix unrelated changes in one commit. You can commit to the current bra
   Use `PENNY_DATA_DIR=/some/tmp npm run dev` instead.
 - **Launcher.** `launcher/tool.json` and `launcher/icon.svg` are the committed launcher config. The Tools launcher only reads
   the gitignored `.tool/` folder, so copy them there to list the app.
-- **Design decisions.** `OPEN_QUESTIONS.md` records the decisions the user made about budgets, rollover, suggestions and other behavior.
-  Check it before you change any of that behavior.
