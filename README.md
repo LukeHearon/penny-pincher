@@ -71,8 +71,7 @@ back to storing everything in the browser's IndexedDB.
 - **Budgets**: with no budget yet, the app opens a setup guide (name, first month, income, cards,
   bins with recurring items, card categories). Click the budget name at the top left to switch
   budgets or make a new one.
-- **The month's money**: income + last month's leftover (rollover, automatic from the budget's
-  first month) + extra cash. Money in uses the same path as a cost: start the amount with a plus
+- **The month's money**: income + last month's leftover (if it was rolled over) + extra cash. Money in uses the same path as a cost: start the amount with a plus
   sign (+50 for a gift, a sale, a refund, a savings contribution) in a bin's **+** popup or the
   New transaction dialog. A plain number is a cost. Money in that belongs to no bin goes to
   *Extra cash* in the dialog's bin list.
@@ -97,6 +96,9 @@ back to storing everything in the browser's IndexedDB.
   date, amount). Hover one to unfold the whole receipt; click
   it to send it back to the queue, or drag it to another bin, the trash, or the hand. The **+** on
   a bin adds a custom transaction there.
+- **Roll over**: the switch at the bottom right sends the month's leftover (or overspend) into
+  next month. It is off by default, so a month keeps its leftover. Switch it off again to take the
+  money back.
 - **Bins keep or pool**: each bin's leftover goes to the general surplus, or (*Leftover stays
   here*, ⤵) carries into the same bin next month so it accumulates.
 - **Savings bins** hold money. A + receipt puts money in; a cost is paid out of the savings. The

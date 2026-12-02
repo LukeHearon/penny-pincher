@@ -3,6 +3,7 @@ import { useMonthSummary } from '../derived';
 import { useStore } from '../store';
 import { money } from '../lib/money';
 import { addMonths, monthLabel } from '../lib/dates';
+import { setRollover } from '../actions';
 
 /** Number that eases to its new value (used for the totals). */
 export function Tween({ value, format }: { value: number; format: (v: number) => string }) {
@@ -35,6 +36,7 @@ const whole = (v: number) => money(v, { round: true });
 export function Scoreboard({ onCash }: { onCash: (rect: DOMRect, mode: 'add' | 'peek') => void }) {
   const month = useStore((s) => s.ui.month);
   const startMonth = useStore((s) => s.state.startMonth);
+  const rolls = useStore((s) => !!s.state.rollover[month]);
   const sum = useMonthSummary(month);
   const prev = addMonths(month, -1);
   const positive = sum.left >= 0;
@@ -42,7 +44,11 @@ export function Scoreboard({ onCash }: { onCash: (rect: DOMRect, mode: 'add' | '
   const tip = [
     `Available ${money(sum.available)}`,
     `Income ${money(sum.income)}`,
-    month > startMonth ? `Rolled over from ${monthLabel(prev, 'short')} ${money(sum.rollover, { signed: true })}` : `Budget starts ${monthLabel(startMonth, 'short')}: nothing rolls in`,
+    month <= startMonth
+      ? `Budget starts ${monthLabel(startMonth, 'short')}: nothing rolls in`
+      : sum.rollover !== 0
+        ? `Rolled over from ${monthLabel(prev, 'short')} ${money(sum.rollover, { signed: true })}`
+        : `Nothing rolled over from ${monthLabel(prev, 'short')}`,
     `Extra cash ${money(sum.cash, { signed: true })}`,
   ].join('\n');
 
@@ -78,7 +84,7 @@ export function Scoreboard({ onCash }: { onCash: (rect: DOMRect, mode: 'add' | '
         </div>
       </div>
       <div className="stat-op">=</div>
-      <div className={`stat surplus ${positive ? 'pos' : 'neg'}`} data-tip={`${positive ? 'Left' : 'Over'} ${money(sum.left, { signed: true })}\nRolls into ${monthLabel(addMonths(month, 1), 'short')}`}>
+      <div className={`stat surplus ${positive ? 'pos' : 'neg'}`} data-tip={`${positive ? 'Left' : 'Over'} ${money(sum.left, { signed: true })}\n${rolls ? 'Rolls into' : 'Stays here, not rolled into'} ${monthLabel(addMonths(month, 1), 'short')}`}>
         <label>{positive ? 'Left' : 'Over'}</label>
         <div className="stat-value big">
           <Tween value={sum.left} format={(v) => money(v, { signed: true, round: true })} />
@@ -88,5 +94,44 @@ export function Scoreboard({ onCash }: { onCash: (rect: DOMRect, mode: 'add' | '
         </div>
       </div>
     </div>
+  );
+}
+
+/**
+ * Bottom-bar switch: send this month's leftover (or overspend) into next month, or take it back.
+ * Off by default, so a month keeps its leftover until you roll it over.
+ */
+export function RolloverToggle() {
+  const month = useStore((s) => s.ui.month);
+  const on = useStore((s) => !!s.state.rollover[month]);
+  const sum = useMonthSummary(month);
+  const next = monthLabel(addMonths(month, 1), 'short');
+  const amount = money(sum.left, { signed: true, round: true });
+  return (
+    <button
+      className={`rollover-toggle ${on ? 'on' : ''} ${sum.left < 0 ? 'neg' : ''}`}
+      role="switch"
+      aria-checked={on}
+      onClick={() => setRollover(month, !on)}
+      data-tip={
+        on
+          ? `${amount} rolled into ${next}. Click to take it back.`
+          : `Send what's ${sum.left < 0 ? 'over' : 'left'} (${amount}) into ${next}. You can take it back.`
+      }
+    >
+      <label>Roll over</label>
+      <span className="ro-switch">
+        <span className="ro-knob" />
+      </span>
+      <span className="ro-sub">
+        {on ? (
+          <>
+            {amount} → {next}
+          </>
+        ) : (
+          <>stays in {monthLabel(month, 'short')}</>
+        )}
+      </span>
+    </button>
   );
 }

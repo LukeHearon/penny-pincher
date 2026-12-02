@@ -54,6 +54,11 @@ export function binBudget(state: Pick<AppState, 'budgets' | 'startMonth'>, idx: 
   return { base, cash, carried, total: base + cash + carried };
 }
 
+/** Is the bin on the board in this month? (Not archived, and not a one-month bin of another month.) */
+export function binLive(bin: Bin, month: Month): boolean {
+  return !bin.archived && (!bin.month || bin.month === month);
+}
+
 /** Budget for a bin in a month: the latest month-specific entry at or before it, else the bin's default. */
 export function budgetFor(state: Pick<AppState, 'budgets'>, bin: Bin, month: Month): Cents {
   const entries = state.budgets[bin.id];
@@ -209,7 +214,7 @@ function monthBase(state: AppState, idx: SpendIndex, month: Month, withPlanned =
   let spent = 0;
   for (const bin of state.bins) {
     if (bin.kind !== 'spend') continue;
-    if (withPlanned && !bin.archived) planned += binBudget(state, idx, bin, month).total;
+    if (withPlanned && binLive(bin, month)) planned += binBudget(state, idx, bin, month).total;
     spent += monthOutflow(idx, bin, month);
   }
   const cash = -(idx.get(CASH)?.get(month) ?? 0);
@@ -217,14 +222,19 @@ function monthBase(state: AppState, idx: SpendIndex, month: Month, withPlanned =
 }
 
 /**
- * Leftover rolled into `month`: every month from the budget's start passes its
- * leftover (income + rollover + cash - spent) on to the next one.
+ * Leftover rolled into `month`. A month whose rollover is turned on (state.rollover) passes its
+ * leftover (income + what rolled in + cash - spent) on to the next month; other months keep it.
  */
 export function rolloverInto(state: AppState, idx: SpendIndex, month: Month): Cents {
   if (!state.startMonth || month <= state.startMonth) return 0;
-  let roll = 0;
+  const prev = addMonths(month, -1);
+  if (!state.rollover[prev]) return 0;
+  // Walk back to the first month of the unbroken chain of rolled months that ends at `prev`.
+  let from = prev;
   let guard = 0;
-  for (let m = state.startMonth; m < month && guard++ < 1200; m = addMonths(m, 1)) {
+  while (from > state.startMonth && state.rollover[addMonths(from, -1)] && guard++ < 1200) from = addMonths(from, -1);
+  let roll = 0;
+  for (let m = from; m < month; m = addMonths(m, 1)) {
     const { income, cash, spent } = monthBase(state, idx, m);
     roll = income + cash + roll - spent;
   }
@@ -245,7 +255,7 @@ export function summarize(state: AppState, idx: SpendIndex, month: Month, txns: 
   }
   const zero: BinBudget = { base: 0, cash: 0, carried: 0, total: 0 };
   const stats: BinStat[] = state.bins.map((bin) => {
-    const parts = bin.kind === 'spend' && !bin.archived ? binBudget(state, idx, bin, month) : zero;
+    const parts = bin.kind === 'spend' && binLive(bin, month) ? binBudget(state, idx, bin, month) : zero;
     const spent = idx.get(bin.id)?.get(month) ?? 0;
     const saved = bin.saving ? -spent : 0;
     const balance = bin.saving ? savingsBalance(idx, bin.id, month) : 0;

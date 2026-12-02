@@ -71,6 +71,8 @@ export interface Bin {
    * lower it. Its budget is a monthly target, and its balance carries over from month to month.
    */
   saving?: boolean;
+  /** A one-month bin (a wedding, a move): it only exists in this month. Missing = every month. */
+  month?: Month;
   archived?: boolean;
 }
 
@@ -247,7 +249,9 @@ export interface AppState {
   recurring: Recurring[];
   /** Transaction id -> split parts (the original is replaced by the parts). */
   splits: Record<string, SplitPart[]>;
-  /** Legacy (before automatic rollover): ignored. */
+  /** Months whose leftover (or overspend) rolls into the next month. Other months keep theirs. */
+  rollover: Record<Month, true>;
+  /** Legacy (before the rollover toggle): ignored. */
   carry?: Record<Month, boolean>;
   settings: Settings;
 }

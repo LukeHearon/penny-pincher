@@ -600,6 +600,16 @@ export function setStartMonth(month: string) {
   commit('start month', (s) => ({ ...s, startMonth: month }));
 }
 
+/** Turn a month's rollover on (its leftover goes into the next month) or off (the month keeps it). */
+export function setRollover(month: string, on: boolean) {
+  commit(on ? 'rolled over' : 'took back rollover', (s) => {
+    const rollover = { ...s.rollover };
+    if (on) rollover[month] = true;
+    else delete rollover[month];
+    return { ...s, rollover };
+  });
+}
+
 export function renameBudget(name: string) {
   commit('renamed budget', (s) => ({ ...s, name }), { coalesce: 'budget-name' });
 }

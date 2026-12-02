@@ -1191,6 +1191,82 @@ body.is-dragging .bin-add {
   color: var(--dim);
   white-space: nowrap;
 }
+/* Bottom-bar switch that rolls the month's leftover into the next month. */
+.rollover-toggle {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 10px;
+  background: none;
+  color: var(--dim);
+  cursor: pointer;
+  transition: transform 0.28s var(--spring), background 0.2s;
+}
+.rollover-toggle:hover {
+  background: rgba(255, 255, 255, 0.04);
+  transform: translateY(-2px);
+}
+.rollover-toggle:active {
+  transform: scale(0.94);
+}
+.rollover-toggle label {
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  cursor: inherit;
+}
+.ro-switch {
+  position: relative;
+  width: 38px;
+  height: 20px;
+  border-radius: 10px;
+  background: #2a2738;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.5);
+  transition: background 0.25s;
+}
+.ro-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #8d88a2;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+  transition: transform 0.4s var(--spring), background 0.25s, width 0.2s;
+}
+.rollover-toggle:active .ro-knob {
+  width: 20px;
+}
+.rollover-toggle.on .ro-switch {
+  background: color-mix(in srgb, var(--good) 35%, #2a2738);
+}
+.rollover-toggle.on .ro-knob {
+  transform: translateX(18px);
+  background: var(--good);
+}
+.rollover-toggle.on:active .ro-knob {
+  transform: translateX(14px);
+}
+.rollover-toggle.on.neg .ro-switch {
+  background: color-mix(in srgb, var(--bad) 35%, #2a2738);
+}
+.rollover-toggle.on.neg .ro-knob {
+  background: var(--bad);
+}
+.ro-sub {
+  font-size: 11px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.rollover-toggle.on .ro-sub {
+  color: var(--muted);
+  animation: tick 0.35s var(--spring);
+}
 .deck-count {
   width: 64px;
   height: 84px;

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useDerived, useQueue } from '../derived';
 import { useStore, setUI, openModal, setMonth, setView } from '../store';
 import { CASH, TRASH, type Txn } from '../lib/types';
-import { Scoreboard } from './Scoreboard';
+import { RolloverToggle, Scoreboard } from './Scoreboard';
 import { Fan, SportToggle } from './Sport';
 import { useSport } from '../sport';
 import { Board } from './Board';
@@ -239,6 +239,7 @@ export function SortView() {
         />
         <div className="hand-side right">
           <UnsortedStat month={month} count={queue.length} amount={queue.reduce((a, t) => a + t.amount, 0)} others={otherMonths.map((m) => [m, unsortedByMonth.get(m) ?? 0] as const)} />
+          <RolloverToggle />
         </div>
       </div>
       {pop?.kind === 'peek' && (

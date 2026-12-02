@@ -103,6 +103,7 @@ export function createDefaultState(): AppState {
     manual: [],
     recurring: [],
     splits: {},
+    rollover: {},
     settings: defaultSettings(),
   };
 }
@@ -135,6 +136,7 @@ export function normalizeState(raw: unknown): AppState {
     manual: arr(d.manual, []),
     recurring: arr(d.recurring, []),
     splits: obj(d.splits, {}),
+    rollover: obj(d.rollover, {}),
     settings: { ...base.settings, ...obj(d.settings, {}) },
   };
   return (d.version ?? 2) < 3 ? migrateSavings(out) : out;

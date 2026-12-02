@@ -61,9 +61,10 @@ describe('budget', () => {
     expect(s.left).toBe(s.available - 8000);
   });
 
-  it('rolls each month\'s leftover into the next, from the start month', () => {
+  it('rolls a month\'s leftover into the next only when its rollover is on', () => {
     const d = createDefaultState();
     d.startMonth = '2025-05';
+    d.rollover = { '2025-04': true, '2025-05': true, '2025-06': true };
     d.income = [{ id: 'i', name: 'Pay', amount: 100000 }];
     const txns = [
       t('2025-04-10', 99999, 'groceries'),
@@ -82,6 +83,26 @@ describe('budget', () => {
     expect(june.cash).toBe(3000);
     expect(june.available).toBe(108000);
     expect(june.left).toBe(6000);
+    // Turned off for May: May keeps its leftover, and June starts the chain again.
+    d.rollover = { '2025-06': true };
+    expect(rolloverInto(d, idx, '2025-06')).toBe(0);
+    // June: 1000 income + 30 cash - 1020 spent = +10
+    expect(rolloverInto(d, idx, '2025-07')).toBe(1000);
+    d.rollover = {};
+    expect(rolloverInto(d, idx, '2025-07')).toBe(0);
+  });
+
+  it('counts a one-month bin only in its month', () => {
+    const d = createDefaultState();
+    d.bins = [...d.bins, { id: 'wed', name: 'Wedding', groupId: 'other', budget: 300000, kind: 'spend', month: '2025-06' }];
+    const txns = [t('2025-06-04', 120000, 'wed')];
+    const idx = buildSpendIndex(txns);
+    const june = summarize(d, idx, '2025-06', txns);
+    const july = summarize(d, idx, '2025-07', txns);
+    expect(june.planned - july.planned).toBe(300000);
+    expect(june.stats.find((x) => x.bin.id === 'wed')!.left).toBe(180000);
+    expect(july.stats.find((x) => x.bin.id === 'wed')!.budget).toBe(0);
+    expect(normalizeState(d).bins.find((b) => b.id === 'wed')!.month).toBe('2025-06');
   });
 
   it('keeps leftovers in "keep" bins and adds cash set aside for a bin', () => {
