@@ -6,10 +6,10 @@ import { keyLabel } from '../lib/keys';
 import { isLight } from '../lib/colors';
 import { useStore } from '../store';
 import { BinPile } from './BinPile';
+import { TOTE } from '../scene/view';
 
-/** Inside of a tote (bin size minus the rim), where the paper balls lie. */
-const PILE_W = 144;
-const PILE_H = 90;
+/** Width of a bin on the board (its 3D tote is fitted to this). */
+const BIN_W = 160;
 
 /** Animates a number toward its target, holding until any card still in flight has landed. */
 export function useLandedValue(binId: string, value: number, live = true) {
@@ -142,13 +142,6 @@ function BinTileImpl({
       onContextMenu={(e) => onMenu(bin.id, e)}
       data-tip={tip(stat, spent, count, fixed, isIgnore)}
     >
-      <div className="tote-front" />
-      <div className="tote-in">
-        <div className="tote-floor" />
-      </div>
-      <div className="tote-pile">
-        <BinPile binId={bin.id} worldKey={`${bin.id}|${month}`} items={items} width={PILE_W} height={PILE_H} live={!ghost} />
-      </div>
       <div key={catching} className={`bin-inner ${catching ? 'catch' : ''}`}>
         <div className="bin-top">
           {bin.hotkey && <kbd className={`bin-key ${keyboard && armed ? 'show' : ''}`}>{keyLabel(bin.hotkey)}</kbd>}
@@ -158,45 +151,49 @@ function BinTileImpl({
           </span>
           {fixed && <span className="bin-fixed">↻</span>}
           {bin.rollover === 'keep' && !bin.saving && <span className="bin-fixed" data-tip="Keeps its leftover">⤵</span>}
-        </div>
-        {isIgnore ? (
-          <div className="bin-amount small">
-            {count}
-            <small> item{count === 1 ? '' : 's'}</small>
-          </div>
-        ) : saving ? (
-          <div className="bin-amount">
-            {saved < 0 ? '−' : ''}
-            {money(Math.abs(saved), { round: true })}
-            <small> / {money(stat.budget, { round: true })}</small>
-          </div>
-        ) : (
-          <div className="bin-amount">
-            {money(Math.abs(left), { round: true })}
-            <small>{over ? ' over' : ' left'}</small>
-          </div>
-        )}
-        <div className="bin-sub">
-          {isIgnore ? (
-            <span>not budgeted</span>
-          ) : saving ? (
-            <span className="bin-balance">
-              {balance < 0 ? '−' : ''}
-              {money(Math.abs(balance), { round: true })} total
-            </span>
-          ) : (
-            <span>
-              {money(spent, { round: true })} / {money(stat.budget, { round: true })}
-            </span>
-          )}
           {!isIgnore && count > 0 && <span className="bin-count">{count}</span>}
         </div>
+        <div className="bin-line">
+          {isIgnore ? (
+            <div className="bin-amount small">
+              {count}
+              <small> item{count === 1 ? '' : 's'}</small>
+            </div>
+          ) : saving ? (
+            <div className="bin-amount">
+              {saved < 0 ? '−' : ''}
+              {money(Math.abs(saved), { round: true })}
+              <small> / {money(stat.budget, { round: true })}</small>
+            </div>
+          ) : (
+            <div className="bin-amount">
+              {money(Math.abs(left), { round: true })}
+              <small>{over ? ' over' : ' left'}</small>
+            </div>
+          )}
+          <div className="bin-sub">
+            {isIgnore ? (
+              <span>not budgeted</span>
+            ) : saving ? (
+              <span className="bin-balance">
+                {balance < 0 ? '−' : ''}
+                {money(Math.abs(balance), { round: true })} total
+              </span>
+            ) : (
+              <span>
+                {money(spent, { round: true })} / {money(stat.budget, { round: true })}
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
+      <BinPile binId={bin.id} worldKey={`${bin.id}|${month}`} items={items} model={TOTE} color={color} width={BIN_W} live={!ghost}>
         {!isIgnore && (
           <div className="bin-meter">
             <div />
           </div>
         )}
-      </div>
+      </BinPile>
       {!ghost && (
         <button
           className="bin-add"

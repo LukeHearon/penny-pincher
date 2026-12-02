@@ -1,16 +1,18 @@
 import { crumple, type Ball } from './lib/crumple';
 import { ballSprite } from './paper';
+import type { Model } from './scene/view';
 
 /**
  * The paper balls lying in each bin: one per transaction, kept for good. Each bin is a small 3D
- * world seen from the front and above: x runs across the bin, y runs from the back wall toward
- * you, z is height above the floor. Balls fall under gravity, rest on the floor and on each
- * other (paper catches, so they stack into a mound), and stay inside the walls until the pile
- * rises over the rim. A thrown ball drops in where it was aimed: the middle of the bin for a
- * key press, the release point for a drag.
+ * world: x runs across the bin, y from the back wall toward you, z is height above the floor
+ * (all in the units of the bin's 3D model, see scene/view.ts). Balls fall under gravity, rest
+ * on the floor and on each other (paper catches, so they stack into a mound), and stay inside
+ * the sloped walls until the pile rises over the rim. A thrown ball drops in where it was aimed:
+ * the middle of the bin for a key press, the release point for a drag.
  *
  * Positions live here (not in React) so they survive re-renders, month changes and the list
- * opening; a bin's canvas draws them and asks for steps while anything is still moving.
+ * opening. The 3D scene (scene/renderer.ts) draws them and steps the live worlds while
+ * anything is moving.
  */
 
 export interface Body {
@@ -23,50 +25,46 @@ export interface Body {
   py: number;
   pz: number;
   r: number;
-  /** Sprite angle on screen, degrees. */
+  /** Turn for the 2D sprite (the list fly-up), degrees. */
   rot: number;
   ball: Ball;
   credit: boolean;
 }
 
-/** Shape of a bin's inside, in screen pixels of its canvas (before any zoom). */
-export interface Geom {
-  /** Interior width and height on screen. */
-  w: number;
-  h: number;
-  /** Height of the visible inner face of the back wall at the top of the interior. */
-  back: number;
-  shape: 'box' | 'round';
-  /** Height of the walls (world units). Defaults to the back wall's visible height. */
-  rim?: number;
-}
-
-export interface World extends Geom {
+export interface World {
+  model: Model;
   bodies: Map<string, Body>;
-  /** Floor depth (world units, back to front). */
-  depth: number;
   /** Steps since the last movement. */
   quiet: number;
   /** Bodies being shown in the open list instead of the bin. */
   lifted: boolean;
   /** Time not yet simulated, seconds. */
   acc: number;
+  /** Bumped whenever bodies are added or removed or shown/hidden, so the scene redraws. */
+  rev: number;
 }
 
-/** Margin around the interior that balls may spill into. */
-export const SPILL = 12;
-/** Height on screen per unit of z. */
-const HZ = 0.8;
-/** Screen height per unit of depth. */
-const KY = 0.6;
+/**
+ * How a bin's world maps to the screen, set by the 3D scene for each live bin.
+ * Screen points are client (CSS) pixels.
+ */
+export interface View {
+  /** Screen point of a world point, and screen pixels per world unit there. */
+  toScreen(x: number, y: number, z: number): { x: number; y: number; scale: number };
+  /** World point at height z under a screen point (null if the view ray misses). */
+  fromScreen(sx: number, sy: number, z: number): { x: number; y: number } | null;
+  /** The bin's slot on screen. */
+  rect(): DOMRect;
+}
+
 const G = 1400;
 const DT = 1 / 120;
 
 const worlds = new Map<string, World>();
 /** Where a thrown ball comes in (world coordinates), by transaction. */
 const landings = new Map<string, { x: number; y: number; z: number; t: number; vz: number }>();
-/** Canvas of each bin, to convert between pile and screen coordinates. */
-export const pileCanvases = new Map<string, HTMLCanvasElement>();
+/** The screen mapping of each live world. */
+export const views = new Map<string, View>();
 /** The live world of each bin (this month's), for aiming throws. */
 export const liveKeys = new Map<string, string>();
 
@@ -79,44 +77,57 @@ function hash(s: string): number {
 /** Bigger amounts make bigger balls (log scale), within reason. */
 export function radiusFor(amount: number): number {
   const d = Math.abs(amount) / 100;
-  return Math.max(5, Math.min(11, 5 + Math.log10(1 + d) * 2.2));
+  return Math.max(7, Math.min(14, 7 + Math.log10(1 + d) * 2.6));
 }
 
-const rimOf = (w: World) => w.rim ?? w.back / HZ;
-
-export function worldFor(key: string, geom?: Geom): World {
+export function worldFor(key: string, model?: Model): World {
   let w = worlds.get(key);
   if (!w) {
-    const g = geom ?? { w: 144, h: 90, back: 16, shape: 'box' as const };
-    w = { ...g, depth: 1, bodies: new Map(), quiet: 0, lifted: false, acc: 0 };
+    if (!model) throw new Error(`no world ${key}`);
+    w = { model, bodies: new Map(), quiet: 0, lifted: false, acc: 0, rev: 0 };
     worlds.set(key, w);
   }
-  if (geom) Object.assign(w, geom);
-  w.depth = w.shape === 'round' ? w.w : (w.h - w.back) / KY;
+  if (model) w.model = model;
   return w;
 }
 
-/** World point -> canvas point (CSS px inside the pile canvas, which starts SPILL before the interior). */
-export function project(w: World, x: number, y: number, z: number): { x: number; y: number } {
-  const k = w.shape === 'round' ? (w.h - w.back) / w.depth : KY;
-  return { x: SPILL + x, y: SPILL + w.back + y * k - z * HZ };
+export function getWorld(key: string): World | undefined {
+  return worlds.get(key);
 }
 
-/** Perspective: things higher up are a little closer, so a little bigger. */
-const sizeAt = (z: number) => 1 + Math.max(0, z) / 260;
-
-function inside(w: World, x: number, y: number, r: number): boolean {
-  if (w.shape === 'round') return Math.hypot(x - w.w / 2, y - w.depth / 2) <= w.w / 2 - r * 0.5;
-  return x >= 0 && x <= w.w && y >= 0 && y <= w.depth;
+/** Half the inside width and depth at height z (the walls slope out toward the rim). */
+function halfAt(m: Model, z: number): { hw: number; hd: number } {
+  const k = Math.max(0, Math.min(1, z / m.rim));
+  return { hw: (m.floorW + (m.topW - m.floorW) * k) / 2, hd: (m.floorD + (m.topD - m.floorD) * k) / 2 };
 }
 
-function canvasScale(key: string, w: World): { rect: DOMRect; s: number } | null {
-  const canvas = pileCanvases.get(key);
-  if (!canvas) return null;
-  const rect = canvas.getBoundingClientRect();
-  if (!rect.width) return null;
-  return { rect, s: rect.width / (w.w + SPILL * 2) };
+/** Is (x, y) over the opening? */
+function overOpening(m: Model, x: number, y: number): boolean {
+  const dx = x - m.topW / 2;
+  const dy = y - m.topD / 2;
+  if (m.shape === 'round') return Math.hypot(dx, dy) <= m.topW / 2;
+  return Math.abs(dx) <= m.topW / 2 && Math.abs(dy) <= m.topD / 2;
 }
+
+/** Keep (x, y) within the floor, r in from the walls. */
+function clampFloor(m: Model, x: number, y: number, r: number): { x: number; y: number } {
+  const cx = m.topW / 2;
+  const cy = m.topD / 2;
+  if (m.shape === 'round') {
+    const dx = x - cx;
+    const dy = y - cy;
+    const d = Math.hypot(dx, dy);
+    const max = m.floorW / 2 - r;
+    return d > max ? { x: cx + (dx / d) * max, y: cy + (dy / d) * max } : { x, y };
+  }
+  return {
+    x: Math.max(cx - m.floorW / 2 + r, Math.min(cx + m.floorW / 2 - r, x)),
+    y: Math.max(cy - m.floorD / 2 + r, Math.min(cy + m.floorD / 2 - r, y)),
+  };
+}
+
+/** Height a thrown ball comes in at, above the rim. */
+const dropHeight = (m: Model) => m.rim + (m.shape === 'round' ? 34 : 44);
 
 /**
  * Plan where a thrown ball comes in: above the middle of the bin, or above a release point.
@@ -125,55 +136,39 @@ function canvasScale(key: string, w: World): { rect: DOMRect; s: number } | null
 export function planDrop(binId: string, txnId: string, amount: number, release?: { x: number; y: number }): { x: number; y: number; r: number } | null {
   const key = liveKeys.get(binId);
   const w = key ? worlds.get(key) : undefined;
-  const cs = key && w ? canvasScale(key, w) : null;
-  if (!key || !w || !cs) return null;
+  const v = key ? views.get(key) : undefined;
+  if (!key || !w || !v) return null;
+  const m = w.model;
   const r = radiusFor(amount);
-  const z = rimOf(w) + 46;
+  const z = dropHeight(m);
   const seed = hash(txnId);
-  let x = w.w / 2 + ((seed % 100) / 100 - 0.5) * 6;
-  let y = w.depth / 2 + (((seed >> 8) % 100) / 100 - 0.5) * 6;
+  // Not every throw lands dead centre.
+  let x = m.topW / 2 + ((seed % 100) / 100 - 0.5) * m.floorW * 0.45;
+  let y = m.topD / 2 + (((seed >> 8) % 100) / 100 - 0.5) * m.floorD * 0.45;
   if (release) {
-    const k = w.shape === 'round' ? (w.h - w.back) / w.depth : KY;
-    x = (release.x - cs.rect.left) / cs.s - SPILL;
     // The release point is where the ball is, high above its spot on the floor.
-    y = ((release.y - cs.rect.top) / cs.s - SPILL - w.back + z * HZ) / k;
+    const p = v.fromScreen(release.x, release.y, z);
+    if (p) ({ x, y } = p);
   }
-  x = Math.max(r, Math.min(w.w - r, x));
-  y = Math.max(r, Math.min(w.depth - r, y));
-  if (w.shape === 'round') {
-    const dx = x - w.w / 2;
-    const dy = y - w.depth / 2;
-    const d = Math.hypot(dx, dy);
-    const max = w.w / 2 - r;
-    if (d > max) {
-      x = w.w / 2 + (dx / d) * max;
-      y = w.depth / 2 + (dy / d) * max;
-    }
-  }
+  ({ x, y } = clampFloor(m, x, y, r));
   landings.set(txnId, { x, y, z, t: performance.now(), vz: -260 });
-  const pt = project(w, x, y, z);
-  return { x: cs.rect.left + pt.x * cs.s, y: cs.rect.top + pt.y * cs.s, r: r * sizeAt(z) * cs.s };
+  const pt = v.toScreen(x, y, z);
+  return { x: pt.x, y: pt.y, r: r * pt.scale };
 }
 
 /** A ball that touched down on its own (sport mode) at a screen point: it drops from just above. */
 export function markLanding(txnId: string, x: number, y: number) {
-  for (const [binId, key] of liveKeys) {
+  for (const key of liveKeys.values()) {
     const w = worlds.get(key);
-    const cs = w ? canvasScale(key, w) : null;
-    if (!w || !cs) continue;
-    const lx = (x - cs.rect.left) / cs.s - SPILL;
-    const ly = (y - cs.rect.top) / cs.s - SPILL;
-    if (lx < -SPILL || ly < -SPILL || lx > w.w + SPILL || ly > w.h + SPILL) continue;
-    const k = w.shape === 'round' ? (w.h - w.back) / w.depth : KY;
-    const z = rimOf(w) + 10;
-    landings.set(txnId, {
-      x: Math.max(6, Math.min(w.w - 6, lx)),
-      y: Math.max(6, Math.min(w.depth - 6, (ly - w.back + z * HZ) / k)),
-      z,
-      t: performance.now(),
-      vz: -120,
-    });
-    void binId;
+    const v = views.get(key);
+    if (!w || !v) continue;
+    const rr = v.rect();
+    const pad = rr.width * 0.08;
+    if (x < rr.left - pad || x > rr.right + pad || y < rr.top - pad || y > rr.bottom + pad) continue;
+    const z = w.model.rim + 10;
+    const p = v.fromScreen(x, y, z) ?? { x: w.model.topW / 2, y: w.model.topD / 2 };
+    const c = clampFloor(w.model, p.x, p.y, 6);
+    landings.set(txnId, { x: c.x, y: c.y, z, t: performance.now(), vz: -120 });
     return;
   }
 }
@@ -182,8 +177,9 @@ export function markLanding(txnId: string, x: number, y: number) {
  * Match the world to the bin's transactions: new ones drop in (where they were aimed, or in
  * the middle), removed ones disappear. First-time contents are laid out already at rest.
  */
-export function syncWorld(key: string, items: { id: string; amount: number }[], geom: Geom): boolean {
-  const world = worldFor(key, geom);
+export function syncWorld(key: string, items: { id: string; amount: number }[], model: Model): boolean {
+  const world = worldFor(key, model);
+  const m = world.model;
   const ids = new Set(items.map((i) => i.id));
   let changed = false;
   for (const id of [...world.bodies.keys()]) {
@@ -205,14 +201,13 @@ export function syncWorld(key: string, items: { id: string; amount: number }[], 
       landings.delete(it.id);
     } else if (fresh) {
       // Already lying here: scatter over the floor and let them settle (in the setup below).
-      x = r + ((seed % 1000) / 1000) * (world.w - 2 * r);
-      y = r + (((seed >> 10) % 1000) / 1000) * (world.depth - 2 * r);
+      ({ x, y } = clampFloor(m, m.topW / 2 + ((seed % 1000) / 1000 - 0.5) * m.floorW, m.topD / 2 + (((seed >> 10) % 1000) / 1000 - 0.5) * m.floorD, r));
       z = r + (n++ % 6) * r * 1.6;
       vz = 0;
     } else {
-      x = world.w / 2 + ((seed % 100) / 100 - 0.5) * 8;
-      y = world.depth / 2 + (((seed >> 8) % 100) / 100 - 0.5) * 8;
-      z = rimOf(world) + 30;
+      x = m.topW / 2 + ((seed % 100) / 100 - 0.5) * 8;
+      y = m.topD / 2 + (((seed >> 8) % 100) / 100 - 0.5) * 8;
+      z = dropHeight(m) - 10;
       vz = -150;
     }
     world.bodies.set(it.id, {
@@ -230,7 +225,10 @@ export function syncWorld(key: string, items: { id: string; amount: number }[], 
     });
     changed = true;
   }
-  if (changed) world.quiet = 0;
+  if (changed) {
+    world.quiet = 0;
+    world.rev++;
+  }
   if (fresh) {
     for (let i = 0; i < 360; i++) substep(world);
     for (const b of world.bodies.values()) (b.px = b.x), (b.py = b.y), (b.pz = b.z);
@@ -240,11 +238,10 @@ export function syncWorld(key: string, items: { id: string; amount: number }[], 
 
 function substep(world: World) {
   const bodies = [...world.bodies.values()];
-  const rim = rimOf(world);
-  const { w, depth } = world;
-  const cx = w / 2;
-  const cy = depth / 2;
-  const R = w / 2;
+  const m = world.model;
+  const rim = m.rim;
+  const cx = m.topW / 2;
+  const cy = m.topD / 2;
   // Integrate (Verlet, with a little air drag).
   for (const b of bodies) {
     const vx = (b.x - b.px) * 0.996;
@@ -296,8 +293,8 @@ function substep(world: World) {
       }
     }
     for (const b of bodies) {
-      const inIt = inside(world, b.x, b.y, b.r);
-      const floor = (inIt ? 0 : rim) + b.r * 0.85;
+      const inIt = overOpening(m, b.x, b.y);
+      const floor = (inIt ? 0 : rim + 2) + b.r * 0.85;
       if (b.z < floor) {
         b.z = floor;
         // Paper doesn't bounce, and it catches on the floor.
@@ -305,21 +302,22 @@ function substep(world: World) {
         b.x = b.px + (b.x - b.px) * 0.5;
         b.y = b.py + (b.y - b.py) * 0.5;
       }
-      // Walls hold balls in until they're above the rim.
-      const low = b.z - b.r * 0.6 < rim;
-      const out = low ? 0 : SPILL * 0.8;
-      if (world.shape === 'round') {
+      // The sloped walls hold balls in. Above the rim the pile still keeps to the opening: it
+      // mounds up rather than spilling off the bin.
+      const above = b.z - b.r * 0.6 >= rim;
+      const { hw, hd } = above ? { hw: m.topW / 2 + b.r * 0.5, hd: m.topD / 2 + b.r * 0.5 } : halfAt(m, Math.max(0, b.z - b.r * 0.5));
+      if (m.shape === 'round') {
         const dx = b.x - cx;
         const dy = b.y - cy;
         const d = Math.hypot(dx, dy) || 0.01;
-        const max = R - b.r + out;
+        const max = hw - b.r * 0.9;
         if (d > max) {
           b.x = cx + (dx / d) * max;
           b.y = cy + (dy / d) * max;
         }
       } else {
-        b.x = Math.max(b.r - out, Math.min(w - b.r + out, b.x));
-        b.y = Math.max(b.r - out, Math.min(depth - b.r + out, b.y));
+        b.x = Math.max(cx - hw + b.r * 0.9, Math.min(cx + hw - b.r * 0.9, b.x));
+        b.y = Math.max(cy - hd + b.r * 0.9, Math.min(cy + hd - b.r * 0.9, b.y));
       }
     }
   }
@@ -339,74 +337,22 @@ export function step(world: World, dt: number): boolean {
   return moving || world.quiet < 10;
 }
 
-/** Draw a world into its canvas: shadows on the floor, then balls from back to front. */
-export function drawWorld(world: World, canvas: HTMLCanvasElement, dpr: number) {
-  const g = canvas.getContext('2d');
-  if (!g) return;
-  g.setTransform(dpr, 0, 0, dpr, 0, 0);
-  g.clearRect(0, 0, canvas.width / dpr, canvas.height / dpr);
-  if (world.lifted) return;
-  const rim = rimOf(world);
-  const list = [...world.bodies.values()].sort((a, b) => a.y + a.z * 1.3 - (b.y + b.z * 1.3));
-  const round = world.shape === 'round';
-  const k = round ? (world.h - world.back) / world.depth : KY;
-  const opening = () => {
-    // The can's mouth, for balls still below the rim.
-    g.beginPath();
-    g.ellipse(SPILL + world.w / 2, SPILL + world.h / 2, world.w / 2, world.h / 2, 0, 0, Math.PI * 2);
-  };
-  if (round) {
-    g.save();
-    opening();
-    g.clip();
-  }
-  for (const b of list) {
-    const lift = Math.max(0, b.z - b.r);
-    const s = project(world, b.x, b.y, 0);
-    g.fillStyle = `rgba(0,0,0,${Math.max(0.05, 0.32 - lift / 220)})`;
-    g.beginPath();
-    g.ellipse(s.x + 1.5, s.y, b.r * (1 + lift / 120), b.r * k * (1 + lift / 120), 0, 0, Math.PI * 2);
-    g.fill();
-  }
-  if (round) g.restore();
-  for (const b of list) {
-    const clip = round && b.z - b.r < rim;
-    if (clip) {
-      g.save();
-      opening();
-      g.clip();
-    }
-    const c = project(world, b.x, b.y, b.z);
-    const r = b.r * sizeAt(b.z);
-    const sp = ballSprite(b.ball, b.r, dpr);
-    const d = r * 2.4;
-    g.save();
-    g.translate(c.x, c.y);
-    g.rotate((b.rot * Math.PI) / 180);
-    g.drawImage(sp, -d / 2, -d / 2, d, d);
-    g.restore();
-    if (clip) g.restore();
-  }
-}
-
 /** Screen position and radius of a ball (for the fly-up into the list). */
 export function ballOnScreen(key: string, txnId: string): { x: number; y: number; r: number; rot: number; ball: Ball; sr: number } | null {
   const world = worlds.get(key);
   const b = world?.bodies.get(txnId);
-  const cs = world ? canvasScale(key, world) : null;
-  if (!world || !cs || !b) return null;
-  const c = project(world, b.x, b.y, b.z);
-  return { x: cs.rect.left + c.x * cs.s, y: cs.rect.top + c.y * cs.s, r: b.r * sizeAt(b.z) * cs.s, rot: b.rot, ball: b.ball, sr: b.r };
+  const v = views.get(key);
+  if (!world || !v || !b) return null;
+  const c = v.toScreen(b.x, b.y, b.z);
+  return { x: c.x, y: c.y, r: b.r * c.scale, rot: b.rot, ball: b.ball, sr: b.r };
 }
 
 export function setLifted(key: string, lifted: boolean) {
-  const w = worldFor(key);
+  const w = worlds.get(key);
+  if (!w || w.lifted === lifted) return;
   w.lifted = lifted;
-  pileRedraw.get(key)?.();
+  w.rev++;
 }
-
-/** Each mounted pile registers a redraw function. */
-export const pileRedraw = new Map<string, () => void>();
 
 /** Nudge a world after balls come back from the list: they drop back in and settle. */
 export function stir(key: string) {
@@ -419,7 +365,7 @@ export function stir(key: string) {
     b.py = b.y + (Math.random() - 0.5) * 0.4;
   }
   w.quiet = 0;
-  pileRedraw.get(key)?.();
+  w.rev++;
 }
 
 // ---------------------------------------------------------------------------

@@ -35,9 +35,15 @@ and don't mix unrelated changes in one commit. You can commit to the current bra
 - **Two servers, one API.** `server/api.mjs` is plain ESM. Vite (`vite.config.ts`) and `server/index.mjs` both import it, so it cannot import TypeScript.
   Without the server, `src/lib/backend.ts` stores data in IndexedDB.
 - **The visuals are canvas-heavy.** Receipt cards are drawn to a canvas (`src/lib/receiptTexture.ts`). A mesh crumples them
-  into balls (`src/lib/crumple.ts`, `src/paper.ts`). The balls stack under gravity in each bin (`src/pile.ts`). Throwing and
-  aim assist are in `src/fx.ts`, dragging is in `src/drag.ts`, and sport-mode physics is in `src/sport.ts`.
-  A receipt must look the same in the hand, in flight, in a pile and in a bin's list, so a change to one view usually affects the others.
+  into balls (`src/lib/crumple.ts`, `src/paper.ts`). Dragging is in `src/drag.ts`, throwing and aim assist in `src/fx.ts`,
+  and sport-mode physics in `src/sport.ts`; a ball in the hand or in flight is drawn in 2D on the paper canvas.
+- **The bins are real 3D.** `src/scene/renderer.ts` draws every bin (and the trash can) with three.js on one WebGL canvas
+  behind the board (`SceneLayer`). Each bin has its own small scene and camera, fitted to its HTML slot (`BinPile`),
+  so the HTML box stays the hit target and holds the text, and layout, zoom and CSS transforms move the 3D bin with it.
+  The balls in a bin are 3D meshes from the same crumple shape; their physics is in `src/pile.ts`, in the model's units
+  (`src/scene/view.ts`). A thrown ball switches from the 2D paper canvas to the 3D pile at a point above the rim
+  (`planDrop`). It only redraws when something changed. Change bin sizes or the camera angle in `view.ts`; `tests/view.test.ts`
+  checks the fit.
 - **Data is real.** `data/` holds the user's real budgets (gitignored). Never use it for experiments.
   Use `PENNY_DATA_DIR=/some/tmp npm run dev` instead.
 - **Launcher.** `launcher/tool.json` and `launcher/icon.svg` are the committed launcher config. The Tools launcher only reads

@@ -8,6 +8,7 @@ import { useSport } from '../sport';
 import { Board } from './Board';
 import { Hand } from './Hand';
 import { TrashCan } from './TrashCan';
+import { SceneLayer } from './SceneLayer';
 import { BinPeek, NotePopover, QuickAdd } from './BinPeek';
 import { binEls, throwTxn, throwMany, cardEl } from '../fx';
 import { useDrag } from '../drag';
@@ -174,6 +175,7 @@ export function SortView() {
     <div className="sort-view">
       <Scoreboard onCash={(rect, mode) => setPop(mode === 'add' ? { kind: 'add', binId: CASH, rect } : { kind: 'peek', binId: CASH, rect })} />
       <div className="board-area" onWheel={onWheel}>
+        <SceneLayer />
         <div className="board-main">
         <Board
           targetId={target}

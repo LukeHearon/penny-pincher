@@ -838,142 +838,49 @@ kbd {
 
 /* --------------------------------------------------------------------- bin */
 .bin-wrap {
-  border-radius: 15px;
-  padding-bottom: 8px;
-  perspective: 900px;
+  padding-bottom: 4px;
 }
 /*
- * Bins are plastic storage totes seen from about 75° down: a thick glossy rolled rim with
- * handle slots at the ends, sloped inner walls, a molded floor, and a ribbed sliver of the front
- * wall below the rim. Paper balls pile up inside (a canvas that can spill over the rim).
+ * Bins are 3D plastic totes, drawn by scene/renderer.ts on the canvas behind the board. This
+ * box is the hit target: the bin's name and numbers on top, then the slot the tote is fitted
+ * into (.pile-slot). Moving or scaling the box moves the tote with it.
  */
-.bin {
-  --rim: 8px;
-  width: 160px;
-  height: 106px;
-  position: relative;
-  border-radius: 18px;
-  transform: rotateX(15deg);
-  transform-origin: 50% 60%;
-  /* The rim: molded plastic with a soft highlight along the top-left. */
-  background:
-    radial-gradient(120% 140% at 20% 0%, rgba(255, 255, 255, 0.28), transparent 45%),
-    linear-gradient(180deg, color-mix(in srgb, var(--c) 82%, #fff) 0%, color-mix(in srgb, var(--c) 70%, #1a1724) 100%);
-  box-shadow:
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.45),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.35),
-    0 22px 24px -10px rgba(0, 0, 0, 0.8);
-  cursor: pointer;
-  transition:
-    transform 0.28s var(--spring),
-    box-shadow 0.2s,
-    filter 0.2s;
-}
-/* Handle slots molded into the short ends of the rim. */
-.bin::before,
-.bin::after {
-  content: '';
-  position: absolute;
-  top: 34%;
-  width: 4px;
-  height: 30%;
-  border-radius: 3px;
-  background: color-mix(in srgb, var(--c) 30%, #07060b);
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.7), 0 1px 0 rgba(255, 255, 255, 0.25);
-  z-index: 1;
-}
-.bin::before {
-  left: 2px;
-}
-.bin::after {
-  right: 2px;
-}
-.tote-front {
-  /* The outside of the front wall, seen at a glance: ribbed, darker, tucked under the rim. */
-  position: absolute;
-  left: 7px;
-  right: 7px;
-  bottom: -9px;
-  height: 11px;
-  border-radius: 0 0 14px 14px;
-  background:
-    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.07) 0 2px, transparent 2px 12px),
-    linear-gradient(180deg, color-mix(in srgb, var(--c) 45%, #0e0c14), color-mix(in srgb, var(--c) 25%, #08070c));
-  z-index: -1;
-}
-.tote-in {
-  /* Sloped inner walls down to the floor. */
-  position: absolute;
-  inset: var(--rim);
-  border-radius: 11px;
-  overflow: hidden;
-  background:
-    linear-gradient(180deg, rgba(0, 0, 0, 0.5) 0, rgba(0, 0, 0, 0.18) 15px, transparent 16px),
-    linear-gradient(90deg, rgba(0, 0, 0, 0.3), transparent 10px, transparent calc(100% - 10px), rgba(0, 0, 0, 0.3)),
-    linear-gradient(0deg, rgba(255, 255, 255, 0.06), transparent 9px),
-    color-mix(in srgb, var(--c) 34%, #121019);
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.5);
-}
-.tote-floor {
-  /* The molded panel in the floor. */
-  position: absolute;
-  inset: 16px 11px 9px;
-  border-radius: 7px;
-  background: color-mix(in srgb, var(--c) 28%, #0f0d15);
-  box-shadow:
-    inset 0 1px 2px rgba(0, 0, 0, 0.55),
-    0 1px 0 rgba(255, 255, 255, 0.06);
-}
-.tote-pile {
-  position: absolute;
-  inset: var(--rim);
+.scene-layer {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
   pointer-events: none;
-  z-index: 1;
 }
-.pile {
-  position: absolute;
+.bin {
+  width: 160px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  cursor: pointer;
+  transition: transform 0.28s var(--spring);
+}
+.pile-slot {
+  position: relative;
+  flex: none;
 }
 .bin:hover {
-  transform: rotateX(15deg) translateY(-3px);
-  filter: brightness(1.06);
+  transform: translateY(-3px);
 }
 .bin.targeted {
-  transform: rotateX(10deg) scale(1.09);
-  box-shadow:
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.45),
-    0 0 0 2px var(--c),
-    0 18px 44px -8px var(--c);
+  transform: scale(1.07);
   z-index: 2;
-}
-.bin-wrap.suggested .bin {
-  animation: sugg 1.6s ease-in-out infinite;
-}
-@keyframes sugg {
-  0%,
-  100% {
-    filter: brightness(1);
-  }
-  50% {
-    filter: brightness(1.25) saturate(1.15);
-  }
 }
 .bin.learning {
   outline: 1px dashed color-mix(in srgb, var(--c) 70%, transparent);
   outline-offset: 4px;
-}
-.bin.ignore .tote-in {
-  background:
-    repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.03) 0 6px, transparent 6px 12px),
-    color-mix(in srgb, var(--c) 22%, #121019);
+  border-radius: 12px;
 }
 .bin-inner {
-  position: absolute;
-  inset: var(--rim);
-  padding: 8px 9px 7px;
+  position: relative;
+  padding: 0 6px 2px;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
-  border-radius: 11px;
   z-index: 2;
   pointer-events: none;
   text-shadow:
@@ -993,7 +900,7 @@ kbd {
 }
 @keyframes tote-bump {
   25% {
-    transform: rotateX(15deg) scale(0.97) translateY(2px);
+    transform: scale(0.97) translateY(2px);
   }
 }
 .bin-top {
@@ -1004,8 +911,8 @@ kbd {
 }
 .bin-key {
   position: absolute;
-  top: 8px;
-  right: 9px;
+  top: 0;
+  right: 6px;
   opacity: 0;
   transform: scale(0.7);
   transition: opacity 0.15s, transform 0.2s var(--spring);
@@ -1029,9 +936,15 @@ kbd {
   font-size: 11px;
   color: var(--muted);
 }
+.bin-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+}
 .bin-amount {
-  margin-top: auto;
-  font-size: 23px;
+  font-size: 20px;
+  white-space: nowrap;
   font-weight: 720;
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
@@ -1044,7 +957,7 @@ kbd {
   letter-spacing: 0;
 }
 .bin-amount.small {
-  font-size: 18px;
+  font-size: 17px;
 }
 .bin.over .bin-amount {
   color: var(--bad);
@@ -1072,9 +985,10 @@ kbd {
   font-size: 11.5px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
-  margin-top: 2px;
+  white-space: nowrap;
 }
 .bin-count {
+  margin-left: auto;
   min-width: 18px;
   height: 17px;
   padding: 0 5px;
@@ -1087,13 +1001,18 @@ kbd {
   align-items: center;
   justify-content: center;
 }
+/* The budget meter: a strip on the outside of the tote's front wall. */
 .bin-meter {
   position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 3px;
-  background: rgba(255, 255, 255, 0.05);
+  left: calc(var(--face-left) + 14px);
+  right: calc(var(--face-right) + 14px);
+  bottom: calc(var(--face-bottom) + 4px);
+  height: 4px;
+  border-radius: 2px;
+  overflow: hidden;
+  background: rgba(0, 0, 0, 0.45);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.1);
+  pointer-events: none;
 }
 .bin-meter div {
   height: 100%;
@@ -1139,7 +1058,7 @@ body.is-dragging .bin-add {
   z-index: 3;
   position: absolute;
   right: 12px;
-  top: 36px;
+  top: 44px;
   font-weight: 700;
   font-size: 13px;
   color: #fff;
@@ -1166,10 +1085,9 @@ body.is-dragging .bin-add {
 }
 
 /* ------------------------------------------------------------------- trash */
+/* A 3D metal can (scene/models.ts); this button is its hit target and the can's slot. */
 .can {
   position: relative;
-  width: 132px;
-  height: 150px;
   padding: 0;
   border: none;
   background: none;
@@ -1177,54 +1095,14 @@ body.is-dragging .bin-add {
   z-index: 3;
 }
 .can-body {
-  position: absolute;
-  inset: 0;
   transform-origin: 50% 90%;
-  transition:
-    transform 0.28s var(--spring),
-    filter 0.2s;
-  filter: drop-shadow(0 16px 14px rgba(0, 0, 0, 0.6));
-}
-.can-back,
-.can-front {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-}
-.can-front {
-  z-index: 2;
-  pointer-events: none;
-}
-.can-pile {
-  position: absolute;
-  left: 10px;
-  top: 24px;
-  width: 112px;
-  height: 40px;
-  z-index: 1;
-  pointer-events: none;
-}
-.can-lid {
-  /* Propped open behind the can; it swings wider when something is coming. */
-  transform-origin: 66px 44px;
-  transform: translateY(-24px) scaleY(0.6);
-  transition: transform 0.34s var(--spring);
+  transition: transform 0.28s var(--spring);
 }
 .can:hover .can-body {
   transform: translateY(-3px);
-  filter: drop-shadow(0 20px 16px rgba(0, 0, 0, 0.6)) brightness(1.06);
-}
-.can.awake .can-lid {
-  transform: translateY(-30px) scaleY(0.45) rotate(-4deg);
 }
 .can.targeted .can-body {
   transform: scale(1.09);
-  filter: drop-shadow(0 18px 22px rgba(0, 0, 0, 0.7)) brightness(1.15);
-}
-.can.targeted .can-lid {
-  transform: translateY(-36px) scaleY(0.32) rotate(-8deg);
 }
 .can-body.bump {
   animation: can-bump 0.42s var(--spring);

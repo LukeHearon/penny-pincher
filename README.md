@@ -79,9 +79,10 @@ back to storing everything in the browser's IndexedDB.
   Unsorted cards don't count until filed; their total is shown at the bottom right.
 
 - **Receipts**: every transaction is a thermal-printed receipt. Dragged above the hand it crumples
-  into a ball (and smooths out again if you bring it back down). Balls fall into the bins under
-  gravity: a key press drops the ball in the middle of the bin, so they pile up into a mound; a
-  drag drops it where you let go.
+  into a ball (and smooths out again if you bring it back down). The bins are 3D plastic totes
+  (and a metal garbage can) seen from above. Balls fall into them under gravity and pile up
+  inside, behind the front wall: a key press drops the ball near the middle of the bin, a drag
+  drops it where you let go.
 - **Throw a card**: drag it onto a bin, or flick it toward one. Aim assist picks the bin you're
   heading for, and the bin lights up before you let go. Keyboard: each bin's key (1–9, 0, - by
   default), or **Enter** for the suggested bin.
@@ -187,5 +188,7 @@ Code map:
 - `src/fx.ts`, `src/drag.ts`: throwing, aim assist, card flights, dragging
 - `src/lib/crumple.ts`, `src/lib/receiptTexture.ts`, `src/paper.ts`: the receipt drawn on a canvas,
   folded by a mesh into a crumpled ball; one canvas layer for everything dragged or thrown
-- `src/pile.ts`: the 3D paper-ball pile in each bin (gravity, stacking)
+- `src/pile.ts`: the paper-ball pile in each bin (gravity, stacking, sloped walls)
+- `src/scene/`: the 3D bins (three.js). `view.ts` holds the bin sizes and the camera, `models.ts`
+  builds the totes, the can and the balls, `renderer.ts` draws every bin on one canvas behind the board
 - `src/components/`: the UI

@@ -1,85 +1,64 @@
-import { useEffect, useLayoutEffect, useRef } from 'react';
-import { drawWorld, liveKeys, pileCanvases, pileRedraw, SPILL, step, syncWorld, worldFor, type Geom } from '../pile';
+import { useEffect, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react';
+import { syncWorld } from '../pile';
 import { inFlight, onCatch } from '../fx';
+import { addSlot, removeSlot, setSlotColor, type Slot } from '../scene/renderer';
+import { fitOf, type Model } from '../scene/view';
 
 /**
- * The pile of paper balls in a bin, drawn on a canvas that reaches a little past the rim so a
- * crowded bin can spill over. Runs its physics only while something is moving.
+ * Where a 3D bin stands: an HTML box the scene fits the bin's model into, holding the paper
+ * balls of `items`. Children are laid over the bin; `--face-*` give the outside of its front
+ * wall, as fractions of the box, for a label.
  */
 export function BinPile({
   binId,
   worldKey,
   items,
+  model,
+  color,
   width,
-  height,
-  back = 16,
-  shape = 'box',
-  rim,
   live,
+  children,
 }: {
   binId: string;
   worldKey: string;
   items: { id: string; amount: number }[];
-  /** Interior size in CSS pixels. */
+  model: Model;
+  color: string;
+  /** Width of the box in CSS pixels; the height follows from the model. */
   width: number;
-  height: number;
-  /** Visible height of the back wall's inner face. */
-  back?: number;
-  shape?: Geom['shape'];
-  rim?: number;
   /** False for a month that's sliding out: draw, but don't register or simulate. */
   live: boolean;
+  children?: ReactNode;
 }) {
-  const ref = useRef<HTMLCanvasElement>(null);
-  const raf = useRef(0);
+  const ref = useRef<HTMLDivElement>(null);
+  const slotRef = useRef<Slot | null>(null);
   const itemsRef = useRef(items);
   itemsRef.current = items;
-
-  const run = () => {
-    const canvas = ref.current;
-    if (!canvas) return;
-    cancelAnimationFrame(raf.current);
-    const world = worldFor(worldKey, { w: width, h: height, back, shape, rim });
-    const dpr = window.devicePixelRatio || 1;
-    let last = performance.now();
-    const frame = (now: number) => {
-      const dt = Math.min(1 / 30, (now - last) / 1000);
-      last = now;
-      const moving = live ? step(world, dt) : false;
-      drawWorld(world, canvas, dpr);
-      if (moving) raf.current = requestAnimationFrame(frame);
-    };
-    raf.current = requestAnimationFrame(frame);
-  };
+  const colorRef = useRef(color);
+  colorRef.current = color;
 
   const sync = () => {
-    const canvas = ref.current;
-    if (!canvas) return;
     // A ball still in the air joins the pile when it lands.
     const settled = itemsRef.current.filter((i) => !inFlight.has(i.id));
-    syncWorld(worldKey, settled, { w: width, h: height, back, shape, rim });
-    run();
+    syncWorld(worldKey, settled, model);
   };
 
   useLayoutEffect(() => {
-    const canvas = ref.current;
-    if (!canvas) return;
-    const dpr = window.devicePixelRatio || 1;
-    canvas.width = Math.round((width + SPILL * 2) * dpr);
-    canvas.height = Math.round((height + SPILL * 2) * dpr);
-    if (live) {
-      pileCanvases.set(worldKey, canvas);
-      pileRedraw.set(worldKey, run);
-      liveKeys.set(binId, worldKey);
-    }
+    const el = ref.current;
+    if (!el) return;
     sync();
+    const slot = addSlot({ key: worldKey, binId, el, model, color: colorRef.current, live });
+    slotRef.current = slot;
     return () => {
-      cancelAnimationFrame(raf.current);
-      if (pileCanvases.get(worldKey) === canvas) pileCanvases.delete(worldKey);
-      if (live && liveKeys.get(binId) === worldKey) liveKeys.delete(binId);
+      removeSlot(slot);
+      slotRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [worldKey, width, height, back, shape, rim, live]);
+  }, [worldKey, binId, model, live]);
+
+  useEffect(() => {
+    if (slotRef.current) setSlotColor(slotRef.current, color);
+  }, [color]);
 
   useEffect(() => {
     sync();
@@ -89,12 +68,18 @@ export function BinPile({
   // When a thrown card lands, its ball joins the pile.
   useEffect(() => (live ? onCatch(() => sync()) : undefined), [live, worldKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const fit = fitOf(model);
+  const style = {
+    width,
+    height: width / fit.aspect,
+    '--face-top': `${fit.face.top * 100}%`,
+    '--face-bottom': `${(1 - fit.face.bottom) * 100}%`,
+    '--face-left': `${fit.face.left * 100}%`,
+    '--face-right': `${(1 - fit.face.right) * 100}%`,
+  } as CSSProperties;
   return (
-    <canvas
-      ref={ref}
-      className="pile"
-      style={{ left: -SPILL, top: -SPILL, width: width + SPILL * 2, height: height + SPILL * 2 }}
-      aria-hidden
-    />
+    <div ref={ref} className="pile-slot" style={style}>
+      {children}
+    </div>
   );
 }
