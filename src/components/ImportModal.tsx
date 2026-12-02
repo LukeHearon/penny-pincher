@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { ImportFormat } from '../lib/types';
+import { cardLabel, type ImportFormat } from '../lib/types';
 import { applyFormat, detectFormat, guessFormat, markDuplicates, parseTable, type Table } from '../lib/importer';
 import { allFormats } from '../lib/derive';
 import { closeModal, useStore } from '../store';
@@ -19,9 +19,20 @@ interface Job {
   custom: boolean;
   saveFormat: boolean;
   account: string;
+  /** A card to add when this file is imported (bank + last 4 typed in the dialog). */
+  newCard?: { bank: string; last4: string };
 }
 
-function makeJob(fileName: string, text: string): Job {
+/** Card for a statement layout: the saved card that exports it, else the first card, else a new one. */
+function accountFor(format: ImportFormat): Pick<Job, 'account' | 'newCard'> {
+  const cards = useStore.getState().state.cards;
+  const card = cards.find((c) => c.formatId === format.id) ?? (cards.length === 1 && !cards[0].formatId ? cards[0] : undefined);
+  if (card) return { account: cardLabel(card), newCard: undefined };
+  const bank = /chase/i.test(format.name) ? 'Chase' : /discover/i.test(format.name) ? 'Discover' : '';
+  return { account: '', newCard: { bank, last4: '' } };
+}
+
+function makeJob(fileName: string, text: string, account?: string): Job {
   const formats = allFormats(useStore.getState().state);
   const table = parseTable(text, formats);
   const detected = detectFormat(table.headers, formats);
@@ -34,7 +45,7 @@ function makeJob(fileName: string, text: string): Job {
     format,
     custom: !detected,
     saveFormat: true,
-    account: format.account ?? format.name,
+    ...(account ? { account, newCard: undefined } : accountFor(format)),
   };
 }
 
@@ -54,7 +65,7 @@ export function ImportModal({ files, text, sample }: { files?: File[]; text?: st
 
   useEffect(() => {
     const init: Job[] = [];
-    if (sample) init.push(makeJob('sample-card-a.csv', SAMPLE_CARD_A), makeJob('sample-card-b.csv', SAMPLE_CARD_B));
+    if (sample) init.push(makeJob('sample-card-a.csv', SAMPLE_CARD_A, 'Sample A'), makeJob('sample-card-b.csv', SAMPLE_CARD_B, 'Sample B'));
     if (text) init.push(makeJob(`pasted-${new Date().toISOString().slice(0, 10)}.csv`, text));
     setJobs(init);
     if (files?.length) void addFiles(files);
@@ -88,6 +99,7 @@ export function ImportModal({ files, text, sample }: { files?: File[]; text?: st
         format: j.format,
         saveFormat: j.custom, // the file needs its format to be re-read later
         account: j.account.trim() || j.format.name,
+        newCard: j.newCard && j.account ? { ...j.newCard, formatId: j.custom ? j.format.id : j.format.id } : undefined,
         drafts: previews[i].drafts,
       })),
     );
@@ -118,7 +130,7 @@ export function ImportModal({ files, text, sample }: { files?: File[]; text?: st
             rows={6}
           />
           <div className="modal-foot">
-            <button className="btn" onClick={() => setJobs([makeJob('sample-card-a.csv', SAMPLE_CARD_A), makeJob('sample-card-b.csv', SAMPLE_CARD_B)])}>
+            <button className="btn" onClick={() => setJobs([makeJob('sample-card-a.csv', SAMPLE_CARD_A, 'Sample A'), makeJob('sample-card-b.csv', SAMPLE_CARD_B, 'Sample B')])}>
               Use sample statements
             </button>
             <span className="grow" />
@@ -155,7 +167,7 @@ export function ImportModal({ files, text, sample }: { files?: File[]; text?: st
                       if (v === '__custom') update(sel, { custom: true, format: { ...guessFormat(job.table), name: job.fileName.replace(/\.\w+$/, '') } });
                       else {
                         const f = allFormats(state).find((x) => x.id === v)!;
-                        update(sel, { custom: false, format: f, account: f.account ?? f.name });
+                        update(sel, { custom: false, format: f, ...accountFor(f) });
                       }
                     }}
                   >
@@ -167,10 +179,7 @@ export function ImportModal({ files, text, sample }: { files?: File[]; text?: st
                     <option value="__custom">New format…</option>
                   </select>
                 </label>
-                <label className="field" data-tip="Which card or account this file is from. It's part of each transaction's identity, so use the same name every time for the same card.">
-                  <span>Account</span>
-                  <input value={job.account} onChange={(e) => update(sel, { account: e.target.value })} />
-                </label>
+                <CardPicker job={job} onChange={(p) => update(sel, p)} />
                 <div className="job-stats">
                   <strong>{prev.fresh.length}</strong> new
                   {prev.drafts.length - prev.fresh.length > 0 && <span className="muted"> · {prev.drafts.length - prev.fresh.length} known</span>}
@@ -229,7 +238,12 @@ export function ImportModal({ files, text, sample }: { files?: File[]; text?: st
             <button className="btn" onClick={closeModal}>
               Cancel
             </button>
-            <button className="btn primary" disabled={busy || jobs.length === 0 || previews.some((p) => p.drafts.length === 0 && p.errors.length > 0)} onClick={doImport}>
+            <button
+              className="btn primary"
+              disabled={busy || jobs.length === 0 || jobs.some((j) => !j.account.trim()) || previews.some((p) => p.drafts.length === 0 && p.errors.length > 0)}
+              data-tip={jobs.some((j) => !j.account.trim()) ? 'Pick the card each file is from' : undefined}
+              onClick={doImport}
+            >
               {totalFresh ? `Import ${totalFresh}` : 'Save file'}
             </button>
           </div>
@@ -315,6 +329,52 @@ function FormatEditor({ job, onChange }: { job: Job; onChange: (f: ImportFormat,
           <span>Format name</span>
           <input value={f.name} onChange={(e) => onChange({ ...f, name: e.target.value }, job.saveFormat)} />
         </label>
+      </div>
+    </div>
+  );
+}
+
+/** Which card a file is from: a saved card, or a new one (bank + last 4). */
+function CardPicker({ job, onChange }: { job: Job; onChange: (p: Partial<Job>) => void }) {
+  const cards = useStore((s) => s.state.cards);
+  const labels = cards.map(cardLabel);
+  const isNew = !!job.newCard;
+  const other = !isNew && job.account && !labels.includes(job.account);
+  const setNew = (nc: { bank: string; last4: string }) =>
+    onChange({ newCard: nc, account: nc.bank.trim() && /^\d{4}$/.test(nc.last4) ? cardLabel(nc) : '' });
+  return (
+    <div className="field card-picker" data-tip="Which card this file is from. Its name is part of each transaction's identity, so it stays the same for every import from this card.">
+      <span>Card</span>
+      <div className="cp-row">
+        <select
+          value={isNew ? '__new' : job.account}
+          onChange={(e) => {
+            const v = e.target.value;
+            if (v === '__new') setNew({ bank: '', last4: '' });
+            else onChange({ account: v, newCard: undefined });
+          }}
+        >
+          {labels.map((l) => (
+            <option key={l} value={l}>
+              {l}
+            </option>
+          ))}
+          {other && <option value={job.account}>{job.account}</option>}
+          <option value="__new">New card…</option>
+        </select>
+        {isNew && (
+          <>
+            <input className="cp-bank" autoFocus placeholder="Bank" value={job.newCard!.bank} onChange={(e) => setNew({ ...job.newCard!, bank: e.target.value })} />
+            <input
+              className="cp-last4"
+              placeholder="Last 4"
+              maxLength={4}
+              inputMode="numeric"
+              value={job.newCard!.last4}
+              onChange={(e) => setNew({ ...job.newCard!, last4: e.target.value.replace(/\D/g, '') })}
+            />
+          </>
+        )}
       </div>
     </div>
   );

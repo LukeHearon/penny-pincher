@@ -1,22 +1,19 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { useStore, closeModal, getState } from '../store';
+import { useStore, closeModal, getState, setView } from '../store';
 import { ImportModal } from './ImportModal';
-import { TRASH, type AppState } from '../lib/types';
+import { CASH, TRASH, type AppState } from '../lib/types';
 import { getBase, getTxns, useDerived } from '../derived';
 import { centsToInput, money, parseMoney } from '../lib/money';
 import { currentMonth, todayISO, monthLabel, dayLabel } from '../lib/dates';
 import {
   addTxn,
   deleteTxns,
-  removeStatement,
-  refreshStatements,
   restoreBackup,
   setSettings,
   splitSource,
   splitTxn,
   trashTxns,
   updateTxn,
-  deleteFormat,
 } from '../actions';
 import { backend, downloadFile } from '../lib/backend';
 import { normalizeState } from '../lib/defaults';
@@ -67,6 +64,7 @@ function BinSelect({ value, onChange, allowQueue = true }: { value: string | nul
             ))}
         </optgroup>
       ))}
+      <option value={CASH}>Extra cash (money in)</option>
       <option value={TRASH}>Trash</option>
     </select>
   );
@@ -121,9 +119,19 @@ function TxnModal({ id }: { id?: string }) {
         <label className="field">
           <span>Amount</span>
           <div className="amount-input">
-            <input inputMode="decimal" value={amt} onChange={(e) => setAmt(e.target.value)} placeholder="0.00" />
-            <button type="button" className={`seg ${credit ? 'on' : ''}`} onClick={() => setCredit((c) => !c)} data-tip="Refund or credit (reduces spending)">
-              {credit ? 'Credit' : 'Spend'}
+            <input
+              inputMode="decimal"
+              value={(credit ? '+' : '') + amt}
+              onChange={(e) => {
+                // A leading + means money in (a gain, refund or contribution), same as in the bin popup.
+                const v = e.target.value;
+                setCredit(/^\s*\+/.test(v));
+                setAmt(v.replace(/^\s*[+\-−]+/, ''));
+              }}
+              placeholder="0.00  (+0.00 for money in)"
+            />
+            <button type="button" className={`seg ${credit ? 'on' : ''}`} onClick={() => setCredit((c) => !c)} data-tip="A leading + (or this switch) makes it money in: a gain, refund or contribution">
+              {credit ? 'Money in' : 'Cost'}
             </button>
           </div>
         </label>
@@ -277,7 +285,6 @@ function SplitModal({ id }: { id: string }) {
 function DataModal() {
   const statements = useStore((s) => s.statements);
   const state = useStore((s) => s.state);
-  const { reports } = getBase({ statements, state });
   const restoreRef = useRef<HTMLInputElement>(null);
   const settings = state.settings;
 
@@ -302,7 +309,7 @@ function DataModal() {
   return (
     <div className="modal data-modal">
       <div className="modal-head">
-        <h2>Statements & data</h2>
+        <h2>Backup & settings</h2>
         <button className="icon-btn" onClick={closeModal} aria-label="Close">
           ×
         </button>
@@ -310,71 +317,21 @@ function DataModal() {
       <section>
         <div className="section-head">
           <h3>Statement files</h3>
-          <span className="muted mono" data-tip="Add, edit or remove CSVs here; the app re-reads them when you come back to it.">
-            {backend.kind === 'server' ? `${backend.dataDir ?? 'data'}/statements` : 'Stored in this browser'}
-          </span>
           <span className="grow" />
-          {backend.kind === 'server' && (
-            <button className="btn small" onClick={() => void refreshStatements(false)}>
-              Rescan
-            </button>
-          )}
+          <button className="btn small" onClick={() => { closeModal(); setView('statements'); }}>
+            Open Statements
+          </button>
         </div>
-        {reports.length === 0 && <div className="muted">No statements yet.</div>}
-        <div className="file-list">
-          {reports.map((r) => (
-            <div key={r.name} className="file-row">
-              <div className="file-name">
-                {r.name}
-                <span className="muted">
-                  {r.format ? `${r.format.name} · ${r.account}` : 'Unrecognized format'}
-                </span>
-              </div>
-              <div className="file-stats" data-tip={`${r.rows} rows, ${r.unique} not in any earlier file${r.errors.length ? `\n${r.errors.length} rows couldn't be read` : ''}`}>
-                {r.months.length > 0 && (
-                  <span className="muted">
-                    {monthLabel(r.months[0], 'short')}
-                    {r.months.length > 1 ? ` – ${monthLabel(r.months[r.months.length - 1], 'short')}` : ''}
-                  </span>
-                )}
-                <span>
-                  {r.unique}/{r.rows}
-                </span>
-                {r.errors.length > 0 && <span className="warn">!</span>}
-              </div>
-              <button className="icon-btn" data-tip="Remove file" onClick={() => confirm(`Remove ${r.name}? Its transactions disappear unless another file has them.`) && void removeStatement(r.name)}>
-                ×
-              </button>
-            </div>
-          ))}
-        </div>
-        {state.formats.length > 0 && (
-          <>
-            <h4>Saved formats</h4>
-            <div className="file-list">
-              {state.formats.map((f) => {
-                const used = Object.values(state.files).some((m) => m.formatId === f.id);
-                return (
-                  <div key={f.id} className="file-row">
-                    <div className="file-name">
-                      {f.name}
-                      <span className="muted">{f.match.join(' · ')}</span>
-                    </div>
-                    <button className="icon-btn" disabled={used} data-tip={used ? 'In use by a statement file' : 'Delete format'} onClick={() => deleteFormat(f.id)}>
-                      ×
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          </>
-        )}
       </section>
       <section>
         <h3>Behavior</h3>
         <label className="check">
           <input type="checkbox" checked={settings.historySuggestions} onChange={(e) => setSettings({ historySuggestions: e.target.checked })} />
           Suggest bins from where you've put the same vendor before
+        </label>
+        <label className="check">
+          <input type="checkbox" checked={settings.offerRules} onChange={(e) => setSettings({ offerRules: e.target.checked })} />
+          Offer a vendor rule after the same vendor goes into the same bin twice
         </label>
         <label className="check">
           <input type="checkbox" checked={settings.autoIgnorePayments} onChange={(e) => setSettings({ autoIgnorePayments: e.target.checked })} />
@@ -451,8 +408,9 @@ function HelpModal() {
       <div className="help-notes">
         <p>Drag cards onto bins or the trash, or flick them toward one. Shift/Option while dropping teaches a rule, same as with keys.</p>
         <p>Click a bin to see what's in it; drag rows out to move them, or click one to put it back in the queue. Right-click anything for more.</p>
-        <p>The + on a bin adds a transaction there; ↻ makes it repeat monthly. Right-click a bin → “Always fully spent” for things like rent.</p>
-        <p>Turning on “Carry into …” applies this month's surplus (or deficit) to next month. Turn it off any time.</p>
+        <p>The + on a bin adds a transaction there; ↻ makes it a recurring item, paid every month off the cards (rent by Zelle, a phone bill). Change a recurring item's amount in the Budget tab: it applies from that month on, and earlier months keep the old amount.</p>
+        <p>Each month's money is income + last month's leftover + extra cash. Money in (a gift, a sale) is entered like a cost with a minus sign: −50 in a bin adds $50 to it. Whatever is left, or over, rolls into the next month automatically.</p>
+        <p>Unsorted cards don't count until you file them; their total shows bottom right. Click the month name to browse months: scroll to move through time, or type one.</p>
       </div>
     </div>
   );

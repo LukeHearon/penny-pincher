@@ -81,3 +81,35 @@ export function parseDate(raw: string | undefined, fmt: 'auto' | 'ymd' | 'mdy' |
   }
   return null;
 }
+
+const MONTH_NAMES = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+
+/**
+ * Read a typed month: "2025-03", "3/2025", "3/25", "mar", "march 25", "Mar 2025", "2025".
+ * Without a year, picks the nearest such month not after `ref`'s year end. Returns null if unclear.
+ */
+export function parseMonthInput(raw: string, ref: Month = currentMonth()): Month | null {
+  const s = raw.trim().toLowerCase().replace(/[,']/g, ' ').replace(/\s+/g, ' ');
+  if (!s) return null;
+  const [ry, rm] = ref.split('-').map(Number);
+  const year = (y: string) => (y.length <= 2 ? 2000 + Number(y) : Number(y));
+  const ok = (y: number, m: number) => (y >= 1900 && y <= 2200 && m >= 1 && m <= 12 ? `${y}-${pad(m)}` : null);
+  let m = s.match(/^(\d{4})[-/. ](\d{1,2})$/);
+  if (m) return ok(+m[1], +m[2]);
+  m = s.match(/^(\d{1,2})[-/. ](\d{2}|\d{4})$/);
+  if (m) return ok(year(m[2]), +m[1]);
+  m = s.match(/^(\d{4})$/);
+  if (m) return ok(+m[1], rm);
+  m = s.match(/^([a-z]+)\.? ?(\d{2}|\d{4})?$/);
+  if (m) {
+    const name = m[1];
+    if (name.length < 1) return null;
+    const hits = MONTH_NAMES.map((n, i) => (n.startsWith(name) ? i + 1 : 0)).filter(Boolean);
+    if (hits.length !== 1 && !(name.length >= 3 && hits.length)) return null;
+    const mo = hits[0];
+    if (m[2]) return ok(year(m[2]), mo);
+    // No year: this year's, unless that's later than the reference month (then last year's).
+    return ok(mo > rm ? ry - 1 : ry, mo);
+  }
+  return null;
+}

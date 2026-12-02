@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useDerived, useQueue } from '../derived';
 import { useStore, setUI, openModal, setMonth, setView } from '../store';
-import { TRASH, type Txn } from '../lib/types';
+import { CASH, TRASH, type Txn } from '../lib/types';
 import { Scoreboard } from './Scoreboard';
+import { Fan, SportToggle } from './Sport';
+import { useSport } from '../sport';
 import { Board } from './Board';
 import { Hand } from './Hand';
 import { TrashCan } from './TrashCan';
 import { BinPeek, NotePopover, QuickAdd } from './BinPeek';
 import { binEls, throwTxn, throwMany, cardEl } from '../fx';
 import { useDrag } from '../drag';
-import { focusTxn, isFixedBin, setFixedBin, skipTxn } from '../actions';
+import { focusTxn, skipTxn } from '../actions';
+import { money } from '../lib/money';
 import { isTypingTarget, keyFromEvent } from '../lib/keys';
 import { addMonths, monthLabel, monthOf } from '../lib/dates';
 import { openMenu } from './overlays';
@@ -17,7 +20,7 @@ import { txnMenu } from './menus';
 
 type Pop =
   | { kind: 'peek'; binId: string; rect: DOMRect }
-  | { kind: 'add'; binId: string; rect: DOMRect }
+  | { kind: 'add'; binId: string; rect: DOMRect; repeat?: boolean }
   | { kind: 'note'; txn: Txn; rect: DOMRect }
   | null;
 
@@ -26,7 +29,11 @@ export function SortView() {
   const focusId = useStore((s) => s.ui.focusId);
   const mods = useStore((s) => s.ui.mods);
   const modalOpen = useStore((s) => !!s.ui.modal);
-  const queue = useQueue(month);
+  const allQueued = useQueue(month);
+  const flying = useSport((s) => s.flying);
+  const sport = useStore((s) => s.state.settings.sportMode);
+  // Balls in the air aren't in the hand until they land (or miss).
+  const queue = useMemo(() => allQueued.filter((t) => !flying[t.id]), [allQueued, flying]);
   const { suggestions, colors, state, unsortedByMonth, txns, months } = useDerived();
   const target = useDrag((s) => s.target);
   const [pop, setPop] = useState<Pop>(null);
@@ -35,8 +42,11 @@ export function SortView() {
 
   const active = queue.find((t) => t.id === focusId) ?? queue[0] ?? null;
   const sug = active ? (suggestions.get(active.id) ?? null) : null;
-  const colorOf = useCallback((binId: string | null) => (binId === TRASH ? '#77738a' : (binId && colors.get(binId)) || '#8a8699'), [colors]);
-  const trashCount = useMemo(() => txns.filter((t) => t.binId === TRASH && monthOf(t.date) === month).length, [txns, month]);
+  const colorOf = useCallback((binId: string | null) => (binId === TRASH ? '#77738a' : binId === CASH ? '#6fd08c' : (binId && colors.get(binId)) || '#8a8699'), [colors]);
+  const trashItems = useMemo(
+    () => txns.filter((t) => t.binId === TRASH && monthOf(t.date) === month).map((t) => ({ id: t.id, amount: t.amount })),
+    [txns, month],
+  );
 
   // Close popovers when the month changes.
   useEffect(() => setPop(null), [month]);
@@ -109,22 +119,16 @@ export function SortView() {
     const rect = binRect(binId);
     if (rect) setPop((p) => (p?.kind === 'peek' && p.binId === binId ? null : { kind: 'peek', binId, rect }));
   }, []);
-  const onAdd = useCallback((binId: string) => {
+  const onAdd = useCallback((binId: string, repeat?: boolean) => {
     const rect = binRect(binId);
-    if (rect) setPop({ kind: 'add', binId, rect });
+    if (rect) setPop({ kind: 'add', binId, rect, repeat });
   }, []);
   const onBinMenu = useCallback(
     (binId: string, e: React.MouseEvent) => {
-      const st = useStore.getState().state;
-      const fixed = isFixedBin(st, binId);
       openMenu(e, [
         { label: 'Show transactions', run: () => onPick(binId) },
         { label: 'Add transaction…', run: () => onAdd(binId) },
-        {
-          label: 'Always fully spent',
-          checked: fixed,
-          run: () => setFixedBin(binId, !fixed, useStore.getState().ui.month),
-        },
+        { label: 'Add recurring item…', run: () => onAdd(binId, true) },
         { separator: true, label: '' },
         { label: 'Edit bins & budgets', run: () => setView('budget') },
       ]);
@@ -168,8 +172,9 @@ export function SortView() {
 
   return (
     <div className="sort-view">
-      <Scoreboard />
+      <Scoreboard onCash={(rect, mode) => setPop(mode === 'add' ? { kind: 'add', binId: CASH, rect } : { kind: 'peek', binId: CASH, rect })} />
       <div className="board-area" onWheel={onWheel}>
+        <div className="board-main">
         <Board
           targetId={target}
           suggestedId={sug?.binId ?? null}
@@ -179,10 +184,15 @@ export function SortView() {
           onAdd={onAdd}
           onMenu={onBinMenu}
         />
-        <TrashCan count={trashCount} onOpen={(rect) => setPop({ kind: 'peek', binId: TRASH, rect })} />
+        </div>
+        {sport && <Fan />}
+        <div className="board-side">
+          <TrashCan items={trashItems} month={month} onOpen={(rect) => setPop({ kind: 'peek', binId: TRASH, rect })} />
+        </div>
       </div>
       <div className="hand-area">
         <div className="hand-side left">
+          <SportToggle />
           {queue.length > 0 && (
             <div className="deck-count" data-tip={`${queue.length} to sort in ${monthLabel(month)}`}>
               {queue.length}
@@ -225,7 +235,9 @@ export function SortView() {
           }}
           empty={empty}
         />
-        <div className="hand-side right" />
+        <div className="hand-side right">
+          <UnsortedStat month={month} count={queue.length} amount={queue.reduce((a, t) => a + t.amount, 0)} others={otherMonths.map((m) => [m, unsortedByMonth.get(m) ?? 0] as const)} />
+        </div>
       </div>
       {pop?.kind === 'peek' && (
         <BinPeek
@@ -238,9 +250,32 @@ export function SortView() {
         />
       )}
       {pop?.kind === 'add' && (
-        <QuickAdd binId={pop.binId} month={month} anchor={pop.rect} color={colorOf(pop.binId)} onClose={() => setPop(null)} />
+        <QuickAdd binId={pop.binId} month={month} anchor={pop.rect} color={colorOf(pop.binId)} repeat={pop.repeat} onClose={() => setPop(null)} />
       )}
       {pop?.kind === 'note' && <NotePopover t={pop.txn} anchor={pop.rect} onClose={() => setPop(null)} />}
+    </div>
+  );
+}
+
+/** Bottom-bar summary of what's still unsorted. It doesn't count toward spent or left. */
+function UnsortedStat({ month, count, amount, others }: { month: string; count: number; amount: number; others: (readonly [string, number])[] }) {
+  const elsewhere = others.reduce((a, [, n]) => a + n, 0);
+  if (!count && !elsewhere) return null;
+  const tip = [
+    `${count} unsorted in ${monthLabel(month)}`,
+    "Not counted in Spent or Left until you file them",
+    ...others.slice(-6).reverse().map(([m, n]) => `${monthLabel(m, 'short')}: ${n}`),
+  ].join('\n');
+  return (
+    <div className="unsorted-stat" data-tip={tip}>
+      <label>Unsorted</label>
+      <div className="us-value">
+        <span key={amount} className="tick">{money(amount, { round: true })}</span>
+      </div>
+      <div className="us-sub">
+        {count} card{count === 1 ? '' : 's'}
+        {elsewhere > 0 && <> · {elsewhere} in other months</>}
+      </div>
     </div>
   );
 }

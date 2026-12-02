@@ -2,8 +2,9 @@ import { create } from 'zustand';
 import type { AppState, Month, StatementFile } from './lib/types';
 import { createDefaultState } from './lib/defaults';
 import { currentMonth } from './lib/dates';
+import type { BudgetInfo } from './lib/backend';
 
-export type View = 'sort' | 'ledger' | 'budget' | 'rules';
+export type View = 'sort' | 'ledger' | 'statements' | 'budget' | 'rules';
 
 export type Modal =
   | { kind: 'import'; files?: File[]; text?: string; sample?: boolean }
@@ -50,6 +51,11 @@ export interface UIState {
 
 export interface Store {
   loaded: boolean;
+  /** Every budget, for the switcher. */
+  budgets: BudgetInfo[];
+  budgetId: string | null;
+  /** Show the setup screen (no budget yet, or making a new one). */
+  setup: boolean;
   state: AppState;
   statements: StatementFile[];
   history: HistoryEntry[];
@@ -59,11 +65,14 @@ export interface Store {
 
 const viewFromHash = (): View => {
   const h = (typeof location !== 'undefined' ? location.hash : '').replace(/^#\/?/, '');
-  return (['sort', 'ledger', 'budget', 'rules'] as View[]).includes(h as View) ? (h as View) : 'sort';
+  return (['sort', 'ledger', 'statements', 'budget', 'rules'] as View[]).includes(h as View) ? (h as View) : 'sort';
 };
 
 export const useStore = create<Store>(() => ({
   loaded: false,
+  budgets: [],
+  budgetId: null,
+  setup: false,
   state: createDefaultState(),
   statements: [],
   history: [],

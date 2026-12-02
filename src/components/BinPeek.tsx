@@ -1,14 +1,14 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { TRASH, type Txn } from '../lib/types';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { dropBack, liftIntoList } from '../pile';
+import { CASH, TRASH, type Txn } from '../lib/types';
 import { Popover, openMenu } from './overlays';
 import { useDerived } from '../derived';
-import { monthOf, shortDate, todayISO, currentMonth } from '../lib/dates';
-import { money, parseMoney } from '../lib/money';
-import { titleCase } from '../lib/text';
-import { vendorOf, binLabel } from '../lib/rules';
+import { monthOf, todayISO, currentMonth } from '../lib/dates';
+import { money, parseEntry } from '../lib/money';
+import { binLabel } from '../lib/rules';
 import { beginDrag, useDrag } from '../drag';
 import { addRecurring, addTxn, setNote, unfile } from '../actions';
-import { txnTip } from './CardFace';
+import { CardFace } from './CardFace';
 import { txnMenu } from './menus';
 
 /** The transactions filed in a bin (or the trash) this month. Rows can be dragged to other bins. */
@@ -30,15 +30,32 @@ export function BinPeek({
   const { txns, state } = useDerived();
   const dragging = useDrag((s) => s.session?.origin === 'bin');
   const rows = useMemo(
-    () => txns.filter((t) => t.binId === binId && monthOf(t.date) === month).sort((a, b) => b.date.localeCompare(a.date) || b.amount - a.amount),
+    () => txns.filter((t) => (t.binId === binId || (t.binId === CASH && t.cashBin === binId)) && monthOf(t.date) === month).sort((a, b) => b.date.localeCompare(a.date) || b.amount - a.amount),
     [txns, binId, month],
   );
   const total = rows.reduce((a, t) => a + t.amount, 0);
   const bin = state.bins.find((b) => b.id === binId);
   const color = colorOf(binId);
+  const worldKey = `${binId}|${month}`;
+  const listRef = useRef<HTMLDivElement>(null);
+  const closing = useRef(false);
+  const close = useCallback(() => {
+    if (closing.current) return;
+    closing.current = true;
+    void dropBack(worldKey, listRef.current).then(onClose);
+  }, [worldKey, onClose]);
+
+  // The bin's paper balls fly up and unfold into the rows; if the list goes away some other
+  // way (month change, bin clicked again), they fall straight back in.
+  useLayoutEffect(() => {
+    liftIntoList(worldKey, listRef.current);
+    return () => {
+      if (!closing.current) void dropBack(worldKey, null);
+    };
+  }, [worldKey]);
 
   return (
-    <Popover anchor={anchor} onClose={onClose} width={340} className={`peek ${dragging ? 'faded' : ''}`} closeOnOutside={!dragging}>
+    <Popover anchor={anchor} onClose={close} width={196} className={`peek ${dragging ? 'faded' : ''}`} closeOnOutside={!dragging}>
       <div className="peek-head" style={{ '--c': color } as CSSProperties}>
         <span className="peek-name">
           {bin?.icon && <span>{bin.icon} </span>}
@@ -48,55 +65,132 @@ export function BinPeek({
           {rows.length} · {total < 0 ? `+${money(-total)}` : money(total)}
         </span>
       </div>
-      <div className="peek-list">
+      <div ref={listRef} className={`peek-list ${rows.length <= 9 ? 'fits' : ''}`}>
         {rows.length === 0 && <div className="peek-empty">Empty</div>}
         {rows.map((t) => (
-          <div
-            key={t.id}
-            className={`peek-row ${t.amount < 0 ? 'credit' : ''}`}
-            data-tip={txnTip(t)}
-            onPointerDown={(e) =>
-              beginDrag(e, {
-                txn: t,
-                origin: 'bin',
-                variant: 'row',
-                color: colorOf,
-                onClick: () => unfile([t.id]),
-              })
-            }
-            onContextMenu={(e) =>
-              openMenu(
-                e,
-                txnMenu(t, {
-                  onNote: () => onNote(t, (e.currentTarget as HTMLElement).getBoundingClientRect()),
-                }),
-              )
-            }
-          >
-            <span className="pr-vendor">
-              {titleCase(vendorOf(t.description) || t.description)}
-              {t.source === 'recurring' && <span className="pr-mark">↻</span>}
-              {t.source === 'manual' && <span className="pr-mark">+</span>}
-              {t.note && <span className="pr-mark">✎</span>}
-            </span>
-            <span className="pr-date">{shortDate(t.date)}</span>
-            <span className="pr-amt">{t.amount < 0 ? `+${money(-t.amount)}` : money(t.amount)}</span>
-          </div>
+          <PeekRow key={t.id} t={t} colorOf={colorOf} onNote={onNote} />
         ))}
       </div>
-      {binId === TRASH && rows.length > 0 && <div className="peek-foot muted">Not counted anywhere</div>}
+      {rows.length > 0 && (
+        <div className="peek-foot muted">
+          {binId === TRASH && <div>Not counted anywhere</div>}
+          <div>Click a receipt to send it back · drag to move</div>
+        </div>
+      )}
     </Popover>
   );
 }
 
+/**
+ * One filed receipt. The receipt was crumpled, flattened and folded so only its item line shows
+ * (vendor, date, amount). Three panels are clipped from the same receipt: the top flap, the strip
+ * and the bottom flap. Hovering (after a short pause) springs the flaps open. The open receipt
+ * floats (no layout shift) and ignores the pointer, so moving down onto the next row just hands
+ * the hover over.
+ */
+const STRIP = 26;
+function PeekRow({ t, colorOf, onNote }: { t: Txn; colorOf: (binId: string | null) => string; onNote: (t: Txn, rect: DOMRect) => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const [shift, setShift] = useState(0);
+  // Where the item line sits in the receipt, and how tall the receipt is.
+  const [geo, setGeo] = useState({ top: 108, h: 264 });
+
+  useLayoutEffect(() => {
+    const paper = sheetRef.current?.querySelector<HTMLElement>('.rc-paper');
+    const line = paper?.querySelector<HTMLElement>('.rc-line');
+    if (!paper || !line) return;
+    const top = line.offsetTop;
+    const h = paper.offsetHeight;
+    setGeo((g) => (g.top === top && g.h === h ? g : { top, h }));
+  }, [t.description, t.note, t.account, t.type, t.source, t.category, t.myCategory]);
+
+  const bottomH = Math.max(0, geo.h - geo.top - STRIP);
+  const sheet = (offset: number) => (
+    <div className="pk-sheet" style={{ top: offset }}>
+      <CardFace t={t} unfolded />
+    </div>
+  );
+
+  return (
+    <div
+      ref={ref}
+      data-id={t.id}
+      style={{ '--shift': `${shift}px` } as CSSProperties}
+      className={`peek-row ${t.amount < 0 ? 'credit' : ''}`}
+      onPointerEnter={() => {
+        // When there's no room below inside the list, float the open receipt up to fit.
+        const el = ref.current;
+        const list = el?.closest('.peek-list');
+        if (!el || !list) return;
+        const r = el.getBoundingClientRect();
+        const fits = list.classList.contains('fits');
+        const bottom = fits ? window.innerHeight : list.getBoundingClientRect().bottom;
+        const need = bottomH + 12;
+        setShift(-Math.min(Math.max(0, need - (bottom - r.bottom)), 140));
+      }}
+      onPointerDown={(e) =>
+        beginDrag(e, {
+          txn: t,
+          origin: 'bin',
+          variant: 'row',
+          color: colorOf,
+          onClick: () => unfile([t.id]),
+        })
+      }
+      onContextMenu={(e) =>
+        openMenu(
+          e,
+          txnMenu(t, {
+            onNote: () => onNote(t, (e.currentTarget as HTMLElement).getBoundingClientRect()),
+          }),
+        )
+      }
+    >
+      <div className="pk-group">
+        <div className="pk-strip">
+          <div ref={sheetRef} className="pk-sheet" style={{ top: -geo.top }}>
+            <CardFace t={t} unfolded />
+          </div>
+        </div>
+        <div className="pk-flap pk-top" style={{ height: geo.top }}>
+          {sheet(0)}
+        </div>
+        <div className="pk-flap pk-bot" style={{ height: bottomH }}>
+          {sheet(-(geo.top + STRIP))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /** Quick custom transaction straight into a bin. */
-export function QuickAdd({ binId, month, anchor, onClose, color }: { binId: string; month: string; anchor: DOMRect; onClose: () => void; color: string }) {
+export function QuickAdd({
+  binId,
+  month,
+  anchor,
+  onClose,
+  color,
+  repeat: startRepeat = false,
+}: {
+  binId: string;
+  month: string;
+  anchor: DOMRect;
+  onClose: () => void;
+  color: string;
+  repeat?: boolean;
+}) {
+  const cash = binId === CASH;
   const [desc, setDesc] = useState('');
   const [amt, setAmt] = useState('');
-  const [repeat, setRepeat] = useState(false);
+  const [repeat, setRepeat] = useState(startRepeat);
   const [date, setDate] = useState(month === currentMonth() ? todayISO() : `${month}-01`);
   const descRef = useRef<HTMLInputElement>(null);
-  const amount = parseMoney(amt);
+  // One path for costs and gains: a leading + means money in.
+  const parsed = parseEntry(amt);
+  // Extra cash is always money in.
+  const amount = cash && parsed !== null ? -Math.abs(parsed) : parsed;
+  const saving = useDerived().state.bins.find((b) => b.id === binId)?.saving;
   const valid = desc.trim() && amount !== null && amount !== 0;
 
   useEffect(() => descRef.current?.focus(), []);
@@ -128,9 +222,17 @@ export function QuickAdd({ binId, month, anchor, onClose, color }: { binId: stri
           }
         }}
       >
-        <input ref={descRef} className="qa-desc" placeholder="Description" value={desc} onChange={(e) => setDesc(e.target.value)} />
+        {cash && <div className="qa-title">Extra cash · not tied to a bin</div>}
+        {!cash && repeat && <div className="qa-title">Recurring item · paid every month, off the cards</div>}
+        <input
+          ref={descRef}
+          className="qa-desc"
+          placeholder={cash ? 'Gift, sale, cash back…' : saving ? 'Transfer, interest, withdrawal…' : repeat ? 'Rent, phone bill…' : 'Description'}
+          value={desc}
+          onChange={(e) => setDesc(e.target.value)}
+        />
         <div className="qa-row">
-          <input className="qa-amt" placeholder="0.00" inputMode="decimal" value={amt} onChange={(e) => setAmt(e.target.value)} />
+          <input className={`qa-amt ${amount !== null && amount < 0 ? 'gain' : ''}`} placeholder={saving || cash ? '+0.00' : '0.00'} inputMode="decimal" value={amt} onChange={(e) => setAmt(e.target.value)} />
           <input className="qa-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
           <button
             type="button"
@@ -144,6 +246,17 @@ export function QuickAdd({ binId, month, anchor, onClose, color }: { binId: stri
           <button type="submit" className="btn primary qa-go" disabled={!valid}>
             Add
           </button>
+        </div>
+        <div className={`qa-hint ${amount !== null && amount < 0 ? 'gain' : ''}`}>
+          {cash
+            ? 'Money in for this month. Start with + (a plain number is read as + here too).'
+            : saving
+              ? amount !== null && amount < 0
+                ? `Adds ${money(-amount)} to these savings`
+                : 'Start with + to put money in. A plain number is paid out of these savings.'
+              : amount !== null && amount < 0
+                ? `Money in: takes ${money(-amount)} off what this bin has spent`
+                : 'A cost. Start with + for money in (a refund, a sale, a gift).'}
         </div>
       </form>
     </Popover>

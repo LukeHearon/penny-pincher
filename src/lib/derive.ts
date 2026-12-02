@@ -1,6 +1,6 @@
 import type { AppState, ImportFormat, Month, Recurring, StatementFile, Txn } from './types';
 import { addMonths, currentMonth, monthRange } from './dates';
-import { budgetFor } from './budget';
+import { budgetFor, recurringAmount } from './budget';
 import { applyFormat, detectFormat, parseTable } from './importer';
 import { BUILTIN_FORMATS } from './formats';
 
@@ -74,7 +74,7 @@ export function expandRecurring(state: Pick<AppState, 'recurring' | 'bins' | 'bu
     const last = r.endMonth && r.endMonth < until ? r.endMonth : until;
     if (r.startMonth > last) continue;
     for (const m of monthRange(r.startMonth, last)) {
-      const amount = r.followBudget && bin ? budgetFor(state, bin, m) : r.amount;
+      const amount = r.followBudget && bin ? (bin.saving ? -1 : 1) * budgetFor(state, bin, m) : recurringAmount(r, m);
       out.push({
         id: `rec:${r.id}:${m}`,
         date: `${m}-${String(Math.min(Math.max(1, r.day), daysIn(m))).padStart(2, '0')}`,

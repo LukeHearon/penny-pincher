@@ -1,11 +1,14 @@
 import { useEffect } from 'react';
 import { useStore, setUI, undo, redo, openModal, closeModal, setMonth } from './store';
 import { Header } from './components/Header';
+import { Setup } from './components/Setup';
 import { SortView } from './components/SortView';
 import { LedgerView } from './components/LedgerView';
+import { StatementsView } from './components/StatementsView';
 import { BudgetView } from './components/BudgetView';
 import { RulesView } from './components/RulesView';
 import { FlightLayer } from './components/FlightLayer';
+import { SportLayer } from './components/Sport';
 import { DragLayer } from './components/DragLayer';
 import { Toasts } from './components/Toasts';
 import { ModalHost } from './components/ModalHost';
@@ -16,6 +19,8 @@ import { addMonths } from './lib/dates';
 
 export function App() {
   const loaded = useStore((s) => s.loaded);
+  const setup = useStore((s) => s.setup);
+  const hasBudget = useStore((s) => !!s.budgetId);
   const view = useStore((s) => s.ui.view);
 
   useEffect(() => {
@@ -40,7 +45,7 @@ export function App() {
         redo();
         return;
       }
-      if (mod && e.code === 'KeyO') {
+      if (mod && e.code === 'KeyO' && !s.setup) {
         e.preventDefault();
         openModal({ kind: 'import' });
         return;
@@ -49,7 +54,7 @@ export function App() {
         closeModal();
         return;
       }
-      if (s.ui.modal || isTypingTarget(e.target) || mod) return;
+      if (s.ui.modal || s.setup || isTypingTarget(e.target) || mod) return;
       if (e.key === '?') {
         e.preventDefault();
         openModal({ kind: 'help' });
@@ -79,17 +84,20 @@ export function App() {
   }, []);
 
   if (!loaded) return <div className="boot" />;
+  if (setup || !hasBudget) return <Setup />;
 
   return (
     <div className="app">
       <Header />
-      <main className={`main view-${view}`}>
+      <main key={view} className={`main view-${view}`}>
         {view === 'sort' && <SortView />}
         {view === 'ledger' && <LedgerView />}
+        {view === 'statements' && <StatementsView />}
         {view === 'budget' && <BudgetView />}
         {view === 'rules' && <RulesView />}
       </main>
       <FlightLayer />
+      <SportLayer />
       <DragLayer />
       <Toasts />
       <ModalHost />

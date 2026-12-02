@@ -3,7 +3,6 @@ import { useMonthSummary } from '../derived';
 import { useStore } from '../store';
 import { money } from '../lib/money';
 import { addMonths, monthLabel } from '../lib/dates';
-import { setCarry } from '../actions';
 
 /** Number that eases to its new value (used for the totals). */
 export function Tween({ value, format }: { value: number; format: (v: number) => string }) {
@@ -33,68 +32,61 @@ export function Tween({ value, format }: { value: number; format: (v: number) =>
 
 const whole = (v: number) => money(v, { round: true });
 
-export function Scoreboard() {
+export function Scoreboard({ onCash }: { onCash: (rect: DOMRect, mode: 'add' | 'peek') => void }) {
   const month = useStore((s) => s.ui.month);
-  const carry = useStore((s) => s.state.carry);
+  const startMonth = useStore((s) => s.state.startMonth);
   const sum = useMonthSummary(month);
   const prev = addMonths(month, -1);
-  const next = addMonths(month, 1);
-  const surplusPositive = sum.surplus >= 0;
+  const positive = sum.left >= 0;
+  const used = sum.available > 0 ? Math.min(1, Math.max(0, sum.spent / sum.available)) : sum.spent > 0 ? 1 : 0;
+  const tip = [
+    `Available ${money(sum.available)}`,
+    `Income ${money(sum.income)}`,
+    month > startMonth ? `Rolled over from ${monthLabel(prev, 'short')} ${money(sum.rollover, { signed: true })}` : `Budget starts ${monthLabel(startMonth, 'short')}: nothing rolls in`,
+    `Extra cash ${money(sum.cash, { signed: true })}`,
+  ].join('\n');
 
   return (
     <div className="scoreboard">
-      <div className="stat" data-tip={`Budget ${money(sum.budget)}${sum.carryIn ? `\nCarried in ${money(sum.carryIn, { signed: true })}` : ''}`}>
-        <label>Budget</label>
+      <div className="stat" data-tip={tip}>
+        <label>Available</label>
         <div className="stat-value">
-          <Tween value={sum.budget} format={whole} />
+          <Tween value={sum.available} format={whole} />
         </div>
-        {carry[prev] && (
-          <button
-            className={`carry-in ${sum.carryIn < 0 ? 'neg' : ''}`}
-            title={`Stop carrying ${monthLabel(prev)}'s balance into this month`}
-            onClick={() => setCarry(prev, false)}
-          >
-            {money(sum.carryIn, { signed: true, round: true })} from {monthLabel(prev, 'short').split(' ')[0]}
-            <span className="x">×</span>
-          </button>
-        )}
+        <div className="stat-chips">
+          {sum.rollover !== 0 && (
+            <span className={`stat-chip ${sum.rollover < 0 ? 'neg' : ''}`}>
+              ↻ {money(sum.rollover, { signed: true, round: true })}
+            </span>
+          )}
+          {sum.cash !== 0 && (
+            <button
+              className="stat-chip cash has"
+              onClick={(e) => onCash((e.currentTarget as HTMLElement).getBoundingClientRect(), 'peek')}
+              data-tip="Money in that isn't tied to a bin this month. Click to see it."
+            >
+              {money(sum.cash, { signed: true, round: true })} extra
+            </button>
+          )}
+        </div>
       </div>
       <div className="stat-op">−</div>
-      <div className="stat" data-tip={`Spent ${money(sum.spent)} (filed transactions only)`}>
+      <div className="stat" data-tip={`Spent ${money(sum.spent)}\nFiled transactions and recurring items, plus money put into savings`}>
         <label>Spent</label>
         <div className="stat-value">
           <Tween value={sum.spent} format={whole} />
         </div>
-        {sum.unsortedCount > 0 && (
-          <div className="stat-note" title="Unsorted transactions aren't counted until you file them">
-            +{sum.unsortedCount} unsorted ({money(sum.unsortedAmount, { round: true })})
-          </div>
-        )}
       </div>
       <div className="stat-op">=</div>
-      <div className={`stat surplus ${surplusPositive ? 'pos' : 'neg'}`} data-tip={`${surplusPositive ? 'Surplus' : 'Deficit'} ${money(sum.surplus, { signed: true })}`}>
-        <label>{surplusPositive ? 'Surplus' : 'Deficit'}</label>
+      <div className={`stat surplus ${positive ? 'pos' : 'neg'}`} data-tip={`${positive ? 'Left' : 'Over'} ${money(sum.left, { signed: true })}\nRolls into ${monthLabel(addMonths(month, 1), 'short')}`}>
+        <label>{positive ? 'Left' : 'Over'}</label>
         <div className="stat-value big">
-          <Tween value={sum.surplus} format={(v) => money(v, { signed: true, round: true })} />
+          <Tween value={sum.left} format={(v) => money(v, { signed: true, round: true })} />
+        </div>
+        <div className="gauge">
+          <span style={{ transform: `scaleX(${used})` }} />
         </div>
       </div>
-      <button
-        className={`carry-toggle ${sum.carried ? 'on' : ''}`}
-        onClick={() => setCarry(month, !sum.carried)}
-        title={
-          sum.carried
-            ? `This month's balance is applied to ${monthLabel(next)}. Click to keep it here instead.`
-            : `Apply this month's ${surplusPositive ? 'surplus' : 'deficit'} to ${monthLabel(next)} as a ${surplusPositive ? 'credit' : 'debit'}`
-        }
-      >
-        <span className="switch">
-          <span />
-        </span>
-        <span className="carry-text">
-          {sum.carried ? 'Carried into' : 'Carry into'} {monthLabel(next, 'short').split(' ')[0]}
-          {sum.carried && <small>{money(sum.surplus, { signed: true, round: true })} applied</small>}
-        </span>
-      </button>
     </div>
   );
 }

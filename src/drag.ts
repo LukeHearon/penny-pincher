@@ -1,6 +1,9 @@
 import { create } from 'zustand';
 import { TRASH, type Txn } from './lib/types';
-import { binAt, pickTarget, rectOf, throwTxn, type Rect } from './fx';
+import { BALL, binAt, handTop, pickTarget, rectOf, throwTxn, type Rect } from './fx';
+import { addPaper, removePaper, type Paper } from './paper';
+import { useStore } from './store';
+import { shoot } from './sport';
 import { setUI } from './store';
 import { unfile } from './actions';
 import type { LearnMode } from './actions';
@@ -16,6 +19,8 @@ export interface DragSession {
   color: string;
   rect: Rect;
   grab: { x: number; y: number };
+  /** The sheet that crumples into a ball over the bins (cards only; a new crumple every drag). */
+  paper: Paper | null;
 }
 
 interface DragStore {
@@ -25,9 +30,27 @@ interface DragStore {
   target: string | null;
   /** Ghost flying back to where it came from after a drop on nothing. */
   returning: boolean;
+  /** Over the bins: the card crumples into a ball. */
+  crumpled: boolean;
+  /** The paper is perfectly flat, so the crisp card is shown instead of the canvas. */
+  flat: boolean;
 }
 
-export const useDrag = create<DragStore>(() => ({ session: null, pos: { x: 0, y: 0 }, tilt: 0, target: null, returning: false }));
+export const useDrag = create<DragStore>(() => ({
+  session: null,
+  pos: { x: 0, y: 0 },
+  tilt: 0,
+  target: null,
+  returning: false,
+  crumpled: false,
+  flat: true,
+}));
+
+/** Pose the dragged paper: the flat sheet under the grab point, the ball centered on the pointer. */
+function posePaper(paper: Paper, rect: Rect, grab: { x: number; y: number }, x: number, y: number, tiltDeg: number) {
+  paper.flat = { cx: x - grab.x + rect.w / 2, cy: y - grab.y + rect.h / 2, w: rect.w, h: rect.h, rot: (tiltDeg * Math.PI) / 180 };
+  paper.center = { x, y };
+}
 
 function overHand(x: number, y: number) {
   // The whole bottom strip (hand plus its side columns) accepts cards back.
@@ -73,7 +96,12 @@ export function beginDrag(
     return { x: (b.x - a.x) / dt, y: (b.y - a.y) / dt };
   };
 
+  // Sport mode: no aim assist. Cards from the hand are thrown for real once they leave it.
+  const sport = opts.variant === 'card' && opts.origin === 'hand' && useStore.getState().state.settings.sportMode;
+  const top = handTop();
+
   const resolveTarget = (x: number, y: number, release: boolean): string | null => {
+    if (sport) return null;
     const direct = binAt(x, y);
     if (direct) return direct;
     if (opts.origin === 'bin' && overHand(x, y)) return QUEUE;
@@ -98,6 +126,16 @@ export function beginDrag(
       document.body.classList.add('is-dragging');
       setUI({ keyboard: false });
       opts.onStart?.();
+      let paper: Paper | null = null;
+      if (opts.variant === 'card') {
+        paper = addPaper(opts.txn, rect, { radius: BALL * 0.42 });
+        paper.hidden = true;
+        paper.pTarget = 0;
+        paper.onFlat = (flat) => {
+          paper!.hidden = flat;
+          useDrag.setState({ flat });
+        };
+      }
       useDrag.setState({
         session: {
           txn: opts.txn,
@@ -106,24 +144,51 @@ export function beginDrag(
           color: opts.color(opts.txn.binId ?? null),
           rect,
           grab: { x: startX - rect.x, y: startY - rect.y },
+          paper,
         },
         returning: false,
+        crumpled: false,
+        flat: true,
       });
     }
     const v = velocity();
+    const crumpled = opts.variant === 'card' && ev.clientY < top;
+    if (sport && crumpled) {
+      // Crossed out of the hand: the ball leaves with the hand's speed.
+      const { session } = useDrag.getState();
+      detach();
+      document.body.classList.remove('is-dragging');
+      useDrag.setState({ session: null, target: null, crumpled: false, flat: true });
+      if (session?.paper) {
+        removePaper(session.paper);
+        shoot(opts.txn, { x: ev.clientX, y: ev.clientY }, v, session.paper.ball, ev.shiftKey ? 'vendor' : ev.altKey ? 'category' : undefined);
+      }
+      return;
+    }
     shown = resolveTarget(ev.clientX, ev.clientY, false);
+    const tilt = Math.max(-14, Math.min(14, v.x / 90));
+    const { session } = useDrag.getState();
+    if (session?.paper) {
+      posePaper(session.paper, rect, session.grab, ev.clientX, ev.clientY, tilt);
+      session.paper.pTarget = crumpled ? 1 : 0;
+    }
     useDrag.setState({
       pos: { x: ev.clientX, y: ev.clientY },
-      tilt: Math.max(-14, Math.min(14, v.x / 90)),
+      tilt,
       target: shown,
+      crumpled,
     });
   };
 
-  const end = (ev: PointerEvent, cancelled = false) => {
+  const detach = () => {
     window.removeEventListener('pointermove', move);
     window.removeEventListener('pointerup', up);
     window.removeEventListener('pointercancel', cancel);
     window.removeEventListener('keydown', esc, true);
+  };
+
+  const end = (ev: PointerEvent, cancelled = false) => {
+    detach();
     if (!dragging) {
       if (!cancelled) opts.onClick?.(ev);
       return;
@@ -133,20 +198,54 @@ export function beginDrag(
     const { session } = useDrag.getState();
     if (!session) return;
     const ghost: Rect = { x: ev.clientX - session.grab.x, y: ev.clientY - session.grab.y, w: rect.w, h: rect.h };
+    const paper = session.paper;
     if (target === QUEUE) {
-      useDrag.setState({ session: null, target: null });
+      removePaper(paper);
+      useDrag.setState({ session: null, target: null, crumpled: false, flat: true });
       unfile([opts.txn.id]);
       return;
     }
     if (target && target !== opts.txn.binId) {
       const learn: LearnMode = ev.shiftKey ? 'vendor' : ev.altKey ? 'category' : undefined;
-      useDrag.setState({ session: null, target: null });
-      throwTxn(opts.txn, target, opts.color(target), { from: ghost, vel: velocity(), learn: target === TRASH ? undefined : learn });
+      if (paper) {
+        paper.onFlat = undefined;
+        paper.pTarget = undefined;
+        paper.hidden = false;
+      }
+      useDrag.setState({ session: null, target: null, crumpled: false, flat: true });
+      // Dropped on the bin itself: the ball falls in right there. Thrown from afar: it lands in the middle.
+      const direct = binAt(ev.clientX, ev.clientY) === target;
+      throwTxn(opts.txn, target, opts.color(target), {
+        from: ghost,
+        vel: velocity(),
+        learn: target === TRASH ? undefined : learn,
+        paper: paper ?? undefined,
+        release: direct ? { x: ev.clientX, y: ev.clientY } : undefined,
+      });
       return;
     }
-    // Nothing hit: glide back.
-    useDrag.setState({ returning: true, target: null, pos: { x: rect.x + session.grab.x, y: rect.y + session.grab.y }, tilt: 0 });
-    setTimeout(() => useDrag.setState({ session: null, returning: false }), 200);
+    // Nothing hit: smooth out and glide back.
+    const home = { x: rect.x + session.grab.x, y: rect.y + session.grab.y };
+    useDrag.setState({ returning: true, target: null, crumpled: false, pos: home, tilt: 0 });
+    if (paper && paper.p > 0) {
+      paper.pTarget = 0;
+      const from = { ...paper.center };
+      const t0 = performance.now();
+      const glide = (now: number) => {
+        const k = Math.min(1, (now - t0) / 240);
+        const e = 1 - (1 - k) ** 3;
+        posePaper(paper, rect, session.grab, from.x + (home.x - from.x) * e, from.y + (home.y - from.y) * e, 0);
+        if (k < 1 || paper.p > 0) requestAnimationFrame(glide);
+        else {
+          removePaper(paper);
+          useDrag.setState({ session: null, returning: false, flat: true });
+        }
+      };
+      requestAnimationFrame(glide);
+      return;
+    }
+    removePaper(paper);
+    setTimeout(() => useDrag.setState({ session: null, returning: false, flat: true }), 240);
   };
   const up = (ev: PointerEvent) => end(ev);
   const cancel = (ev: PointerEvent) => end(ev, true);

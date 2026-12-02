@@ -1,0 +1,273 @@
+/* Budget page: bin rows and their header share one grid (--brow-cols / --brow-areas). */
+.budget-table {
+  container-type: inline-size;
+  container-name: budget;
+  --brow-cols: 28px 40px minmax(110px, 1fr) 90px 44px 100px 60px 74px 140px 64px 88px 110px 28px 28px 28px;
+  --brow-areas: 'sw ic nm sh hk bu sp it ro sv of gr up dn dl';
+}
+.bhead {
+  display: grid;
+  grid-template-columns: var(--brow-cols);
+  grid-template-areas: var(--brow-areas);
+  column-gap: 6px;
+  align-items: end;
+  padding: 0 13px 4px 15px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.bhead > span:nth-child(1) { grid-area: sw; text-align: center; }
+.bhead > span:nth-child(2) { grid-area: ic; text-align: center; }
+.bhead > span:nth-child(3) { grid-area: nm; }
+.bhead > span:nth-child(4) { grid-area: sh; }
+.bhead > span:nth-child(5) { grid-area: hk; text-align: center; }
+.bhead > span:nth-child(6) { grid-area: bu; text-align: right; padding-right: 8px; }
+.bhead > span:nth-child(7) { grid-area: sp; }
+.bhead > span:nth-child(8) { grid-area: ro; }
+.bhead > span:nth-child(9) { grid-area: gr; }
+
+.brow {
+  display: grid;
+  grid-template-columns: var(--brow-cols);
+  grid-template-areas: var(--brow-areas);
+  column-gap: 6px;
+  align-items: center;
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+}
+.brow-main,
+.brow-more {
+  display: contents;
+}
+.brow .c-sw { grid-area: sw; justify-self: center; }
+.brow .c-ic { grid-area: ic; }
+.brow .c-nm { grid-area: nm; min-width: 0; }
+.brow .c-sh { grid-area: sh; min-width: 0; }
+.brow .c-hk { grid-area: hk; }
+.brow .c-bu { grid-area: bu; min-width: 0; }
+.brow .c-sp { grid-area: sp; }
+.brow .c-it { grid-area: it; }
+.brow .c-ro { grid-area: ro; }
+.brow .c-sv { grid-area: sv; }
+.brow .c-of { grid-area: of; }
+.brow .c-gr { grid-area: gr; min-width: 0; }
+.brow .c-up { grid-area: up; }
+.brow .c-dn { grid-area: dn; }
+.brow .c-dl { grid-area: dl; }
+.brow-swatch {
+  width: 12px;
+  height: 26px;
+  border-radius: 4px;
+}
+.brow-icon {
+  text-align: center;
+  padding: 0;
+  width: 100%;
+}
+.brow-spent {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.brow-roll {
+  width: 100%;
+  height: 28px;
+  font-size: 12px;
+}
+.brow-carry {
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.brow .toggle-chip {
+  width: 100%;
+  padding: 0 4px;
+}
+.brow-group {
+  width: 100%;
+}
+.money-input {
+  width: 96px;
+  min-width: 72px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.brow .money-input {
+  width: 100%;
+}
+
+/* Narrow: two lines per bin. Line 1 = swatch, icon, name, hotkey, budget, spent. Line 2 = the rest. */
+@container budget (max-width: 1179px) {
+  .budget-table {
+    --brow-cols: 28px 40px minmax(120px, 1fr) 44px 104px 64px;
+    --brow-areas: 'sw ic nm hk bu sp';
+  }
+  .bhead > span:nth-child(4),
+  .bhead > span:nth-child(8),
+  .bhead > span:nth-child(9) {
+    display: none;
+  }
+  .brow {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    min-width: 0;
+  }
+  .brow-main {
+    display: grid;
+    grid-template-columns: var(--brow-cols);
+    grid-template-areas: var(--brow-areas);
+    column-gap: 6px;
+    align-items: center;
+  }
+  .brow-more {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding-left: 74px;
+    min-width: 0;
+    animation: fade-up 0.28s var(--snap) both;
+  }
+  .brow-more > * {
+    width: auto !important;
+    flex: 0 0 auto;
+  }
+  .brow-more .c-sh {
+    width: 110px !important;
+  }
+  .brow-more .c-ro {
+    width: 150px !important;
+  }
+  .brow-more .c-gr {
+    width: 130px !important;
+  }
+    .brow-more .toggle-chip {
+    padding: 0 9px;
+  }
+  .brow-more .c-up,
+  .brow-more .c-dn,
+  .brow-more .c-dl {
+    width: 30px !important;
+  }
+}
+
+/* Narrower still: name gets a line of its own. */
+@container budget (max-width: 639px) {
+  .budget-table {
+    --brow-cols: 28px 40px 44px minmax(80px, 1fr) 64px;
+    --brow-areas: 'sw ic nm nm nm' '. . hk bu sp';
+  }
+  .bhead {
+    display: none;
+  }
+  .brow-main {
+    row-gap: 6px;
+  }
+  .brow-more {
+    padding-left: 0;
+  }
+  .brow-more .c-up {
+    margin-left: 0;
+  }
+  .ritem {
+    padding-left: 12px !important;
+  }
+  .ritem-warn {
+    padding-left: 12px !important;
+  }
+}
+
+.budget-foot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  margin-top: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Settings block at the top of the page. */
+.recurring.settings {
+  margin-top: 0;
+  margin-bottom: 18px;
+  padding-top: 0;
+  border-top: none;
+}
+
+/* Recurring items, income and card rows wrap cleanly. */
+.rrow {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 0;
+  flex-wrap: wrap;
+}
+.rrow-desc {
+  flex: 1 1 160px;
+  min-width: 140px;
+  max-width: 260px;
+}
+.rrow input[type='number'] {
+  width: 58px;
+}
+.rrow input[type='month'] {
+  width: 150px;
+}
+.rrow.inactive,
+.ritem.inactive {
+  opacity: 0.45;
+}
+.ritem {
+  display: flex;
+  gap: 6px 8px;
+  align-items: center;
+  padding: 3px 0 3px 44px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  animation: fade-up 0.28s var(--snap) both;
+}
+.ritem .rrow-desc {
+  flex: 1 1 150px;
+  min-width: 130px;
+  max-width: 220px;
+}
+.ritem input[type='number'] {
+  width: 54px;
+}
+.ritem input[type='month'] {
+  width: 140px;
+}
+.ritem-mark {
+  color: var(--muted);
+  width: 14px;
+}
+.ritem-hist {
+  font-size: 11px;
+  color: var(--muted);
+  border: 1px solid var(--line2);
+  border-radius: 9px;
+  padding: 1px 7px;
+}
+.ritem-warn {
+  padding: 2px 0 4px 66px;
+  font-size: 11.5px;
+  color: var(--bad);
+}
+.recurring {
+  margin-top: 28px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.recurring h3 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.budget-table, .budget-groups, .bgroup { min-width: 0; max-width: 100%; }
+.page.budget .toolbar { flex-wrap: wrap; }
+.bgroup-head { flex-wrap: wrap; }
+.bgroup-name { width: auto; flex: 1 1 140px; min-width: 100px; max-width: 240px; }

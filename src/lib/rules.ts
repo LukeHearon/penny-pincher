@@ -1,4 +1,4 @@
-import { TRASH, type Bin, type Rule, type RuleField, type Suggestion, type Txn } from './types';
+import { CASH, TRASH, type Bin, type Rule, type RuleField, type Suggestion, type Txn } from './types';
 import { norm } from './text';
 import { vendorKey } from './vendor';
 
@@ -125,6 +125,7 @@ export interface SuggestCtx {
 
 export function binLabel(id: string, bins?: Bin[]): string {
   if (id === TRASH) return 'Trash';
+  if (id === CASH) return 'Extra cash';
   return bins?.find((b) => b.id === id)?.name ?? '?';
 }
 
@@ -136,6 +137,7 @@ export function describeRule(r: Rule, bins?: Bin[]): string {
 export function suggest(t: Txn, ctx: SuggestCtx): Suggestion | null {
   const live = new Map<string, Pick<Bin, 'id' | 'name'>>(ctx.bins.filter((b) => !b.archived).map((b) => [b.id, b]));
   live.set(TRASH, { id: TRASH, name: 'Trash' });
+  live.set(CASH, { id: CASH, name: 'Extra cash' });
   let historyChecked = false;
   const tryHistory = (): Suggestion | null => {
     historyChecked = true;
@@ -168,7 +170,7 @@ export function suggest(t: Txn, ctx: SuggestCtx): Suggestion | null {
   const cat = norm(effectiveCategory(t));
   if (cat) {
     for (const b of live.values()) {
-      if (b.id === TRASH) continue;
+      if (b.id === TRASH || b.id === CASH) continue;
       const bn = norm(b.name);
       if (bn && (cat === bn || cat.split(/[^a-z]+/).includes(bn))) {
         return { binId: b.id, source: 'category', reason: `Category “${effectiveCategory(t)}” matches ${b.name}` };

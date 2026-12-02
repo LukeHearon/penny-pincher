@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { budgetFor, buildSpendIndex, carryInto, summarize, withBudget } from '../src/lib/budget';
-import { createDefaultState } from '../src/lib/defaults';
-import { TRASH, type AppState, type Txn } from '../src/lib/types';
+import { budgetFor, buildSpendIndex, rolloverInto, scheduled, summarize, withBudget, withScheduled } from '../src/lib/budget';
+import { createDefaultState, normalizeState } from '../src/lib/defaults';
+import { CASH, TRASH, type AppState, type Txn } from '../src/lib/types';
 import { addMonths } from '../src/lib/dates';
 import { applyState, deriveBase, expandRecurring } from '../src/lib/derive';
 import { SAMPLE_CARD_A, SAMPLE_CARD_B } from '../src/lib/samples';
@@ -57,24 +57,64 @@ describe('budget', () => {
     expect(g.count).toBe(2);
     expect(s.spent).toBe(8000);
     expect(s.unsortedCount).toBe(1);
-    expect(s.surplus).toBe(totalBudget(d, '2025-07') - 8000);
+    expect(s.planned).toBe(totalBudget(d, '2025-07'));
+    expect(s.left).toBe(s.available - 8000);
   });
 
-  it('carries surplus/deficit forward only for months marked to carry', () => {
+  it('rolls each month\'s leftover into the next, from the start month', () => {
     const d = createDefaultState();
-    const budget = totalBudget(d, '2025-05');
-    const txns = [t('2025-05-10', budget - 5000, 'groceries'), t('2025-06-10', budget + 2000, 'dining')];
+    d.startMonth = '2025-05';
+    d.income = [{ id: 'i', name: 'Pay', amount: 100000 }];
+    const txns = [
+      t('2025-04-10', 99999, 'groceries'),
+      t('2025-05-10', 95000, 'groceries'),
+      t('2025-06-10', 102000, 'dining'),
+      t('2025-06-20', -3000, CASH),
+    ];
     const idx = buildSpendIndex(txns);
-    expect(carryInto(d, idx, '2025-06')).toBe(0);
-    d.carry = { '2025-05': true };
-    expect(carryInto(d, idx, '2025-06')).toBe(5000);
-    expect(carryInto(d, idx, '2025-07')).toBe(0);
-    d.carry = { '2025-05': true, '2025-06': true };
-    // June: budget + 50 carried - (budget + 20) = +30 into July
-    expect(carryInto(d, idx, '2025-07')).toBe(3000);
-    d.carry = { '2025-06': true };
-    expect(carryInto(d, idx, '2025-07')).toBe(-2000);
-    expect(summarize(d, idx, '2025-07', txns).carryIn).toBe(-2000);
+    // Before (and at) the start month nothing rolls in.
+    expect(rolloverInto(d, idx, '2025-05')).toBe(0);
+    expect(rolloverInto(d, idx, '2025-04')).toBe(0);
+    expect(rolloverInto(d, idx, '2025-06')).toBe(5000);
+    // June: 1000 income + 50 rolled + 30 cash - 1020 spent = +60
+    expect(rolloverInto(d, idx, '2025-07')).toBe(6000);
+    const june = summarize(d, idx, '2025-06', txns);
+    expect(june.cash).toBe(3000);
+    expect(june.available).toBe(108000);
+    expect(june.left).toBe(6000);
+  });
+
+  it('keeps leftovers in "keep" bins and adds cash set aside for a bin', () => {
+    const d = createDefaultState();
+    d.startMonth = '2025-05';
+    d.income = [{ id: 'i', name: 'Pay', amount: 300000 }];
+    d.bins = d.bins.map((b) => (b.id === 'fun' ? { ...b, rollover: 'keep' as const } : b));
+    const fun = d.bins.find((b) => b.id === 'fun')!; // budget 100
+    const cashTxn: Txn = { ...t('2025-06-03', -2500, CASH), cashBin: 'fun' };
+    const txns = [t('2025-05-10', 4000, 'fun'), t('2025-05-10', 9000, 'dining'), cashTxn, t('2025-06-12', 1000, 'fun')];
+    const idx = buildSpendIndex(txns);
+    const june = summarize(d, idx, '2025-06', txns);
+    const f = june.stats.find((s) => s.bin.id === 'fun')!;
+    // 100 budget + 25 cash + 60 kept from May
+    expect(f.parts).toEqual({ base: 10000, cash: 2500, carried: 6000, total: 18500 });
+    expect(f.left).toBe(17500);
+    // A pooled bin keeps nothing.
+    expect(june.stats.find((s) => s.bin.id === 'dining')!.parts.carried).toBe(0);
+    // Cash for a bin still counts as extra cash for the month.
+    expect(june.cash).toBe(2500);
+    void fun;
+  });
+
+  it('schedules changes from a month onward or for one month', () => {
+    let r = withScheduled(5000, undefined, '2025-06', 6000, 'forward');
+    expect(scheduled(r.amount, r.changes, '2025-05')).toBe(5000);
+    expect(scheduled(r.amount, r.changes, '2025-09')).toBe(6000);
+    r = withScheduled(r.amount, r.changes, '2025-08', 9000, 'month');
+    expect(scheduled(r.amount, r.changes, '2025-08')).toBe(9000);
+    expect(scheduled(r.amount, r.changes, '2025-09')).toBe(6000);
+    // Editing the first month just changes the starting amount.
+    r = withScheduled(5000, undefined, '2025-01', 7000, 'forward', '2025-01');
+    expect(r).toEqual({ amount: 7000, changes: undefined });
   });
 });
 
@@ -129,5 +169,64 @@ describe('derive', () => {
     state.recurring = [{ id: 'f', description: 'Bills', amount: 0, followBudget: true, binId: 'bills', startMonth: '2025-01', day: 1 }];
     const gen = expandRecurring(state, '2025-03');
     expect(gen.map((x) => x.amount)).toEqual([25000, 25000, 25000]);
+  });
+});
+
+import { parseMonthInput } from '../src/lib/dates';
+describe('parseMonthInput', () => {
+  it('reads common ways to type a month', () => {
+    expect(parseMonthInput('2025-03', '2026-12')).toBe('2025-03');
+    expect(parseMonthInput('3/2025', '2026-12')).toBe('2025-03');
+    expect(parseMonthInput('3/25', '2026-12')).toBe('2025-03');
+    expect(parseMonthInput('Mar 2025', '2026-12')).toBe('2025-03');
+    expect(parseMonthInput('march 25', '2026-12')).toBe('2025-03');
+    expect(parseMonthInput('mar', '2026-02')).toBe('2025-03');
+    expect(parseMonthInput('jan', '2026-02')).toBe('2026-01');
+    expect(parseMonthInput('2024', '2026-02')).toBe('2024-02');
+    expect(parseMonthInput('ju', '2026-02')).toBeNull();
+    expect(parseMonthInput('jun', '2026-12')).toBe('2026-06');
+    expect(parseMonthInput('13/2025', '2026-12')).toBeNull();
+  });
+});
+
+describe('savings bins', () => {
+  const withSavings = () => {
+    const d = createDefaultState();
+    d.startMonth = '2025-01';
+    d.bins = [...d.bins, { id: 'nest', name: 'Nest egg', groupId: d.groups[0].id, budget: 50000, kind: 'spend', saving: true }];
+    return d;
+  };
+
+  it('money in raises a savings bin, costs lower it, and the balance carries over', () => {
+    const d = withSavings();
+    const txns = [t('2025-01-03', -50000, 'nest'), t('2025-02-03', -30000, 'nest'), t('2025-02-10', 12000, 'nest')];
+    const idx = buildSpendIndex(txns);
+    const jan = summarize(d, idx, '2025-01', txns).stats.find((x) => x.bin.id === 'nest')!;
+    expect(jan.saved).toBe(50000);
+    expect(jan.balance).toBe(50000);
+    const feb = summarize(d, idx, '2025-02', txns).stats.find((x) => x.bin.id === 'nest')!;
+    expect(feb.saved).toBe(18000);
+    expect(feb.balance).toBe(68000);
+  });
+
+  it('money put into savings leaves the month; costs paid from savings do not', () => {
+    const d = withSavings();
+    const txns = [t('2025-01-03', -50000, 'nest'), t('2025-01-10', 12000, 'nest')];
+    const s = summarize(d, buildSpendIndex(txns), '2025-01', txns);
+    expect(s.spent).toBe(50000);
+  });
+
+  it('migrates old savings contributions (entered as costs) to money in', () => {
+    const d = withSavings() as unknown as Record<string, unknown>;
+    d.version = 2;
+    d.recurring = [{ id: 'r1', description: 'Transfer', amount: 50000, binId: 'nest', startMonth: '2025-01', day: 1 }];
+    d.manual = [{ id: 'm1', date: '2025-01-02', description: 'Stocks', amount: 1000, source: 'manual' }];
+    d.meta = { m1: { binId: 'nest' } };
+    const n = normalizeState(d);
+    expect(n.version).toBe(3);
+    expect(n.recurring[0].amount).toBe(-50000);
+    expect(n.manual[0].amount).toBe(-1000);
+    // Already-migrated state is left alone.
+    expect(normalizeState(n).recurring[0].amount).toBe(-50000);
   });
 });

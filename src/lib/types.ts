@@ -15,7 +15,7 @@ export interface Txn {
   postDate?: string;
   /** Cleaned statement description (HTML entities decoded, whitespace collapsed). */
   description: string;
-  /** Spending is positive, credits/refunds/payments are negative. */
+  /** Spending (a cost) is positive; money in (shown with +: refunds, gains, contributions) is negative. */
   amount: Cents;
   /** Category from the statement (the "auto" column). */
   category?: string;
@@ -32,6 +32,8 @@ export interface Txn {
   /** Statement file it came from (imports). */
   file?: string;
   splitFrom?: string;
+  /** Extra cash (binId CASH) set aside for one bin: it raises that bin's budget for the month. */
+  cashBin?: string;
   /** Recurring item this transaction was generated from. */
   recurringId?: string;
   /** True when the description/amount/date were edited in the app. */
@@ -59,11 +61,52 @@ export interface Bin {
   budget: Cents;
   /** 'spend' bins count toward the budget; 'ignore' bins (e.g. reimbursable work expenses) don't. */
   kind: 'spend' | 'ignore';
+  /**
+   * What happens to the month's leftover (or overspend): 'pool' sends it to the general surplus
+   * (default); 'keep' carries it into this bin next month, so the bin accumulates.
+   */
+  rollover?: 'pool' | 'keep';
+  /**
+   * Savings: the bin holds money instead of spending it. Money in (+ amounts) raises it and costs
+   * lower it. Its budget is a monthly target, and its balance carries over from month to month.
+   */
+  saving?: boolean;
   archived?: boolean;
 }
 
 /** Special bin id for the trash can: trashed transactions don't count anywhere. */
 export const TRASH = 'trash';
+
+/**
+ * Special bin id for positive cash: money that comes in outside regular income (gifts, sales,
+ * cash back...). Filed amounts are negative (money in) and add to the month's available total.
+ */
+export const CASH = 'cash';
+
+/** Amounts that change over time: month -> value from that month on (until the next entry). */
+export type Schedule = Record<Month, Cents>;
+
+/** A regular income (a paycheck). Planned per month; changes apply from a month onward. */
+export interface IncomeSource {
+  id: string;
+  name: string;
+  /** Monthly amount, before any scheduled change. */
+  amount: Cents;
+  changes?: Schedule;
+  startMonth?: Month;
+  endMonth?: Month;
+}
+
+/** A credit card. Its label ("Chase 4821") is the account part of each imported transaction's id. */
+export interface Card {
+  id: string;
+  bank: string;
+  last4: string;
+  /** Statement layout this card exports, used to pick the card when a file is imported. */
+  formatId?: string;
+}
+
+export const cardLabel = (c: Pick<Card, 'bank' | 'last4'>) => `${c.bank.trim()} ${c.last4.trim()}`.trim();
 
 /**
  * Something that's paid every month without showing up on a statement (rent via Zelle...).
@@ -73,7 +116,9 @@ export interface Recurring {
   id: string;
   description: string;
   amount: Cents;
-  /** Use the bin's budget as the amount (a "fixed" bin that's always fully spent). */
+  /** Price changes: month -> amount from that month on (earlier months keep the old amount). */
+  changes?: Schedule;
+  /** Legacy: use the bin's budget as the amount (old "fixed" bins). */
   followBudget?: boolean;
   binId: string;
   startMonth: Month;
@@ -168,11 +213,24 @@ export interface Settings {
   budgetScope: 'forward' | 'month';
   /** Put card payments straight into the trash on import. */
   autoIgnorePayments: boolean;
+  /** Offer to make a vendor rule after the same vendor is filed into the same bin twice. */
+  offerRules: boolean;
+  /** Sport mode: throws are real (no aim assist) and a desk fan blows the ball. */
+  sportMode: boolean;
 }
 
 /** Everything except the statement files. Saved as data/state.json. */
 export interface AppState {
-  version: 2;
+  /** 3: savings bins count money in as negative amounts (contributions). */
+  version: 3;
+  /** Budget name, shown in the budget switcher. */
+  name: string;
+  /** First month of the budget: rollover starts here. */
+  startMonth: Month;
+  income: IncomeSource[];
+  cards: Card[];
+  /** Vendors you declined a rule for (lowercase vendor keys). */
+  noRuleOffer: string[];
   groups: Group[];
   bins: Bin[];
   /** binId -> month -> cents. Effective budget = latest entry at or before the month. */
@@ -189,8 +247,8 @@ export interface AppState {
   recurring: Recurring[];
   /** Transaction id -> split parts (the original is replaced by the parts). */
   splits: Record<string, SplitPart[]>;
-  /** Month -> its surplus/deficit is carried into the next month. */
-  carry: Record<Month, boolean>;
+  /** Legacy (before automatic rollover): ignored. */
+  carry?: Record<Month, boolean>;
   settings: Settings;
 }
 

@@ -46,7 +46,7 @@ describe('statement import', () => {
     const table = parseTable(SAMPLE_CARD_A, BUILTIN_FORMATS);
     const f = detectFormat(table.headers, BUILTIN_FORMATS);
     expect(f?.id).toBe('builtin-card-a');
-    const { drafts, errors } = applyFormat(table, f!);
+    const { drafts, errors } = applyFormat(table, f!, 'Card A');
     expect(errors).toEqual([]);
     expect(drafts).toHaveLength(37);
     expect(drafts[0]).toMatchObject({

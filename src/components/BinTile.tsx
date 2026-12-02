@@ -5,6 +5,11 @@ import { money } from '../lib/money';
 import { keyLabel } from '../lib/keys';
 import { isLight } from '../lib/colors';
 import { useStore } from '../store';
+import { BinPile } from './BinPile';
+
+/** Inside of a tote (bin size minus the rim), where the paper balls lie. */
+const PILE_W = 144;
+const PILE_H = 90;
 
 /** Animates a number toward its target, holding until any card still in flight has landed. */
 export function useLandedValue(binId: string, value: number, live = true) {
@@ -57,7 +62,11 @@ function BinTileImpl({
   onPick,
   onAdd,
   onMenu,
+  items,
+  month,
 }: {
+  items: { id: string; amount: number }[];
+  month: string;
   stat: BinStat;
   color: string;
   targeted: boolean;
@@ -79,9 +88,27 @@ function BinTileImpl({
   const spent = useLandedValue(bin.id, stat.spent, !ghost);
   const count = useLandedValue(bin.id, stat.count, !ghost);
   const isIgnore = bin.kind === 'ignore';
+  const saving = !isIgnore && !!bin.saving;
   const left = stat.budget - spent;
-  const over = !isIgnore && left < 0;
-  const pct = isIgnore ? 0 : stat.budget > 0 ? Math.min(1, Math.max(0, spent / stat.budget)) : spent > 0 ? 1 : 0;
+  // Savings: money in (−spent) against the monthly target; red until the target is reached.
+  const saved = -spent;
+  const balance = useLandedValue(`${bin.id}:bal`, stat.balance, !ghost);
+  const reached = saving && saved >= stat.budget && (stat.budget > 0 || saved > 0);
+  const short = saving && !reached;
+  const over = !isIgnore && !saving && left < 0;
+  const pct = isIgnore
+    ? 0
+    : saving
+      ? stat.budget > 0
+        ? Math.min(1, Math.max(0, saved / stat.budget))
+        : saved > 0
+          ? 1
+          : 0
+      : stat.budget > 0
+        ? Math.min(1, Math.max(0, spent / stat.budget))
+        : spent > 0
+          ? 1
+          : 0;
 
   useEffect(() => {
     const el = ref.current;
@@ -98,6 +125,7 @@ function BinTileImpl({
       if (id !== bin.id) return;
       setCatching((c) => c + 1);
       const p = { id: ++popId, text: amount < 0 ? `+${money(-amount)}` : `−${money(amount)}`, credit: amount < 0 };
+      // (For a spending bin a cost uses up budget; for savings it takes money out. Both read as −.)
       setPops((ps) => [...ps.slice(-3), p]);
       setTimeout(() => setPops((ps) => ps.filter((x) => x.id !== p.id)), 900);
     });
@@ -108,12 +136,19 @@ function BinTileImpl({
   return (
     <div
       ref={ref}
-      className={`bin ${isIgnore ? 'ignore' : ''} ${targeted ? 'targeted' : ''} ${over ? 'over' : ''} ${armed ? 'armed' : ''} ${learning ? 'learning' : ''}`}
+      className={`bin ${isIgnore ? 'ignore' : ''} ${targeted ? 'targeted' : ''} ${over ? 'over' : ''} ${reached ? 'reached' : ''} ${short ? 'short' : ''} ${saving ? 'saving' : ''} ${armed ? 'armed' : ''} ${learning ? 'learning' : ''}`}
       style={style}
       onClick={(e) => onPick(bin.id, e)}
       onContextMenu={(e) => onMenu(bin.id, e)}
-      data-tip={tip(stat.budget, spent, count, bin.hotkey, fixed, isIgnore)}
+      data-tip={tip(stat, spent, count, fixed, isIgnore)}
     >
+      <div className="tote-front" />
+      <div className="tote-in">
+        <div className="tote-floor" />
+      </div>
+      <div className="tote-pile">
+        <BinPile binId={bin.id} worldKey={`${bin.id}|${month}`} items={items} width={PILE_W} height={PILE_H} live={!ghost} />
+      </div>
       <div key={catching} className={`bin-inner ${catching ? 'catch' : ''}`}>
         <div className="bin-top">
           {bin.hotkey && <kbd className={`bin-key ${keyboard && armed ? 'show' : ''}`}>{keyLabel(bin.hotkey)}</kbd>}
@@ -122,11 +157,18 @@ function BinTileImpl({
             {bin.name}
           </span>
           {fixed && <span className="bin-fixed">↻</span>}
+          {bin.rollover === 'keep' && !bin.saving && <span className="bin-fixed" data-tip="Keeps its leftover">⤵</span>}
         </div>
         {isIgnore ? (
           <div className="bin-amount small">
             {count}
             <small> item{count === 1 ? '' : 's'}</small>
+          </div>
+        ) : saving ? (
+          <div className="bin-amount">
+            {saved < 0 ? '−' : ''}
+            {money(Math.abs(saved), { round: true })}
+            <small> / {money(stat.budget, { round: true })}</small>
           </div>
         ) : (
           <div className="bin-amount">
@@ -137,6 +179,11 @@ function BinTileImpl({
         <div className="bin-sub">
           {isIgnore ? (
             <span>not budgeted</span>
+          ) : saving ? (
+            <span className="bin-balance">
+              {balance < 0 ? '−' : ''}
+              {money(Math.abs(balance), { round: true })} total
+            </span>
           ) : (
             <span>
               {money(spent, { round: true })} / {money(stat.budget, { round: true })}
@@ -172,13 +219,26 @@ function BinTileImpl({
   );
 }
 
-function tip(budget: number, spent: number, count: number, hotkey: string | undefined, fixed: boolean | undefined, ignore: boolean) {
+function tip(stat: BinStat, spent: number, count: number, fixed: boolean | undefined, ignore: boolean) {
+  const { bin, parts } = stat;
   const lines: string[] = [];
-  if (!ignore) lines.push(`${money(spent)} spent of ${money(budget)}`);
+  if (!ignore && bin.saving) {
+    lines.push(`${money(-spent, { signed: true })} put in this month, target ${money(stat.budget)}`);
+    lines.push(`Balance ${money(stat.balance)} (carries over every month)`);
+    lines.push('+ receipts add to it; costs are paid out of it');
+  } else if (!ignore) {
+    lines.push(`${money(spent)} spent of ${money(stat.budget)}`);
+    if (parts.cash || parts.carried) {
+      lines.push(`Budget ${money(parts.base)}`);
+      if (parts.cash) lines.push(`Extra cash ${money(parts.cash, { signed: true })}`);
+      if (parts.carried) lines.push(`Kept from last month ${money(parts.carried, { signed: true })}`);
+    }
+  }
   lines.push(`${count} transaction${count === 1 ? '' : 's'}`);
-  if (fixed) lines.push('Fixed: counted as fully spent every month');
+  if (bin.rollover === 'keep' && !bin.saving) lines.push('Leftover stays in this bin');
+  if (fixed) lines.push('↻ Has recurring items (paid off the cards)');
   if (ignore) lines.push('Not counted in the budget');
-  if (hotkey) lines.push(`Key: ${keyLabel(hotkey)}`);
+  if (bin.hotkey) lines.push(`Key: ${keyLabel(bin.hotkey)}`);
   return lines.join('\n');
 }
 

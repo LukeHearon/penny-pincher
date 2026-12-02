@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { Txn } from './lib/types';
 import { fileMany, fileTxn, type LearnMode } from './actions';
+import type { Paper } from './paper';
 
 export interface Rect {
   x: number;
@@ -15,9 +16,26 @@ export interface Flight {
   color: string;
   from: Rect;
   vel: { x: number; y: number };
-  title: string;
+  /** What's printed on the receipt. */
+  txn: Pick<Txn, 'description' | 'amount' | 'date'> & Partial<Txn>;
   amount: number;
   delay: number;
+  /** The sheet being dragged, handed over to the flight (else a new one is made at `from`). */
+  paper?: Paper;
+  /** Where a drag was released over the bin: the ball drops in there. */
+  release?: { x: number; y: number };
+  txnId?: string;
+}
+
+/** Transactions still flying toward a bin: their ball isn't in the bin's pile yet. */
+export const inFlight = new Set<string>();
+
+/** Size of a crumpled ball on screen (while dragging). */
+export const BALL = 60;
+
+/** Top of the hand strip: above it, cards are over the bins and crumple. */
+export function handTop(): number {
+  return document.querySelector('.hand-area')?.getBoundingClientRect().top ?? window.innerHeight * 0.7;
 }
 
 /** DOM elements of the bins (for aiming) and the active card (for keyboard throws). */
@@ -61,15 +79,16 @@ const reduceMotion = () => typeof matchMedia !== 'undefined' && matchMedia('(pre
 
 /** Animate a card flying from a rect into a bin (no data change). */
 export function launchCard(
-  t: Pick<Txn, 'description' | 'amount'>,
+  t: Pick<Txn, 'description' | 'amount' | 'date'> & Partial<Txn>,
   binId: string,
   color: string,
-  opts: { from?: Rect; vel?: { x: number; y: number }; delay?: number } = {},
+  opts: { from?: Rect; vel?: { x: number; y: number }; delay?: number; paper?: Paper; release?: { x: number; y: number } } = {},
 ) {
   const from = opts.from ?? (cardEl.current ? rectOf(cardEl.current) : null);
   const delay = opts.delay ?? 0;
   if (from && binEls.has(binId) && !reduceMotion()) {
     const dur = flightDuration(from, binId);
+    if (t.id) inFlight.add(t.id);
     landingAt.set(binId, Math.max(landingAt.get(binId) ?? 0, performance.now() + delay + dur));
     const r = binEls.get(binId)!.getBoundingClientRect();
     const vel = opts.vel ?? {
@@ -77,9 +96,25 @@ export function launchCard(
       y: (r.top + r.height / 2 - (from.y + from.h / 2)) * 2,
     };
     useFlights.setState((s) => ({
-      flights: [...s.flights, { id: ++flightId, binId, color, from, vel, title: t.description, amount: t.amount, delay }],
+      flights: [
+        ...s.flights,
+        {
+          id: ++flightId,
+          binId,
+          color,
+          from,
+          vel,
+          txn: t,
+          amount: t.amount,
+          delay,
+          paper: opts.paper,
+          release: opts.release,
+          txnId: t.id,
+        },
+      ],
     }));
   } else {
+    if (opts.paper) void import('./paper').then((m) => m.removePaper(opts.paper));
     setTimeout(() => emitCatch(binId, t.amount), delay);
   }
 }
@@ -92,7 +127,7 @@ export function throwTxn(
   t: Txn,
   binId: string,
   color: string,
-  opts: { from?: Rect; vel?: { x: number; y: number }; learn?: LearnMode } = {},
+  opts: { from?: Rect; vel?: { x: number; y: number }; learn?: LearnMode; paper?: Paper; release?: { x: number; y: number } } = {},
 ) {
   launchCard(t, binId, color, opts);
   fileTxn(t.id, binId, opts.learn);

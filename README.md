@@ -39,23 +39,28 @@ before the first launch.
 
 ## Where your data lives
 
-Everything is stored in `data/` inside the project folder (gitignored):
+Everything is stored in `data/` inside the project folder (gitignored). You can keep several
+budgets; each has its own folder:
 
 | Path | What |
 | --- | --- |
-| `data/statements/*.csv` | Every imported statement, saved as-is, one file per import |
-| `data/state.json` | Bins, categories, budgets, rules, assignments, notes, splits, recurring items, settings |
-| `data/statements/.trash/` | Statements you removed in the app |
-| `data/backups/` | One copy of `state.json` per day (the last 30 are kept) |
+| `data/budgets.json` | The list of budgets and the one opened last (the app opens it on launch) |
+| `data/budgets/<id>/statements/*.csv` | Every imported statement, saved as-is, one file per import |
+| `data/budgets/<id>/state.json` | Income, cards, bins, categories, budgets, rules, assignments, notes, splits, recurring items, settings |
+| `data/budgets/<id>/statements/.trash/` | Statements you removed in the app |
+| `data/budgets/<id>/backups/` | One copy of `state.json` per day (the last 30 are kept) |
+
+A data folder from before multiple budgets (`data/state.json`, `data/statements/`) is moved into
+`data/budgets/main/` the first time the server starts.
 
 The statement files are the source of truth for transactions. Every time the app loads (and
 whenever the window regains focus) it re-reads all of them and deduplicates across files, so
-overlapping statements don't double count. You can drop CSV files straight into `data/statements/`,
+overlapping statements don't double count. You can drop CSV files straight into a budget's `statements/` folder,
 or edit one (for example to fill in your `Category (me)` column), and the app picks up the change.
 
 Use a different folder with `PENNY_DATA_DIR=/some/path npm start`.
 
-Settings (gear icon) → **Export backup** writes everything, statement files included, to one JSON
+Statement files are listed on the **Statements** tab. Settings (gear icon) → **Export backup** writes everything, statement files included, to one JSON
 file, and **Restore…** loads one back.
 
 If the UI is ever opened without the server (for example `dist/` served as static files), it falls
@@ -63,38 +68,76 @@ back to storing everything in the browser's IndexedDB.
 
 ## Using it
 
+- **Budgets**: with no budget yet, the app opens a setup guide (name, first month, income, cards,
+  bins with recurring items, card categories). Click the budget name at the top left to switch
+  budgets or make a new one.
+- **The month's money**: income + last month's leftover (rollover, automatic from the budget's
+  first month) + extra cash. Money in uses the same path as a cost: start the amount with a plus
+  sign (+50 for a gift, a sale, a refund, a savings contribution) in a bin's **+** popup or the
+  New transaction dialog. A plain number is a cost. Money in that belongs to no bin goes to
+  *Extra cash* in the dialog's bin list.
+  Unsorted cards don't count until filed; their total is shown at the bottom right.
+
+- **Receipts**: every transaction is a thermal-printed receipt. Dragged above the hand it crumples
+  into a ball (and smooths out again if you bring it back down). Balls fall into the bins under
+  gravity: a key press drops the ball in the middle of the bin, so they pile up into a mound; a
+  drag drops it where you let go.
 - **Throw a card**: drag it onto a bin, or flick it toward one. Aim assist picks the bin you're
   heading for, and the bin lights up before you let go. Keyboard: each bin's key (1–9, 0, - by
   default), or **Enter** for the suggested bin.
 - **Learn a rule while throwing**: hold **Shift** to always send this vendor to that bin, or
   **Option** to always send this statement category there. The part of the card that will be
   learned is highlighted while the key is held.
-- **Trash**: drag to the gray can (top right) or press **Delete**. Trashed items don't count, and
+- **Trash**: drag to the garbage can (right of the bins) or press **Delete**. Trashed items don't count, and
   can be restored from the can.
-- **Skip** with **Space**; select cards with **← →**; **E** edits, **/** splits.
-- **Bins**: click one to see its transactions for the month. Click a row to send it back to the
-  queue, or drag it to another bin, the trash, or the hand. The **+** on a bin adds a custom
-  transaction there (↻ makes it repeat monthly).
-- **Fixed bins**: right-click a bin → *Always fully spent* for things like rent that are paid every
-  month and never show up on a card. Each month can still be skipped or edited.
+- **Skip** with **Space**; select cards with **← →** or by pointing at one (Enter then sorts the card
+  under the pointer); **E** edits, **/** splits.
+- **Bins**: click one to see its receipts for the month, each folded down to its item line (vendor,
+  date, amount). Hover one to unfold the whole receipt; click
+  it to send it back to the queue, or drag it to another bin, the trash, or the hand. The **+** on
+  a bin adds a custom transaction there.
+- **Bins keep or pool**: each bin's leftover goes to the general surplus, or (*Leftover stays
+  here*, ⤵) carries into the same bin next month so it accumulates.
+- **Savings bins** hold money. A + receipt puts money in; a cost is paid out of the savings. The
+  bin shows what went in this month against its monthly target (red until the target is reached)
+  and, below, its running balance, which carries over every month (useful for tracking a bank
+  account). Money put into savings counts as leaving the month's money; costs paid from savings
+  don't touch the month.
+- **Cards**: point at a receipt in the hand and its neighbours slide aside to show it.
+- **Sport mode** (button left of the hand): no aim assist. A card that leaves the hand is thrown
+  with your hand's speed and lands wherever physics puts it; a desk fan blows it sideways and
+  changes after every throw. A miss bounces and comes back to the hand.
+- **Recurring items**: things paid every month that never show up on a card (rent by Zelle, a
+  phone bill) are items inside a bin: ↻ in the add popup, right-click a bin → *Add recurring item*,
+  or **+ ↻ Item** in the Budget tab. A price change applies from the month you edit it in (or to
+  that month only); earlier months keep the old amount. A card charge that duplicates one can be
+  trashed that month.
+- **Suggestions**: the card company's category gives the first guess (map categories on the Rules
+  tab). Once a vendor has gone to the same bin, that history takes over, and after the second time
+  the app offers to make it a vendor rule.
 - **Notes, edits, splits**: right-click any card or row. Double-click a card to edit it.
-- **Months**: `[` and `]`, the arrows by the month name, or a two-finger sideways swipe over the bins.
-- **Surplus**: the top bar shows budget − spent for the month. **Carry into …** applies that
-  surplus (or deficit) to the next month as a credit. You can turn it off again at any time.
+- **Months**: the app opens on the oldest month that still has unsorted cards. Click the month name
+  for the month browser (scroll through time, type a month, or jump to this month), or use `[` and
+  `]`, the arrows, or a two-finger sideways swipe over the bins.
 - **Undo/redo**: ⌘Z / ⇧⌘Z. Press **?** for all shortcuts.
-- **Budget** tab: categories (base color), bins (shade, icon, key, monthly budget, fixed, off-budget),
-  and recurring transactions. Budget edits apply from the selected month onward, or to that month
-  only.
-- **Rules** tab: every rule, how many transactions it matches, and a tester.
+- **Budget** tab: categories (base color), bins (shade, icon, key, monthly budget, recurring items,
+  off-budget), income, cards, and the budget's name and first month. Budget, income and recurring
+  edits apply from the selected month onward, or to that month only.
+- **Statements** tab: one section per card, a calendar of which months each card's statements
+  cover (gaps are marked), unsorted counts per month, and the files grouped by year. Built to stay
+  short with years of monthly statements.
+- **Rules** tab: every card category and its bin (new categories from any card appear here), every
+  other rule, how many transactions each matches, and a tester.
 - **Ledger** tab: searchable, sortable table with bulk moves and CSV export.
 
 ## Statement formats
 
-Two formats are built in, matching the example statements:
+Two formats are built in. Each card is named by bank and last 4 digits (for example "Chase 4821");
+that name is part of each transaction's id, so it stays fixed once you import from it.
 
-- **Card A**: `Transaction Date, Post Date, Description, Category (auto), Category (me), Type, Amount`,
+- **Chase CSV**: `Transaction Date, Post Date, Description, Category (auto), Category (me), Type, Amount`,
   with purchases as negative numbers.
-- **Card B**: `Trans. Date, Post Date, Description, Amount, Category (auto), Category (me)`, with
+- **Discover CSV**: `Trans. Date, Post Date, Description, Amount, Category (auto), Category (me)`, with
   purchases as positive numbers.
 
 Files can be comma-, tab- or semicolon-separated (pasting rows from a spreadsheet works too). A
@@ -142,4 +185,7 @@ Code map:
 - `src/lib/`: pure logic (CSV parsing, formats, dedupe, vendor normalization, rules, budgets, colors), unit tested in `tests/`
 - `src/store.ts`, `src/actions.ts`, `src/derived.ts`: state, undoable actions, derived data
 - `src/fx.ts`, `src/drag.ts`: throwing, aim assist, card flights, dragging
+- `src/lib/crumple.ts`, `src/lib/receiptTexture.ts`, `src/paper.ts`: the receipt drawn on a canvas,
+  folded by a mesh into a crumpled ball; one canvas layer for everything dragged or thrown
+- `src/pile.ts`: the 3D paper-ball pile in each bin (gravity, stacking)
 - `src/components/`: the UI

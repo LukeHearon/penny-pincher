@@ -1,9 +1,10 @@
 // Tiny JSON/file API used by both `npm start` (server/index.mjs) and `npm run dev` (Vite plugin).
-// Everything lives under the data directory:
-//   data/state.json         bins, budgets, rules, assignments, manual transactions...
-//   data/statements/*.csv   imported statement files, exactly as imported (re-read on every load)
-//   data/statements/.trash  removed statements
-//   data/backups/           one copy of state.json per day (last 30 kept)
+// The data directory holds any number of budgets:
+//   data/budgets.json                    list of budgets and the last one opened
+//   data/budgets/<id>/state.json         bins, income, rules, assignments, manual transactions...
+//   data/budgets/<id>/statements/*.csv   imported statement files, exactly as imported (re-read on every load)
+//   data/budgets/<id>/statements/.trash  removed statements
+//   data/budgets/<id>/backups/           one copy of state.json per day (last 30 kept)
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -11,7 +12,7 @@ import crypto from 'node:crypto';
 const STATEMENT_EXT = /\.(csv|tsv|txt)$/i;
 const MAX_BODY = 25 * 1024 * 1024;
 
-export function createApi({ dataDir }) {
+function createBudgetApi({ dataDir }) {
   const stmtDir = path.join(dataDir, 'statements');
   const trashDir = path.join(stmtDir, '.trash');
   const backupDir = path.join(dataDir, 'backups');
@@ -103,6 +104,7 @@ export function createApi({ dataDir }) {
   }
 
   function readBody(req) {
+    if (typeof req.bodyText === 'string') return Promise.resolve(req.bodyText);
     return new Promise((resolve, reject) => {
       let size = 0;
       const chunks = [];
@@ -135,7 +137,7 @@ export function createApi({ dataDir }) {
       }
       if (route === 'state' && (req.method === 'PUT' || req.method === 'POST')) {
         const body = JSON.parse(await readBody(req));
-        if (!body || typeof body !== 'object' || body.version !== 2) return send(res, 400, { error: 'Bad state' });
+        if (!body || typeof body !== 'object' || ![2, 3].includes(body.version)) return send(res, 400, { error: 'Bad state' });
         await writeState(body);
         return send(res, 200, { ok: true });
       }
@@ -150,6 +152,132 @@ export function createApi({ dataDir }) {
       if (route.startsWith('statements/') && req.method === 'DELETE') {
         await removeStatement(decodeURIComponent(route.slice('statements/'.length)));
         return send(res, 200, { ok: true });
+      }
+      return send(res, 404, { error: 'Not found' });
+    } catch (e) {
+      console.error('[penny-pincher api]', e);
+      return send(res, e.status || 500, { error: String(e.message || e) });
+    }
+  };
+}
+
+const ID = /^[\w-]{1,64}$/;
+
+/** Router for all budgets: /api/budgets (list, create, last opened) and /api/b/<id>/... per budget. */
+export function createApi({ dataDir }) {
+  const indexFile = path.join(dataDir, 'budgets.json');
+  const budgetsDir = path.join(dataDir, 'budgets');
+  const apis = new Map();
+  const apiFor = (id) => {
+    if (!apis.has(id)) apis.set(id, createBudgetApi({ dataDir: path.join(budgetsDir, id) }));
+    return apis.get(id);
+  };
+
+  async function readIndex() {
+    try {
+      return JSON.parse(await fs.readFile(indexFile, 'utf8'));
+    } catch (e) {
+      if (e.code !== 'ENOENT') throw e;
+    }
+    // First run with this layout: adopt a single-budget data folder from before, if there is one.
+    const index = { budgets: [], lastOpened: null };
+    const legacyState = path.join(dataDir, 'state.json');
+    const legacyStatements = path.join(dataDir, 'statements');
+    const has = async (p) => !!(await fs.stat(p).catch(() => null));
+    if ((await has(legacyState)) || (await has(legacyStatements))) {
+      const dir = path.join(budgetsDir, 'main');
+      await fs.mkdir(dir, { recursive: true });
+      for (const name of ['state.json', 'statements', 'backups']) {
+        if (await has(path.join(dataDir, name))) await fs.rename(path.join(dataDir, name), path.join(dir, name));
+      }
+      let name = 'Budget';
+      try {
+        name = JSON.parse(await fs.readFile(path.join(dir, 'state.json'), 'utf8')).name || name;
+      } catch {
+        /* no state yet */
+      }
+      index.budgets.push({ id: 'main', name, createdAt: Date.now() });
+      index.lastOpened = 'main';
+    }
+    await writeIndex(index);
+    return index;
+  }
+
+  async function writeIndex(index) {
+    await fs.mkdir(dataDir, { recursive: true });
+    const tmp = `${indexFile}.${process.pid}.tmp`;
+    await fs.writeFile(tmp, JSON.stringify(index, null, 1));
+    await fs.rename(tmp, indexFile);
+  }
+
+  function readBody(req) {
+    return new Promise((resolve, reject) => {
+      const chunks = [];
+      req.on('data', (c) => chunks.push(c));
+      req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+      req.on('error', reject);
+    });
+  }
+
+  function send(res, status, body) {
+    res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+    res.end(JSON.stringify(body));
+  }
+
+  return async function handle(req, res, next) {
+    const url = new URL(req.url || '/', 'http://localhost');
+    if (!url.pathname.startsWith('/api/')) return next ? next() : send(res, 404, { error: 'Not found' });
+    try {
+      const route = url.pathname.slice(5);
+      if (route === 'budgets' && req.method === 'GET') {
+        return send(res, 200, { ...(await readIndex()), dataDir });
+      }
+      if (route === 'budgets' && req.method === 'POST') {
+        const body = JSON.parse(await readBody(req));
+        if (!body?.state || ![2, 3].includes(body.state.version)) return send(res, 400, { error: 'Bad state' });
+        const index = await readIndex();
+        const id = `b-${Date.now().toString(36)}`;
+        const name = String(body.state.name || 'Budget');
+        await fs.mkdir(path.join(budgetsDir, id), { recursive: true });
+        await fs.writeFile(path.join(budgetsDir, id, 'state.json'), JSON.stringify(body.state, null, 1));
+        index.budgets.push({ id, name, createdAt: Date.now() });
+        index.lastOpened = id;
+        await writeIndex(index);
+        return send(res, 200, { id });
+      }
+      if (route === 'budgets/last' && req.method === 'PUT') {
+        const { id } = JSON.parse(await readBody(req));
+        const index = await readIndex();
+        if (!index.budgets.some((b) => b.id === id)) return send(res, 404, { error: 'No such budget' });
+        index.lastOpened = id;
+        await writeIndex(index);
+        return send(res, 200, { ok: true });
+      }
+      const m = route.match(/^b\/([^/]+)(\/.*)$/);
+      if (m && ID.test(m[1])) {
+        const index = await readIndex();
+        const entry = index.budgets.find((b) => b.id === m[1]);
+        if (!entry) return send(res, 404, { error: 'No such budget' });
+        const api = apiFor(m[1]);
+        // Keep the budget list's name in step with the budget's own.
+        if (m[2] === '/state' && req.method === 'PUT') {
+          const text = await readBody(req);
+          const name = (() => {
+            try {
+              return JSON.parse(text).name;
+            } catch {
+              return null;
+            }
+          })();
+          if (name && name !== entry.name) {
+            entry.name = name;
+            await writeIndex(index);
+          }
+          req.url = `/api${m[2]}${url.search}`;
+          return api(Object.assign(req, { bodyText: text }), res);
+        }
+        req.url = `/api${m[2]}${url.search}`;
+        return api(req, res);
       }
       return send(res, 404, { error: 'Not found' });
     } catch (e) {

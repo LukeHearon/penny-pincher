@@ -1,8 +1,81 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type CSSProperties } from 'react';
 import { useDerived } from '../derived';
 import { TRASH, type Rule, type Txn } from '../lib/types';
 import { FIELD_LABEL, OP_LABEL, isValidRegex, orderRules, ruleMatches, vendorOf, binLabel } from '../lib/rules';
-import { addRule, deleteRule, saveRule } from '../actions';
+import { addRule, deleteRule, mapCategory, saveRule } from '../actions';
+import { effectiveCategory } from '../lib/rules';
+import { KNOWN_CATEGORIES } from '../lib/formats';
+import { CASH } from '../lib/types';
+
+const isCategoryMap = (r: Rule) => r.field === 'category' && r.op === 'is';
+
+/**
+ * Every card category (known ones plus any seen in a statement) and the bin it goes to.
+ * New companies and new categories just show up here, ready to map.
+ */
+function CategoryMap() {
+  const { state, txns } = useDerived();
+  const rows = useMemo(() => {
+    const seen = new Map<string, { name: string; count: number; unsorted: number }>();
+    const add = (name: string, n = 0, u = 0) => {
+      const k = name.trim().toLowerCase();
+      if (!k) return;
+      const e = seen.get(k) ?? { name: name.trim(), count: 0, unsorted: 0 };
+      e.count += n;
+      e.unsorted += u;
+      seen.set(k, e);
+    };
+    KNOWN_CATEGORIES.forEach((c) => add(c));
+    for (const t of txns) {
+      const c = effectiveCategory(t);
+      if (c) add(c, 1, t.binId ? 0 : 1);
+    }
+    const map = new Map<string, string>();
+    for (const r of state.rules) if (isCategoryMap(r) && r.enabled) map.set(r.value.trim().toLowerCase(), r.binId);
+    const known = new Set(KNOWN_CATEGORIES.map((c) => c.toLowerCase()));
+    return [...seen.entries()]
+      .map(([k, e]) => ({ ...e, key: k, binId: map.get(k) ?? null, isNew: !known.has(k) }))
+      .sort((a, b) => Number(!!a.binId) - Number(!!b.binId) || b.unsorted - a.unsorted || b.count - a.count || a.name.localeCompare(b.name));
+  }, [txns, state.rules]);
+  const unmapped = rows.filter((r) => !r.binId).length;
+  return (
+    <section className="cat-map">
+      <div className="section-head">
+        <h3>Card categories</h3>
+        <span className="muted small">
+          The first guess for a new card. {unmapped ? `${unmapped} still ask you.` : 'All mapped.'}
+        </span>
+      </div>
+      <div className="cat-grid">
+        {rows.map((r, i) => (
+          <label key={r.key} className={`cat-row ${r.binId ? '' : 'open'}`} style={{ '--i': Math.min(i, 30) } as CSSProperties}>
+            <span className="cat-name">
+              {r.name}
+              {r.isNew && <span className="cat-new">new</span>}
+              {r.count > 0 && <span className="muted small"> · {r.count}</span>}
+            </span>
+            <select value={r.binId ?? ''} className={r.binId ? '' : 'unset'} onChange={(e) => mapCategory(r.name, e.target.value || null)}>
+              <option value="">Ask me</option>
+              {state.groups.map((g) => (
+                <optgroup key={g.id} label={g.name}>
+                  {state.bins
+                    .filter((b) => b.groupId === g.id && !b.archived)
+                    .map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.icon} {b.name}
+                      </option>
+                    ))}
+                </optgroup>
+              ))}
+              <option value={CASH}>Extra cash</option>
+              <option value={TRASH}>Trash (don't count)</option>
+            </select>
+          </label>
+        ))}
+      </div>
+    </section>
+  );
+}
 
 export function RulesView() {
   const { state, txns } = useDerived();
@@ -40,8 +113,13 @@ export function RulesView() {
           + Rule
         </button>
       </div>
+      <CategoryMap />
+      <div className="section-head rules-head">
+        <h3>Vendor and other rules</h3>
+        <span className="muted small">Checked first: vendor and description rules, then type, then your filing history, then card categories.</span>
+      </div>
       <div className="rule-list">
-        {rules.map((r) => (
+        {rules.filter((r) => !isCategoryMap(r)).map((r) => (
           <RuleRow key={r.id} r={r} count={counts.get(r.id) ?? 0} />
         ))}
       </div>

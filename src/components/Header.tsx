@@ -3,11 +3,16 @@ import { useStore, setView, openModal, setMonth, type View } from '../store';
 import { addMonths, currentMonth, monthLabel } from '../lib/dates';
 import { useDerived } from '../derived';
 import { Logo } from './Logo';
+import { MonthBrowser } from './MonthBrowser';
+import { openMenu } from './overlays';
+import { openBudget, showSetup } from '../budgets';
+import { budgetDir } from '../budgets';
 import { backend } from '../lib/backend';
 
 const TABS: { id: View; label: string }[] = [
   { id: 'sort', label: 'Sort' },
   { id: 'ledger', label: 'Ledger' },
+  { id: 'statements', label: 'Statements' },
   { id: 'budget', label: 'Budget' },
   { id: 'rules', label: 'Rules' },
 ];
@@ -18,24 +23,29 @@ export function Header() {
   const save = useStore((s) => s.ui.save);
   const { unsortedByMonth } = useDerived();
   const unsorted = [...unsortedByMonth.values()].reduce((a, b) => a + b, 0);
+  const tabsRef = useRef<HTMLElement>(null);
+  // On a narrow window the tab strip scrolls: keep the open tab in view.
+  useEffect(() => {
+    tabsRef.current?.querySelector('.tab.active')?.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'smooth' });
+  }, [view]);
 
   return (
     <header className="header">
       <div className="brand">
         <Logo size={24} />
-        <span>Penny Pincher</span>
+        <BudgetSwitcher />
         <span
           className={`save-dot ${save}`}
           data-tip={
             save === 'error'
               ? "Couldn't save — is the server running?"
               : backend.kind === 'server'
-                ? `${save === 'saving' ? 'Saving…' : 'Saved'}\n${backend.dataDir ?? 'data/'}`
+                ? `${save === 'saving' ? 'Saving…' : 'Saved'}\n${budgetDir()}`
                 : 'Saved in this browser (server not running)'
           }
         />
       </div>
-      <nav className="tabs">
+      <nav ref={tabsRef} className="tabs">
         {TABS.map((t) => (
           <button key={t.id} className={`tab ${view === t.id ? 'active' : ''}`} onClick={() => setView(t.id)}>
             {t.label}
@@ -51,7 +61,7 @@ export function Header() {
         <button className="icon-btn" onClick={() => openModal({ kind: 'txn' })} data-tip="New transaction (N)">
           +
         </button>
-        <button className="icon-btn" onClick={() => openModal({ kind: 'data' })} data-tip="Statements, backup & settings">
+        <button className="icon-btn" onClick={() => openModal({ kind: 'data' })} data-tip="Backup & settings">
           <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden>
             <path
               fill="currentColor"
@@ -68,53 +78,54 @@ export function Header() {
 }
 
 function MonthPicker({ month }: { month: string }) {
-  const [open, setOpen] = useState(false);
-  const { months, unsortedByMonth, countByMonth } = useDerived();
-  const ref = useRef<HTMLDivElement>(null);
+  const [anchor, setAnchor] = useState<DOMRect | null>(null);
   const cur = currentMonth();
-
-  useEffect(() => {
-    if (!open) return;
-    const close = (e: PointerEvent) => {
-      if (!ref.current?.contains(e.target as Node)) setOpen(false);
-    };
-    window.addEventListener('pointerdown', close);
-    return () => window.removeEventListener('pointerdown', close);
-  }, [open]);
-
-  const list = [...new Set([cur, ...months])].sort().reverse();
-  const go = (m: string) => {
-    setMonth(m);
-    setOpen(false);
-  };
-
+  const dir = useStore((s) => s.ui.monthDir);
   return (
-    <div className="month-picker" ref={ref}>
-      <button className="icon-btn" onClick={() => go(addMonths(month, -1))} data-tip="Previous month  [">
+    <div className="month-picker">
+      <button className="icon-btn" onClick={() => setMonth(addMonths(month, -1))} data-tip="Previous month  [">
         ‹
       </button>
-      <button className={`month-label ${month === cur ? 'now' : ''}`} onClick={() => setOpen((o) => !o)}>
-        {monthLabel(month)}
+      <button
+        className={`month-label ${month === cur ? 'now' : ''} ${anchor ? 'open' : ''}`}
+        onClick={(e) => setAnchor((a) => (a ? null : (e.currentTarget as HTMLElement).getBoundingClientRect()))}
+        data-tip="Browse months"
+      >
+        <span key={month} className={`ml-text ${dir > 0 ? 'fwd' : 'back'}`}>
+          {monthLabel(month)}
+        </span>
       </button>
-      <button className="icon-btn" onClick={() => go(addMonths(month, 1))} data-tip="Next month  ]">
+      <button className="icon-btn" onClick={() => setMonth(addMonths(month, 1))} data-tip="Next month  ]">
         ›
       </button>
-      {open && (
-        <div className="month-menu">
-          {list.map((m) => (
-            <button key={m} className={`mm-item ${m === month ? 'sel' : ''}`} onClick={() => go(m)}>
-              <span>
-                {monthLabel(m)}
-                {m === cur && <span className="mm-now" />}
-              </span>
-              <span className="mm-meta">
-                {(unsortedByMonth.get(m) ?? 0) > 0 && <span className="badge">{unsortedByMonth.get(m)}</span>}
-                <span className="muted">{countByMonth.get(m) ?? ''}</span>
-              </span>
-            </button>
-          ))}
-        </div>
-      )}
+      {anchor && <MonthBrowser anchor={anchor} onClose={() => setAnchor(null)} />}
     </div>
+  );
+}
+
+/** Budget name; click to switch budgets or start a new one. */
+function BudgetSwitcher() {
+  const name = useStore((s) => s.state.name);
+  const budgets = useStore((s) => s.budgets);
+  const current = useStore((s) => s.budgetId);
+  return (
+    <button
+      className="budget-switch"
+      onClick={(e) => {
+        const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+        openMenu({ clientX: r.left, clientY: r.bottom + 6 }, [
+          ...budgets.map((b) => ({
+            label: b.id === current ? name : b.name,
+            checked: b.id === current,
+            run: () => b.id !== current && void openBudget(b.id),
+          })),
+          { separator: true, label: '' },
+          { label: 'New budget…', run: () => showSetup(true) },
+        ]);
+      }}
+    >
+      <span key={current} className="bs-name">{name}</span>
+      <span className="bs-caret">▾</span>
+    </button>
   );
 }

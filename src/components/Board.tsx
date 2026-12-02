@@ -1,8 +1,10 @@
-import { memo, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { useMonthSummary, useDerived } from '../derived';
 import { useStore } from '../store';
 import { BinTile } from './BinTile';
 import type { Month } from '../lib/types';
+
+const NONE: { id: string; amount: number }[] = [];
 
 interface Layer {
   month: Month;
@@ -64,14 +66,27 @@ const BoardMonth = memo(function BoardMonth({
   onMenu,
 }: BoardProps & { month: Month; ghost: boolean }) {
   const summary = useMonthSummary(month);
-  const { colors, state } = useDerived();
+  const { colors, state, txns } = useDerived();
   const stats = new Map(summary.stats.map((s) => [s.bin.id, s]));
+  // Every transaction in each bin this month: they're the paper balls in its pile.
+  const itemsByBin = useMemo(() => {
+    const m = new Map<string, { id: string; amount: number }[]>();
+    for (const t of txns) {
+      if (!t.binId || t.date.slice(0, 7) !== month) continue;
+      let l = m.get(t.binId);
+      if (!l) m.set(t.binId, (l = []));
+      l.push({ id: t.id, amount: t.amount });
+    }
+    return m;
+  }, [txns, month]);
+  const ref = useRef<HTMLDivElement>(null);
+  useFitZoom(ref, `${state.bins.length}|${state.groups.length}|${state.bins.filter((b) => b.archived).length}`);
   const fixedBins = new Set(
-    state.recurring.filter((r) => r.followBudget && r.startMonth <= month && (!r.endMonth || r.endMonth >= month)).map((r) => r.binId),
+    state.recurring.filter((r) => r.startMonth <= month && (!r.endMonth || r.endMonth >= month)).map((r) => r.binId),
   );
 
   return (
-    <div className="clusters">
+    <div ref={ref} className="clusters">
       {state.groups.map((g) => {
         const bins = state.bins.filter((b) => b.groupId === g.id && !b.archived);
         if (!bins.length) return null;
@@ -89,6 +104,8 @@ const BoardMonth = memo(function BoardMonth({
                     learning={learning}
                     ghost={ghost}
                     fixed={fixedBins.has(b.id)}
+                    items={itemsByBin.get(b.id) ?? NONE}
+                    month={month}
                     onPick={onPick}
                     onAdd={onAdd}
                     onMenu={onMenu}
@@ -102,3 +119,40 @@ const BoardMonth = memo(function BoardMonth({
     </div>
   );
 });
+
+/**
+ * Shrink the bins (CSS zoom, so they also re-wrap into the wider space) until every one fits in
+ * the board without scrolling. Re-fits when the board resizes or the bins change.
+ */
+function useFitZoom(ref: RefObject<HTMLDivElement>, key: string) {
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const box = el?.parentElement;
+    if (!el || !box) return;
+    const fits = () => box.scrollHeight <= box.clientHeight + 1 && box.scrollWidth <= box.clientWidth + 1;
+    const fit = () => {
+      el.style.zoom = '1';
+      if (fits()) return;
+      let lo = 0.3;
+      let hi = 1;
+      for (let i = 0; i < 9; i++) {
+        const mid = (lo + hi) / 2;
+        el.style.zoom = String(mid);
+        if (fits()) lo = mid;
+        else hi = mid;
+      }
+      el.style.zoom = String(lo);
+    };
+    fit();
+    let raf = 0;
+    const ro = new ResizeObserver(() => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(fit);
+    });
+    ro.observe(box);
+    return () => {
+      ro.disconnect();
+      cancelAnimationFrame(raf);
+    };
+  }, [ref, key]);
+}

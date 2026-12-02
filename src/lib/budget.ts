@@ -1,19 +1,57 @@
-import type { AppState, Bin, Cents, Month, Txn } from './types';
+import { CASH, type AppState, type Bin, type Cents, type Month, type Recurring, type Schedule, type Txn } from './types';
 import { addMonths, monthOf } from './dates';
 
 /** binId -> month -> spent cents (credits negative). Only filed transactions. */
 export type SpendIndex = Map<string, Map<Month, Cents>>;
 
+/** Index key for extra cash set aside for one bin. */
+export const cashKey = (binId: string) => `${CASH}>${binId}`;
+/** Index key for money put into a bin (sum of its money-in amounts, as a positive number). */
+export const inKey = (binId: string) => `${binId}+in`;
+
 export function buildSpendIndex(txns: Txn[]): SpendIndex {
   const idx: SpendIndex = new Map();
+  const add = (key: string, mo: Month, amount: Cents) => {
+    let m = idx.get(key);
+    if (!m) idx.set(key, (m = new Map()));
+    m.set(mo, (m.get(mo) ?? 0) + amount);
+  };
   for (const t of txns) {
     if (!t.binId) continue;
-    let m = idx.get(t.binId);
-    if (!m) idx.set(t.binId, (m = new Map()));
     const mo = monthOf(t.date);
-    m.set(mo, (m.get(mo) ?? 0) + t.amount);
+    add(t.binId, mo, t.amount);
+    if (t.amount < 0) add(inKey(t.binId), mo, -t.amount);
+    if (t.binId === CASH && t.cashBin) add(cashKey(t.cashBin), mo, t.amount);
   }
   return idx;
+}
+
+export interface BinBudget {
+  /** The bin's own budget for the month. */
+  base: Cents;
+  /** Extra cash set aside for this bin this month. */
+  cash: Cents;
+  /** Leftover kept from last month ('keep' bins only; negative after overspending). */
+  carried: Cents;
+  /** base + cash + carried. */
+  total: Cents;
+}
+
+/** A bin's budget for a month, with its own cash and (for 'keep' bins) last month's leftover. */
+export function binBudget(state: Pick<AppState, 'budgets' | 'startMonth'>, idx: SpendIndex, bin: Bin, month: Month): BinBudget {
+  const cashFor = (m: Month) => -(idx.get(cashKey(bin.id))?.get(m) ?? 0);
+  const spentIn = (m: Month) => idx.get(bin.id)?.get(m) ?? 0;
+  let carried = 0;
+  // Savings carry their balance instead (see savingsBalance); their budget is a monthly target.
+  if (bin.rollover === 'keep' && !bin.saving && state.startMonth && month > state.startMonth) {
+    let guard = 0;
+    for (let m = state.startMonth; m < month && guard++ < 1200; m = addMonths(m, 1)) {
+      carried = budgetFor(state, bin, m) + cashFor(m) + carried - spentIn(m);
+    }
+  }
+  const base = budgetFor(state, bin, month);
+  const cash = cashFor(month);
+  return { base, cash, carried, total: base + cash + carried };
 }
 
 /** Budget for a bin in a month: the latest month-specific entry at or before it, else the bin's default. */
@@ -55,56 +93,142 @@ export function withBudget<S extends Pick<AppState, 'bins' | 'budgets'>>(
   return { ...state, bins, budgets: { ...state.budgets, [binId]: entries } };
 }
 
+/** Value of a schedule in a month: the latest change at or before it, else the base value. */
+export function scheduled(base: Cents, changes: Schedule | undefined, month: Month): Cents {
+  if (changes) {
+    let best = '';
+    for (const m of Object.keys(changes)) if (m <= month && m > best) best = m;
+    if (best) return changes[best];
+  }
+  return base;
+}
+
+/**
+ * Change a scheduled amount. 'forward' = this month and later (until the next change);
+ * 'month' = only this month (next month keeps its previous value). Earlier months never change.
+ */
+export function withScheduled(
+  base: Cents,
+  changes: Schedule | undefined,
+  month: Month,
+  cents: Cents,
+  scope: 'forward' | 'month',
+  firstMonth?: Month,
+): { amount: Cents; changes: Schedule | undefined } {
+  const next: Schedule = { ...(changes ?? {}) };
+  if (scope === 'month') {
+    const after = addMonths(month, 1);
+    if (!(after in next)) next[after] = scheduled(base, changes, after);
+  }
+  // A change in the item's first month (or before it) is simply its starting amount.
+  if (scope === 'forward' && firstMonth && month <= firstMonth && !Object.keys(next).some((m) => m < month)) {
+    for (const m of Object.keys(next)) if (m <= month) delete next[m];
+    return { amount: cents, changes: Object.keys(next).length ? next : undefined };
+  }
+  next[month] = cents;
+  // Drop entries that repeat the value before them.
+  const keys = Object.keys(next).sort();
+  let prev = base;
+  for (const k of keys) {
+    if (next[k] === prev) delete next[k];
+    else prev = next[k];
+  }
+  return { amount: base, changes: Object.keys(next).length ? next : undefined };
+}
+
+export function recurringAmount(r: Recurring, month: Month): Cents {
+  return scheduled(r.amount, r.changes, month);
+}
+
+export function incomeFor(state: Pick<AppState, 'income'>, month: Month): Cents {
+  let total = 0;
+  for (const src of state.income) {
+    if (src.startMonth && month < src.startMonth) continue;
+    if (src.endMonth && month > src.endMonth) continue;
+    total += scheduled(src.amount, src.changes, month);
+  }
+  return total;
+}
+
+/**
+ * What a bin takes out of the month's money. A spending bin: what it spent (refunds lower it).
+ * A savings bin: only the money put into it. Costs paid from savings come out of the savings,
+ * not out of the month.
+ */
+export function monthOutflow(idx: SpendIndex, bin: Bin, month: Month): Cents {
+  return bin.saving ? (idx.get(inKey(bin.id))?.get(month) ?? 0) : (idx.get(bin.id)?.get(month) ?? 0);
+}
+
+/** A savings bin's balance at the end of a month: all money in minus all costs, up to that month. */
+export function savingsBalance(idx: SpendIndex, binId: string, month: Month): Cents {
+  let total = 0;
+  const m = idx.get(binId);
+  if (m) for (const [mo, c] of m) if (mo <= month) total -= c;
+  return total;
+}
+
 export interface BinStat {
   bin: Bin;
+  /** Everything the bin has this month: its budget, its cash and anything it kept. */
   budget: Cents;
+  parts: BinBudget;
   spent: Cents;
   left: Cents;
   count: number;
+  /** Savings bins: money in minus costs this month (the main number, against the target). */
+  saved: Cents;
+  /** Savings bins: running balance at the end of the month. */
+  balance: Cents;
 }
 
 export interface MonthSummary {
   month: Month;
   stats: BinStat[];
-  /** Sum of spending-bin budgets. */
-  budget: Cents;
-  /** Surplus (or deficit) carried in from the previous month, if that month is marked to carry. */
-  carryIn: Cents;
+  /** Planned regular income for the month. */
+  income: Cents;
+  /** Last month's leftover (negative when it went over). Zero before the budget's first month. */
+  rollover: Cents;
+  /** Positive cash filed this month (gifts, sales...). */
+  cash: Cents;
+  /** income + rollover + cash: what the month can spend. */
+  available: Cents;
+  /** Sum of the spending bins' budgets. */
+  planned: Cents;
+  /** Filed spending (recurring items included), plus money put into savings. */
   spent: Cents;
-  /** budget + carryIn - spent. Positive = surplus, negative = deficit. */
-  surplus: Cents;
-  /** This month's surplus is applied to next month. */
-  carried: boolean;
+  /** available - spent. */
+  left: Cents;
+  /** available - planned: money not given to any bin yet. */
+  unassigned: Cents;
   unsortedCount: number;
   unsortedAmount: Cents;
 }
 
-function monthBase(state: AppState, idx: SpendIndex, month: Month) {
-  let budget = 0;
+function monthBase(state: AppState, idx: SpendIndex, month: Month, withPlanned = false) {
+  let planned = 0;
   let spent = 0;
   for (const bin of state.bins) {
     if (bin.kind !== 'spend') continue;
-    if (!bin.archived) budget += budgetFor(state, bin, month);
-    spent += idx.get(bin.id)?.get(month) ?? 0;
+    if (withPlanned && !bin.archived) planned += binBudget(state, idx, bin, month).total;
+    spent += monthOutflow(idx, bin, month);
   }
-  return { budget, spent };
+  const cash = -(idx.get(CASH)?.get(month) ?? 0);
+  return { planned, spent, cash, income: incomeFor(state, month) };
 }
 
 /**
- * Surplus carried into `month`: if the previous month is marked to carry, its whole
- * surplus/deficit (including whatever it received itself) moves forward.
+ * Leftover rolled into `month`: every month from the budget's start passes its
+ * leftover (income + rollover + cash - spent) on to the next one.
  */
-export function carryInto(state: AppState, idx: SpendIndex, month: Month): Cents {
-  // Walk back to the start of the unbroken chain of carried months.
-  let start = month;
+export function rolloverInto(state: AppState, idx: SpendIndex, month: Month): Cents {
+  if (!state.startMonth || month <= state.startMonth) return 0;
+  let roll = 0;
   let guard = 0;
-  while (state.carry[addMonths(start, -1)] && guard++ < 600) start = addMonths(start, -1);
-  let carry = 0;
-  for (let m = start; m < month; m = addMonths(m, 1)) {
-    const { budget, spent } = monthBase(state, idx, m);
-    carry = budget + carry - spent;
+  for (let m = state.startMonth; m < month && guard++ < 1200; m = addMonths(m, 1)) {
+    const { income, cash, spent } = monthBase(state, idx, m);
+    roll = income + cash + roll - spent;
   }
-  return carry;
+  return roll;
 }
 
 export function summarize(state: AppState, idx: SpendIndex, month: Month, txns: Txn[]): MonthSummary {
@@ -119,21 +243,28 @@ export function summarize(state: AppState, idx: SpendIndex, month: Month, txns: 
       unsortedAmount += t.amount;
     }
   }
+  const zero: BinBudget = { base: 0, cash: 0, carried: 0, total: 0 };
   const stats: BinStat[] = state.bins.map((bin) => {
-    const budget = bin.kind === 'spend' && !bin.archived ? budgetFor(state, bin, month) : 0;
+    const parts = bin.kind === 'spend' && !bin.archived ? binBudget(state, idx, bin, month) : zero;
     const spent = idx.get(bin.id)?.get(month) ?? 0;
-    return { bin, budget, spent, left: budget - spent, count: counts.get(bin.id) ?? 0 };
+    const saved = bin.saving ? -spent : 0;
+    const balance = bin.saving ? savingsBalance(idx, bin.id, month) : 0;
+    return { bin, budget: parts.total, parts, spent, left: parts.total - spent, count: counts.get(bin.id) ?? 0, saved, balance };
   });
-  const { budget, spent } = monthBase(state, idx, month);
-  const carryIn = carryInto(state, idx, month);
+  const { planned, spent, cash, income } = monthBase(state, idx, month, true);
+  const rollover = rolloverInto(state, idx, month);
+  const available = income + rollover + cash;
   return {
     month,
     stats,
-    budget,
-    carryIn,
+    income,
+    rollover,
+    cash,
+    available,
+    planned,
     spent,
-    surplus: budget + carryIn - spent,
-    carried: !!state.carry[month],
+    left: available - spent,
+    unassigned: available - planned,
     unsortedCount,
     unsortedAmount,
   };

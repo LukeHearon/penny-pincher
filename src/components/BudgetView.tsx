@@ -1,10 +1,13 @@
+import '../styles/budget.css';
 import { useEffect, useState, type CSSProperties } from 'react';
 import { useDerived, useMonthSummary } from '../derived';
 import { useStore } from '../store';
-import type { Bin, Group, Recurring } from '../lib/types';
-import { budgetFor } from '../lib/budget';
-import { centsToInput, money, parseMoney } from '../lib/money';
-import { monthLabel } from '../lib/dates';
+import { cardLabel, type Bin, type Card, type Group, type IncomeSource, type Recurring } from '../lib/types';
+import { budgetFor, recurringAmount, scheduled } from '../lib/budget';
+import { centsToInput, entryText, money, parseEntry, parseMoney } from '../lib/money';
+import { addMonths, monthLabel } from '../lib/dates';
+import { allFormats } from '../lib/derive';
+import { commit } from '../store';
 import { keyFromEvent, keyLabel, RESERVED_KEYS } from '../lib/keys';
 import { autoShade, shadeColor } from '../lib/colors';
 import {
@@ -14,34 +17,42 @@ import {
   deleteBin,
   deleteGroup,
   deleteRecurring,
-  isFixedBin,
   moveBin,
   moveGroup,
   setBudget,
-  setFixedBin,
   setSettings,
+  setRecurringAmount,
+  addIncome,
+  updateIncome,
+  setIncomeAmount,
+  deleteIncome,
+  addCard,
+  setStartMonth,
+  renameBudget,
   updateBin,
   updateGroup,
   updateRecurring,
 } from '../actions';
 
 /** Money input that commits on blur/Enter and follows outside changes. */
-function MoneyInput({ value, onCommit, className = '' }: { value: number; onCommit: (c: number) => void; className?: string }) {
-  const [text, setText] = useState(centsToInput(value));
+function MoneyInput({ value, onCommit, className = '', signed = false, tip }: { value: number; onCommit: (c: number) => void; className?: string; signed?: boolean; tip?: string }) {
+  const show = (c: number) => (signed ? entryText(c) : centsToInput(c));
+  const [text, setText] = useState(show(value));
   const [focused, setFocused] = useState(false);
   useEffect(() => {
-    if (!focused) setText(centsToInput(value));
+    if (!focused) setText(show(value));
   }, [value, focused]);
   const commitText = () => {
-    const c = parseMoney(text);
-    if (c !== null && c !== value) onCommit(Math.abs(c));
-    else setText(centsToInput(value));
+    const c = signed ? parseEntry(text) : parseMoney(text);
+    if (c !== null && c !== value) onCommit(signed ? c : Math.abs(c));
+    else setText(show(value));
   };
   return (
     <input
       className={`money-input ${className}`}
       inputMode="decimal"
       value={text}
+      data-tip={tip}
       onFocus={(e) => {
         setFocused(true);
         e.target.select();
@@ -54,7 +65,7 @@ function MoneyInput({ value, onCommit, className = '' }: { value: number; onComm
       onKeyDown={(e) => {
         if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
         if (e.key === 'Escape') {
-          setText(centsToInput(value));
+          setText(show(value));
           (e.target as HTMLInputElement).blur();
         }
       }}
@@ -112,6 +123,20 @@ export function BudgetView() {
         </div>
       </div>
 
+      <BudgetSettings />
+
+      <div className="budget-table">
+      <div className="bhead">
+        <span />
+        <span>Icon</span>
+        <span>Name</span>
+        <span>Shade</span>
+        <span>Hotkey</span>
+        <span>Budget</span>
+        <span>Spent</span>
+        <span>Leftover</span>
+        <span>Category</span>
+      </div>
       <div className="budget-groups">
         {state.groups.map((g, gi) => (
           <GroupBlock
@@ -127,16 +152,26 @@ export function BudgetView() {
           />
         ))}
       </div>
+      </div>
       <div className="budget-foot">
         <button className="btn" onClick={() => addGroup()}>
           + Category
         </button>
         <span className="grow" />
-        <span className="muted">Total</span>
-        <strong>{money(summary.budget)}</strong>
+        <span className="muted">Planned</span>
+        <strong>{money(summary.planned)}</strong>
+        <span className="muted">of income</span>
+        <strong>{money(summary.income)}</strong>
+        <span
+          className={`unassigned ${summary.income - summary.planned < 0 ? 'neg' : summary.income === summary.planned ? 'zero' : ''}`}
+          data-tip="Income not given to any bin yet. Rollover and extra cash come on top."
+        >
+          {summary.income - summary.planned === 0 ? 'Every dollar assigned' : `${money(summary.income - summary.planned, { signed: true })} unassigned`}
+        </span>
       </div>
 
-      <RecurringList month={month} />
+      <IncomeList month={month} />
+      <CardList />
     </div>
   );
 }
@@ -191,99 +226,118 @@ function GroupBlock({
 
 function BinRow({ b, i, n, color, base, groups, month, spent }: { b: Bin; i: number; n: number; color: string; base: string; groups: Group[]; month: string; spent: number }) {
   const state = useStore((s) => s.state);
-  const fixed = isFixedBin(state, b.id);
+  const items = state.recurring.filter((r) => r.binId === b.id && !r.followBudget);
   const shade = b.shade ?? autoShade(i, n);
   return (
+    <>
     <div className="brow">
-      <span className="brow-swatch" style={{ background: color }} />
-      <input className="brow-icon" value={b.icon ?? ''} onChange={(e) => updateBin(b.id, { icon: [...e.target.value].slice(-2).join('') })} data-tip="Icon (an emoji)" />
-      <input className="brow-name" value={b.name} onChange={(e) => updateBin(b.id, { name: e.target.value })} />
-      <input
-        type="range"
-        className="shade"
-        min={-1}
-        max={1}
-        step={0.05}
-        value={shade}
-        style={{ '--lo': shadeColor(base, -1), '--hi': shadeColor(base, 1), '--mid': base } as CSSProperties}
-        onChange={(e) => updateBin(b.id, { shade: Number(e.target.value) })}
-        onDoubleClick={() => updateBin(b.id, { shade: undefined })}
-        data-tip="Shade (double-click for automatic)"
-      />
-      <HotkeyInput value={b.hotkey} onChange={(hotkey) => updateBin(b.id, { hotkey })} />
-      <div className="brow-budget">
-        <MoneyInput value={budgetFor(state, b, month)} onCommit={(c) => setBudget(b.id, month, c)} />
-        <span className="brow-spent muted" data-tip={`Spent in ${monthLabel(month)}`}>
-          {money(spent, { round: true })}
+      <div className="brow-main">
+        <span className="brow-swatch c-sw" style={{ background: color }} />
+        <input className="brow-icon c-ic" value={b.icon ?? ''} onChange={(e) => updateBin(b.id, { icon: [...e.target.value].slice(-2).join('') })} data-tip="Icon (an emoji)" />
+        <input className="brow-name c-nm" value={b.name} onChange={(e) => updateBin(b.id, { name: e.target.value })} />
+        <span className="c-hk">
+          <HotkeyInput value={b.hotkey} onChange={(hotkey) => updateBin(b.id, { hotkey })} />
+        </span>
+        <span className="c-bu">
+          <MoneyInput value={budgetFor(state, b, month)} onCommit={(c) => setBudget(b.id, month, c)} tip={b.saving ? 'Monthly target' : 'Budget for the month'} />
+        </span>
+        <span className="brow-spent muted c-sp" data-tip={b.saving ? 'Put in this month' : `Spent in ${monthLabel(month)}`}>
+          {money(b.saving ? -spent : spent, { round: true })}
         </span>
       </div>
-      <button className={`toggle-chip ${fixed ? 'on' : ''}`} onClick={() => setFixedBin(b.id, !fixed, month)} data-tip="Always fully spent: counts the whole budget as paid every month (rent, subscriptions…)">
-        ↻ Fixed
-      </button>
-      <button
-        className={`toggle-chip ${b.kind === 'ignore' ? 'on' : ''}`}
-        onClick={() => updateBin(b.id, { kind: b.kind === 'ignore' ? 'spend' : 'ignore' })}
-        data-tip="Track but don't count toward the budget (e.g. reimbursable expenses)"
-      >
-        Off-budget
-      </button>
-      <select className="brow-group" value={b.groupId} onChange={(e) => updateBin(b.id, { groupId: e.target.value })} data-tip="Category">
-        {groups.map((g) => (
-          <option key={g.id} value={g.id}>
-            {g.name}
-          </option>
-        ))}
-      </select>
-      <button className="icon-btn" disabled={i === 0} onClick={() => moveBin(b.id, -1)}>
-        ↑
-      </button>
-      <button className="icon-btn" disabled={i === n - 1} onClick={() => moveBin(b.id, 1)}>
-        ↓
-      </button>
-      <button className="icon-btn" onClick={() => deleteBin(b.id)} data-tip="Delete bin (its transactions go back to the queue)">
-        ×
-      </button>
-    </div>
-  );
-}
-
-function RecurringList({ month }: { month: string }) {
-  const state = useStore((s) => s.state);
-  const items = state.recurring.filter((r) => !r.followBudget);
-  const add = () =>
-    addRecurring({ description: 'Rent', amount: 0, binId: state.bins.find((b) => !b.archived)?.id ?? '', startMonth: month, day: 1 });
-  return (
-    <section className="recurring">
-      <div className="section-head">
-        <h3>Recurring</h3>
-        <span className="grow" />
-        <button className="btn small" onClick={add}>
-          + Recurring
+      <div className="brow-more">
+        <input
+          type="range"
+          className="shade c-sh"
+          min={-1}
+          max={1}
+          step={0.05}
+          value={shade}
+          style={{ '--lo': shadeColor(base, -1), '--hi': shadeColor(base, 1), '--mid': base } as CSSProperties}
+          onChange={(e) => updateBin(b.id, { shade: Number(e.target.value) })}
+          onDoubleClick={() => updateBin(b.id, { shade: undefined })}
+          data-tip="Shade (double-click for automatic)"
+        />
+        <button
+          className="toggle-chip c-it"
+          onClick={() => addRecurring({ description: 'New item', amount: 0, binId: b.id, startMonth: month, day: 1 })}
+          data-tip="Add a recurring item: paid every month but never on a card (rent by Zelle, a phone bill…)"
+        >
+          + ↻ Item
         </button>
-      </div>
-      {items.length === 0 && <div className="muted">Monthly payments that never show up on a statement.</div>}
-      {items.map((r) => (
-        <RecurringRow key={r.id} r={r} />
-      ))}
-    </section>
-  );
-}
-
-function RecurringRow({ r }: { r: Recurring }) {
-  const state = useStore((s) => s.state);
-  return (
-    <div className="rrow">
-      <input className="rrow-desc" value={r.description} onChange={(e) => updateRecurring(r.id, { description: e.target.value })} />
-      <MoneyInput value={r.amount} onCommit={(amount) => updateRecurring(r.id, { amount })} />
-      <select value={r.binId} onChange={(e) => updateRecurring(r.id, { binId: e.target.value })}>
-        {state.bins
-          .filter((b) => !b.archived)
-          .map((b) => (
-            <option key={b.id} value={b.id}>
-              {b.name}
+        {b.saving ? (
+          <span className="brow-carry muted c-ro" data-tip="A savings balance always carries over to the next month">
+            carries over
+          </span>
+        ) : (
+          <select
+            className="brow-roll c-ro"
+            value={b.rollover ?? 'pool'}
+            onChange={(e) => updateBin(b.id, { rollover: e.target.value === 'keep' ? 'keep' : undefined })}
+            data-tip="What happens to this bin's leftover (or overspend) at the end of the month"
+          >
+            <option value="pool">Leftover → surplus</option>
+            <option value="keep">Leftover stays here</option>
+          </select>
+        )}
+        <button
+          className={`toggle-chip c-sv ${b.saving ? 'on' : ''}`}
+          onClick={() => updateBin(b.id, { saving: b.saving ? undefined : true })}
+          data-tip="Savings: holds money. + amounts put money in, costs take it out. The budget is a monthly target and the balance carries over."
+        >
+          Savings
+        </button>
+        <button
+          className={`toggle-chip c-of ${b.kind === 'ignore' ? 'on' : ''}`}
+          onClick={() => updateBin(b.id, { kind: b.kind === 'ignore' ? 'spend' : 'ignore' })}
+          data-tip="Track but don't count toward the budget (e.g. reimbursable expenses)"
+        >
+          Off-budget
+        </button>
+        <select className="brow-group c-gr" value={b.groupId} onChange={(e) => updateBin(b.id, { groupId: e.target.value })} data-tip="Category">
+          {groups.map((g) => (
+            <option key={g.id} value={g.id}>
+              {g.name}
             </option>
           ))}
-      </select>
+        </select>
+        <button className="icon-btn c-up" disabled={i === 0} onClick={() => moveBin(b.id, -1)}>
+          ↑
+        </button>
+        <button className="icon-btn c-dn" disabled={i === n - 1} onClick={() => moveBin(b.id, 1)}>
+          ↓
+        </button>
+        <button className="icon-btn c-dl" onClick={() => deleteBin(b.id)} data-tip="Delete bin (its transactions go back to the queue)">
+          ×
+        </button>
+      </div>
+    </div>
+    {items.map((r) => (
+      <RecurringRow key={r.id} r={r} month={month} />
+    ))}
+    {items.length > 0 && budgetFor(state, b, month) < items.reduce((a, r) => a + (inMonth(r, month) ? recurringAmount(r, month) : 0), 0) && (
+      <div className="ritem-warn">Recurring items cost more than this bin's budget.</div>
+    )}
+    </>
+  );
+}
+
+const inMonth = (r: Recurring, m: string) => r.startMonth <= m && (!r.endMonth || r.endMonth >= m);
+
+function RecurringRow({ r, month }: { r: Recurring; month: string }) {
+  const scope = useStore((s) => s.state.settings.budgetScope);
+  const active = inMonth(r, month);
+  const amount = recurringAmount(r, month);
+  const changes = Object.keys(r.changes ?? {}).sort();
+  const history = [`${monthLabel(r.startMonth, 'short')}: ${entryText(r.amount)}`, ...changes.map((m) => `${monthLabel(m, 'short')}: ${entryText(r.changes![m])}`)];
+  return (
+    <div className={`ritem ${active ? '' : 'inactive'}`}>
+      <span className="ritem-mark">↻</span>
+      <input className="rrow-desc" value={r.description} onChange={(e) => updateRecurring(r.id, { description: e.target.value })} />
+      <span data-tip={`Changing it applies ${scope === 'forward' ? `from ${monthLabel(month, 'short')} on` : `to ${monthLabel(month, 'short')} only`}; earlier months keep their amount.\n${history.join('\n')}`}>
+        <MoneyInput signed value={amount} onCommit={(c) => setRecurringAmount(r.id, month, c)} />
+      </span>
+      {changes.length > 0 && <span className="ritem-hist">{changes.length} change{changes.length === 1 ? '' : 's'}</span>}
       <label className="field inline" data-tip="Day of the month">
         <span>day</span>
         <input type="number" min={1} max={31} value={r.day} onChange={(e) => updateRecurring(r.id, { day: Math.max(1, Math.min(31, Number(e.target.value) || 1)) })} />
@@ -296,9 +350,141 @@ function RecurringRow({ r }: { r: Recurring }) {
         <span>until</span>
         <input type="month" value={r.endMonth ?? ''} onChange={(e) => updateRecurring(r.id, { endMonth: e.target.value || undefined })} />
       </label>
+      {active && (
+        <button className="icon-btn" onClick={() => updateRecurring(r.id, { endMonth: addMonths(month, -1) })} data-tip={`Stop it from ${monthLabel(month, 'short')} on (earlier months keep it)`} disabled={r.startMonth >= month}>
+          ⏹
+        </button>
+      )}
       <button className="icon-btn" onClick={() => deleteRecurring(r.id)} data-tip="Delete (removes it from every month)">
         ×
       </button>
     </div>
+  );
+}
+
+function IncomeList({ month }: { month: string }) {
+  const income = useStore((s) => s.state.income);
+  return (
+    <section className="recurring">
+      <div className="section-head">
+        <h3>Income</h3>
+        <span className="muted small">Changes apply like budgets: from this month on, or this month only.</span>
+        <span className="grow" />
+        <button className="btn small" onClick={() => addIncome({ startMonth: month })}>
+          + Income
+        </button>
+      </div>
+      {income.length === 0 && <div className="muted">No income yet. Each month's total is income + rollover + extra cash.</div>}
+      {income.map((src) => (
+        <IncomeRow key={src.id} src={src} month={month} />
+      ))}
+    </section>
+  );
+}
+
+function IncomeRow({ src, month }: { src: IncomeSource; month: string }) {
+  const active = (!src.startMonth || src.startMonth <= month) && (!src.endMonth || src.endMonth >= month);
+  return (
+    <div className={`rrow ${active ? '' : 'inactive'}`}>
+      <input className="rrow-desc" value={src.name} onChange={(e) => updateIncome(src.id, { name: e.target.value })} />
+      <MoneyInput value={scheduled(src.amount, src.changes, month)} onCommit={(c) => setIncomeAmount(src.id, month, c)} />
+      <span className="muted small">/ month</span>
+      <label className="field inline">
+        <span>until</span>
+        <input type="month" value={src.endMonth ?? ''} onChange={(e) => updateIncome(src.id, { endMonth: e.target.value || undefined })} />
+      </label>
+      <button className="icon-btn" onClick={() => deleteIncome(src.id)} data-tip="Delete">
+        ×
+      </button>
+    </div>
+  );
+}
+
+function CardList() {
+  const state = useStore((s) => s.state);
+  const formats = allFormats(state);
+  const [bank, setBank] = useState('');
+  const [last4, setLast4] = useState('');
+  const [formatId, setFormatId] = useState(formats[0]?.id ?? '');
+  const valid = bank.trim() && /^\d{4}$/.test(last4.trim());
+  const update = (c: Card, patch: Partial<Card>) =>
+    commit('edited card', (st) => ({ ...st, cards: st.cards.map((x) => (x.id === c.id ? { ...x, ...patch } : x)) }), { coalesce: `card-${c.id}` });
+  return (
+    <section className="recurring">
+      <div className="section-head">
+        <h3>Cards</h3>
+        <span className="muted small">The name is part of each imported transaction's identity, so it can't change after you import from a card.</span>
+      </div>
+      {state.cards.map((c) => {
+        const used = Object.values(state.files).some((f) => f.account === cardLabel(c));
+        return (
+          <div key={c.id} className="rrow">
+            <span className="card-chip">{cardLabel(c)}</span>
+            <select value={c.formatId ?? ''} onChange={(e) => update(c, { formatId: e.target.value || undefined })} data-tip="Statement layout this card exports">
+              <option value="">Any layout</option>
+              {formats.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.name}
+                </option>
+              ))}
+            </select>
+            <span className="grow" />
+            <button
+              className="icon-btn"
+              disabled={used}
+              data-tip={used ? 'Statements were imported from this card' : 'Remove card'}
+              onClick={() => commit('removed card', (st) => ({ ...st, cards: st.cards.filter((x) => x.id !== c.id) }))}
+            >
+              ×
+            </button>
+          </div>
+        );
+      })}
+      <form
+        className="rrow add-card"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!valid) return;
+          addCard({ bank: bank.trim(), last4: last4.trim(), formatId: formatId || undefined });
+          setBank('');
+          setLast4('');
+        }}
+      >
+        <input placeholder="Bank (Chase…)" value={bank} onChange={(e) => setBank(e.target.value)} />
+        <input className="last4" placeholder="Last 4" maxLength={4} inputMode="numeric" value={last4} onChange={(e) => setLast4(e.target.value.replace(/\D/g, ''))} />
+        <select value={formatId} onChange={(e) => setFormatId(e.target.value)}>
+          {formats.map((f) => (
+            <option key={f.id} value={f.id}>
+              {f.name}
+            </option>
+          ))}
+        </select>
+        <button className="btn small" disabled={!valid}>
+          + Card
+        </button>
+      </form>
+    </section>
+  );
+}
+
+function BudgetSettings() {
+  const name = useStore((s) => s.state.name);
+  const startMonth = useStore((s) => s.state.startMonth);
+  return (
+    <section className="recurring settings">
+      <div className="section-head">
+        <h3>This budget</h3>
+      </div>
+      <div className="rrow">
+        <label className="field inline">
+          <span>Name</span>
+          <input value={name} onChange={(e) => renameBudget(e.target.value)} />
+        </label>
+        <label className="field inline" data-tip="Rollover starts here: each month after it inherits the previous month's leftover">
+          <span>Starts</span>
+          <input type="month" value={startMonth} onChange={(e) => e.target.value && setStartMonth(e.target.value)} />
+        </label>
+      </div>
+    </section>
   );
 }

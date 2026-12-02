@@ -1,16 +1,17 @@
-import { TRASH, type AppState, type Bin, type Group, type ImportFormat, type Recurring, type Rule, type SplitPart, type StatementFile, type Txn, type TxnMeta } from './lib/types';
+import { CASH, TRASH, cardLabel, type AppState, type Card, type IncomeSource, type Bin, type Group, type ImportFormat, type Recurring, type Rule, type SplitPart, type StatementFile, type Txn, type TxnMeta } from './lib/types';
 import { commit, getState, setUI, toast, useStore, setView, undo } from './store';
 import { uid } from './lib/id';
-import { effectiveCategory, ruleMatches, vendorOf, describeRule } from './lib/rules';
-import { withBudget } from './lib/budget';
+import { effectiveCategory, ruleMatches, vendorOf, describeRule, orderRules } from './lib/rules';
+import { recurringAmount, withBudget, withScheduled } from './lib/budget';
 import { money } from './lib/money';
 import { GROUP_COLORS } from './lib/defaults';
 import type { DraftTxn } from './lib/importer';
 import { getBase, getTxns } from './derived';
 import { backend } from './lib/backend';
-import { monthLabel, addMonths } from './lib/dates';
+import { titleCase } from './lib/text';
 
-const binName = (s: AppState, id: string) => (id === TRASH ? 'Trash' : (s.bins.find((b) => b.id === id)?.name ?? 'bin'));
+const binName = (s: AppState, id: string) =>
+  id === TRASH ? 'Trash' : id === CASH ? 'Extra cash' : (s.bins.find((b) => b.id === id)?.name ?? 'bin');
 const findTxn = (id: string) => getTxns().find((t) => t.id === id);
 const isManual = (s: AppState, id: string) => s.manual.some((m) => m.id === id);
 
@@ -56,6 +57,59 @@ export function fileTxn(id: string, binId: string, learn?: LearnMode) {
     { focusId: id },
   );
   if (learned) announceRule(learned, id);
+  else if (!learn && binId !== TRASH && binId !== CASH) maybeOfferRule(t, binId);
+}
+
+const offered = new Set<string>();
+
+/**
+ * After the same vendor goes into the same bin a second time (and no rule already sends it
+ * there), offer to make that a rule.
+ */
+function maybeOfferRule(t: Txn, binId: string) {
+  const s = getState();
+  if (!s.settings.offerRules) return;
+  const vk = vendorOf(t.description);
+  if (!vk || offered.has(vk) || s.noRuleOffer.includes(vk.toLowerCase())) return;
+  const probe = { ...t, binId: null };
+  const ruled = orderRules(s.rules).find((r) => r.enabled && r.binId !== TRASH && ruleMatches(r, probe));
+  if (ruled?.binId === binId) return;
+  const same = getTxns().filter((x) => x.binId === binId && vendorOf(x.description) === vk).length;
+  if (same < 2) return;
+  offered.add(vk);
+  const name = titleCase(vk);
+  toast({
+    message: `${name} went to ${binName(s, binId)} ${same}×. Always file it there?`,
+    timeout: 9000,
+    actions: [
+      {
+        label: 'Make rule',
+        run: () => {
+          let rule: Rule | null = null;
+          commit(`rule ${name}`, (st) => {
+            const r = upsertRule(st.rules, { field: 'vendor', op: 'is', value: vk, binId, source: 'learned', enabled: true });
+            rule = r.rule;
+            return { ...st, rules: r.rules };
+          });
+          if (rule) announceRule(rule);
+        },
+      },
+      {
+        label: 'Never for this vendor',
+        run: () => commit('no rule offer', (st) => ({ ...st, noRuleOffer: [...st.noRuleOffer, vk.toLowerCase()] })),
+      },
+    ],
+  });
+}
+
+/** Send a card category to a bin (or stop mapping it with null). */
+export function mapCategory(category: string, binId: string | null) {
+  const key = category.trim().toLowerCase();
+  commit(binId ? `${category} → ${binName(getState(), binId)}` : `unmapped ${category}`, (st) => {
+    const rules = st.rules.filter((r) => !(r.field === 'category' && r.op === 'is' && r.value.trim().toLowerCase() === key));
+    if (!binId) return { ...st, rules };
+    return { ...st, rules: [...rules, { id: uid('r-'), field: 'category', op: 'is', value: category.trim(), binId, source: 'manual', enabled: true, createdAt: Date.now() }] };
+  });
 }
 
 function announceRule(rule: Rule, exceptId?: string) {
@@ -206,6 +260,7 @@ export interface ImportJobCommit {
   format: ImportFormat;
   saveFormat: boolean;
   account: string;
+  newCard?: { bank: string; last4: string; formatId?: string };
   drafts: DraftTxn[];
 }
 
@@ -236,7 +291,11 @@ export async function commitImport(jobs: ImportJobCommit[]) {
         formats = formats.some((x) => x.id === f.id) ? formats.map((x) => (x.id === f.id ? f : x)) : [...formats, f];
       }
     }
-    const next = { ...st, files, formats };
+    const cards = [...st.cards];
+    for (const { job } of results) {
+      if (job.newCard && !cards.some((c) => cardLabel(c) === job.account)) cards.push({ id: uid('c-'), ...job.newCard });
+    }
+    const next = { ...st, files, formats, cards };
     return paymentIds.length ? setMeta(next, paymentIds, (m) => ({ ...m, binId: TRASH, filedAt: now })) : next;
   });
   useStore.setState({ statements });
@@ -449,22 +508,6 @@ export function setBudget(binId: string, month: string, cents: number) {
   });
 }
 
-/** Carry (or stop carrying) a month's surplus/deficit into the next month. */
-export function setCarry(month: string, on: boolean) {
-  commit(on ? `carry ${monthLabel(month)}` : `uncarry ${monthLabel(month)}`, (s) => {
-    const carry = { ...s.carry };
-    if (on) carry[month] = true;
-    else delete carry[month];
-    return { ...s, carry };
-  });
-  toast({
-    message: on
-      ? `${monthLabel(month)}'s balance now carries into ${monthLabel(addMonths(month, 1))}`
-      : `${monthLabel(month)} keeps its own balance again`,
-    actions: [{ label: 'Undo', run: undo }],
-  });
-}
-
 /** Preferences aren't undoable, so they bypass commit(). */
 export function setSettings(patch: Partial<AppState['settings']>) {
   useStore.setState((s) => ({ state: { ...s.state, settings: { ...s.state.settings, ...patch } } }));
@@ -500,6 +543,67 @@ export function updateRecurring(id: string, patch: Partial<Recurring>) {
   });
 }
 
+/** Change a recurring item's amount from `month` on (or for that month only), keeping earlier months. */
+export function setRecurringAmount(id: string, month: string, cents: number) {
+  const s = getState();
+  const r = s.recurring.find((x) => x.id === id);
+  if (!r) return;
+  const from = month < r.startMonth ? r.startMonth : month;
+  const next = withScheduled(r.amount, r.changes, from, cents, s.settings.budgetScope, r.startMonth);
+  commit(`${r.description} ${money(cents)}`, (st) => ({
+    ...st,
+    recurring: st.recurring.map((x) => (x.id === id ? { ...x, amount: next.amount, changes: next.changes } : x)),
+  }), { coalesce: `rec-amt-${id}-${month}` });
+}
+
+export { recurringAmount };
+
+// ---------- Income ----------
+
+export function addIncome(partial: Partial<IncomeSource> = {}): IncomeSource {
+  const src: IncomeSource = { id: uid('in-'), name: 'Paycheck', amount: 0, ...partial };
+  commit('added income', (s) => ({ ...s, income: [...s.income, src] }));
+  return src;
+}
+
+export function updateIncome(id: string, patch: Partial<IncomeSource>) {
+  commit('edited income', (s) => ({ ...s, income: s.income.map((x) => (x.id === id ? { ...x, ...patch } : x)) }), {
+    coalesce: `inc-${id}-${Object.keys(patch).join()}`,
+  });
+}
+
+export function setIncomeAmount(id: string, month: string, cents: number) {
+  const s = getState();
+  const src = s.income.find((x) => x.id === id);
+  if (!src) return;
+  const next = withScheduled(src.amount, src.changes, month, cents, s.settings.budgetScope, src.startMonth ?? s.startMonth);
+  commit(`${src.name} ${money(cents)}`, (st) => ({
+    ...st,
+    income: st.income.map((x) => (x.id === id ? { ...x, amount: next.amount, changes: next.changes } : x)),
+  }), { coalesce: `inc-amt-${id}-${month}` });
+}
+
+export function deleteIncome(id: string) {
+  commit('deleted income', (s) => ({ ...s, income: s.income.filter((x) => x.id !== id) }));
+  toast({ message: 'Income removed', actions: [{ label: 'Undo', run: undo }] });
+}
+
+// ---------- Cards ----------
+
+export function addCard(c: Omit<Card, 'id'>): Card {
+  const card: Card = { ...c, id: uid('c-') };
+  commit(`added ${cardLabel(card)}`, (s) => ({ ...s, cards: [...s.cards, card] }));
+  return card;
+}
+
+export function setStartMonth(month: string) {
+  commit('start month', (s) => ({ ...s, startMonth: month }));
+}
+
+export function renameBudget(name: string) {
+  commit('renamed budget', (s) => ({ ...s, name }), { coalesce: 'budget-name' });
+}
+
 export function deleteRecurring(id: string) {
   commit('deleted recurring', (s) => {
     const meta = { ...s.meta };
@@ -528,34 +632,6 @@ export function makeRecurring(t: Txn) {
     return { ...s, manual: s.manual.filter((m) => m.id !== t.id), meta, recurring: [...s.recurring, rec] };
   });
   toast({ message: `${t.description} now repeats every month`, actions: [{ label: 'Undo', run: undo }] });
-}
-
-/** A "fixed" bin is always fully spent: a recurring entry that follows the bin's budget. */
-export function isFixedBin(s: AppState, binId: string) {
-  return s.recurring.some((r) => r.binId === binId && r.followBudget && !r.endMonth);
-}
-
-export function setFixedBin(binId: string, on: boolean, fromMonth: string) {
-  const s = getState();
-  const bin = s.bins.find((b) => b.id === binId);
-  if (!bin) return;
-  if (on) {
-    commit(`${bin.name} fixed`, (st) => ({
-      ...st,
-      recurring: [
-        ...st.recurring,
-        { id: uid('rc-'), description: bin.name, amount: 0, followBudget: true, binId, startMonth: fromMonth, day: 1 },
-      ],
-    }));
-  } else {
-    // Stop from this month on; earlier months keep their entries.
-    commit(`${bin.name} not fixed`, (st) => ({
-      ...st,
-      recurring: st.recurring
-        .map((r) => (r.binId === binId && r.followBudget && !r.endMonth ? (r.startMonth >= fromMonth ? null : { ...r, endMonth: addMonths(fromMonth, -1) }) : r))
-        .filter((r): r is Recurring => r !== null),
-    }));
-  }
 }
 
 export function trashTxns(ids: string[]) {

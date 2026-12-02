@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import type { Suggestion, Txn } from '../lib/types';
-import { CardFace, txnTip } from './CardFace';
+import { CardFace } from './CardFace';
 import { beginDrag, handEl, QUEUE, useDrag } from '../drag';
 import { cardEl } from '../fx';
 import { focusTxn } from '../actions';
@@ -8,7 +8,7 @@ import { binLabel } from '../lib/rules';
 import { useStore } from '../store';
 
 const CW = 168;
-const CH = 222;
+const CH = 264;
 const MAX = 13;
 
 export function Hand({
@@ -47,8 +47,16 @@ export function Hand({
     };
   }, []);
 
+  // The visible window only moves when the active card falls outside it (never while hovering).
+  const startRef = useRef(0);
   const activeIdx = Math.max(0, queue.findIndex((t) => t.id === activeId));
-  const start = queue.length > MAX ? Math.max(0, Math.min(activeIdx - 3, queue.length - MAX)) : 0;
+  let start = 0;
+  if (queue.length > MAX) {
+    start = Math.max(0, Math.min(startRef.current, queue.length - MAX));
+    if (activeIdx < start) start = Math.max(0, activeIdx - 2);
+    else if (activeIdx >= start + MAX) start = Math.min(queue.length - MAX, activeIdx - MAX + 3);
+  }
+  startRef.current = start;
   const visible = queue.slice(start, start + MAX);
   const hiddenAfter = queue.length - start - visible.length;
   const n = visible.length;
@@ -57,12 +65,16 @@ export function Hand({
   const total = spacing * (n - 1) + CW;
   const x0 = (width - total) / 2;
   const mid = (n - 1) / 2;
+  // Everything left of the active card shifts left, everything right shifts right, so it shows in full.
+  const activeVis = visible.findIndex((t) => t.id === (activeId ?? visible[0]?.id));
+  const d = Math.max(0, CW * 0.9 - spacing);
+  const xs = visible.map((_, i) => x0 + i * spacing + (activeVis < 0 || i === activeVis ? 0 : i < activeVis ? -d : d));
 
   return (
     <div ref={ref} className={`hand ${dropHere ? 'drop-here' : ''}`}>
       {n === 0 && <div className="hand-empty">{empty}</div>}
       {start > 0 && (
-        <div className="hand-more left" data-tip={`${start} earlier in the queue`}>
+        <div className="hand-more left" data-tip={`${start} earlier in the queue`} onClick={() => focusTxn(queue[start - 1].id)}>
           {start}
         </div>
       )}
@@ -70,15 +82,20 @@ export function Hand({
         const active = t.id === (activeId ?? visible[0]?.id);
         const off = i - mid;
         const norm = mid > 0 ? off / mid : 0;
-        const rot = active ? 0 : off * Math.min(2.2, 16 / Math.max(n, 1));
-        const y = active ? -26 : norm * norm * 9;
+        // Hovering a card makes it the active one, so the active card is the raised one.
+        const raised = active;
+        const rot = raised ? 0 : off * Math.min(2.2, 16 / Math.max(n, 1));
+        // The slot (the hit area) stays put; only the card inside it lifts, so lifting a card can't
+        // move it out from under the pointer and start a hover loop.
+        const y = norm * norm * 9;
         const s = suggestions.get(t.id) ?? null;
         const sColor = s ? colorOf(s.binId) : undefined;
         const style = {
           width: CW,
           height: CH,
-          transform: `translate(${x0 + i * spacing}px, ${y}px) rotate(${rot}deg) scale(${active ? 1.06 : 1})`,
-          zIndex: active ? 200 : 10 + i,
+          transform: `translate(${xs[i]}px, ${y}px) rotate(${rot}deg) scale(${raised ? 1.06 : 1})`,
+          zIndex: raised ? 200 : 10 + i,
+          '--raise': raised ? `${-26 - y}px` : '0px',
           '--deal-delay': `${Math.min(i, 12) * 26}ms`,
         } as CSSProperties;
         return (
@@ -86,12 +103,13 @@ export function Hand({
             key={t.id}
             t={t}
             active={active}
+            raised={raised}
             hidden={dragId === t.id}
             style={style}
             suggestion={s}
             suggestionColor={sColor}
             suggestionName={s ? binLabel(s.binId, bins) : undefined}
-            tip={txnTip(t, s ? `Suggested: ${binLabel(s.binId, bins)} — ${s.reason}` : undefined)}
+            onHover={() => !dragId && !active && focusTxn(t.id)}
             onPointerDown={(e) =>
               beginDrag(e, {
                 txn: t,
@@ -111,7 +129,7 @@ export function Hand({
         );
       })}
       {hiddenAfter > 0 && (
-        <div className="hand-more right" data-tip={`${hiddenAfter} more in the queue`}>
+        <div className="hand-more right" data-tip={`${hiddenAfter} more in the queue`} onClick={() => focusTxn(queue[start + n].id)}>
           <div className="deck-stack" />
           <span>{hiddenAfter}</span>
         </div>
@@ -123,24 +141,27 @@ export function Hand({
 function HandCard({
   t,
   active,
+  raised,
   hidden,
   style,
   suggestion,
   suggestionColor,
   suggestionName,
-  tip,
+  onHover,
   onPointerDown,
   onDoubleClick,
   onContextMenu,
 }: {
   t: Txn;
   active: boolean;
+  /** Shown lifted and highlighted (the selected card, or the hovered one while hovering). */
+  raised: boolean;
   hidden: boolean;
   style: CSSProperties;
   suggestion: Suggestion | null;
   suggestionColor?: string;
   suggestionName?: string;
-  tip: string;
+  onHover: () => void;
   onPointerDown: (e: React.PointerEvent) => void;
   onDoubleClick: () => void;
   onContextMenu: (e: React.MouseEvent) => void;
@@ -179,16 +200,16 @@ function HandCard({
   return (
     <div
       ref={ref}
-      className={`hand-slot ${active ? 'active' : ''} ${hidden ? 'hidden' : ''}`}
+      className={`hand-slot ${raised ? 'active' : ''} ${hidden ? 'hidden' : ''}`}
       style={style}
       onPointerDown={onPointerDown}
       onDoubleClick={onDoubleClick}
       onContextMenu={onContextMenu}
-      data-tip={tip}
+      onPointerMove={(e) => !e.buttons && onHover()}
     >
       <div className="hand-deal">
         <div ref={tiltRef} className="hand-tilt" onPointerMove={onMove} onPointerLeave={onLeave}>
-          <CardFace t={t} suggestion={suggestion} suggestionColor={suggestionColor} suggestionName={suggestionName} active={active} />
+          <CardFace t={t} suggestion={suggestion} suggestionColor={suggestionColor} suggestionName={suggestionName} active={raised} />
           <div className="glare" />
         </div>
       </div>

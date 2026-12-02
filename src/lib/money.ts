@@ -54,3 +54,20 @@ export function parseMoney(raw: string | undefined | null): Cents | null {
 export function centsToInput(c: Cents): string {
   return (c / 100).toFixed(2).replace(/\.00$/, '');
 }
+
+/**
+ * Parse an amount typed by the user. A leading + means money in (a gain, refund or contribution),
+ * stored as a negative amount; anything else is a cost (a leading minus is ignored).
+ */
+export function parseEntry(raw: string | undefined | null): Cents | null {
+  const s = String(raw ?? '').trim();
+  const gain = s.startsWith('+');
+  const c = parseMoney(gain ? s.slice(1) : s.replace(/^[-−]/, ''));
+  if (c === null) return null;
+  return gain ? -Math.abs(c) : Math.abs(c);
+}
+
+/** Cents -> input text in the same convention: "+12.34" for money in, "12.34" for a cost. */
+export function entryText(c: Cents): string {
+  return c < 0 ? '+' + centsToInput(-c) : centsToInput(c);
+}

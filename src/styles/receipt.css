@@ -1,0 +1,310 @@
+/* Thermal receipts: the card face in the hand, and filed receipts folded in bin lists. */
+:root {
+  --rc-ink: #2b2a2e;
+  --zz: polygon(0px 6px, 6px 0px, 12px 6px, 18px 0px, 24px 6px, 30px 0px, 36px 6px, 42px 0px, 48px 6px, 54px 0px, 60px 6px, 66px 0px, 72px 6px, 78px 0px, 84px 6px, 90px 0px, 96px 6px, 102px 0px, 108px 6px, 114px 0px, 120px 6px, 126px 0px, 132px 6px, 138px 0px, 144px 6px, 150px 0px, 156px 6px, 162px 0px, 168px 6px, 168px calc(100% - 6px), 162px 100%, 156px calc(100% - 6px), 150px 100%, 144px calc(100% - 6px), 138px 100%, 132px calc(100% - 6px), 126px 100%, 120px calc(100% - 6px), 114px 100%, 108px calc(100% - 6px), 102px 100%, 96px calc(100% - 6px), 90px 100%, 84px calc(100% - 6px), 78px 100%, 72px calc(100% - 6px), 66px 100%, 60px calc(100% - 6px), 54px 100%, 48px calc(100% - 6px), 42px 100%, 36px calc(100% - 6px), 30px 100%, 24px calc(100% - 6px), 18px 100%, 12px calc(100% - 6px), 6px 100%, 0px calc(100% - 6px));
+  --rc-spring: cubic-bezier(0.3, 1.45, 0.5, 1);
+}
+
+/* Wrapper: carries the drop shadow so it follows the torn edge of the paper. */
+.card-face {
+  position: relative;
+  width: 168px;
+  height: 100%;
+  filter: drop-shadow(0 7px 7px rgba(0, 0, 0, 0.5)) drop-shadow(0 1px 1px rgba(0, 0, 0, 0.4));
+  transition: filter 0.2s;
+}
+.card-face.unfolded {
+  height: auto;
+  min-height: 264px;
+}
+.rc-paper {
+  position: relative;
+  height: 100%;
+  min-height: inherit;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  padding: 14px 12px 14px;
+  background: linear-gradient(180deg, #f7f6f1, #ecebe4);
+  clip-path: var(--zz);
+  color: var(--rc-ink);
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  overflow: hidden;
+}
+/* Crumpled-then-flattened paper texture, under the ink. */
+.rc-paper.unfolded::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--wr) 0 0 / 100% 100% no-repeat;
+  opacity: 0.9;
+  pointer-events: none;
+}
+.rc-paper > * {
+  position: relative;
+  opacity: 0.88;
+  flex: none;
+}
+.hand-slot.active .card-face {
+  filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1.5px #fff) drop-shadow(0 20px 18px rgba(0, 0, 0, 0.65)) drop-shadow(0 0 18px rgba(255, 255, 255, 0.3));
+}
+.drag-ghost.card .card-face.card-face {
+  box-shadow: none;
+  filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 26px 22px rgba(0, 0, 0, 0.6));
+}
+
+.rc-vendor {
+  font-size: 15px;
+  line-height: 18px;
+  font-weight: 800;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rc-sub {
+  margin-top: 2px;
+  font-size: 10px;
+  line-height: 13px;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rc-rule {
+  margin: 7px 0;
+  border-top: 1px dashed rgba(43, 42, 46, 0.35);
+}
+.rc-desc {
+  font-size: 11px;
+  line-height: 14px;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+.rc-cat {
+  margin-top: 3px;
+  min-height: 14px;
+  font-size: 11px;
+  line-height: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cf-vendor,
+.cf-cat {
+  border-radius: 2px;
+  transition: background 0.12s, box-shadow 0.12s;
+}
+.cf-vendor.lit,
+.cf-cat.lit {
+  background: rgba(251, 135, 97, 0.38);
+  box-shadow: 0 0 0 2px rgba(251, 135, 97, 0.38);
+}
+/* The item line: vendor, date, amount on one 26px line. A filed receipt is folded down to this. */
+.rc-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 7px;
+  height: 26px;
+  font-size: 11.5px;
+  line-height: 26px;
+  white-space: nowrap;
+}
+.rc-line .rc-v {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rc-line .rc-d {
+  opacity: 0.7;
+}
+.rc-line .rc-a {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.rc-dbl {
+  height: 4px;
+  margin-bottom: 8px;
+  border-top: 1px solid rgba(43, 42, 46, 0.8);
+  border-bottom: 1px solid rgba(43, 42, 46, 0.8);
+}
+.rc-total {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 17px;
+  line-height: 22px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.rc-total .rc-tl {
+  font-size: 12px;
+}
+.rc-note {
+  margin-top: 4px;
+  font-size: 10.5px;
+  line-height: 13px;
+  font-style: italic;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rc-stamp {
+  align-self: center;
+  max-width: 100%;
+  margin-top: 9px;
+  padding: 2px 7px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: 2px solid var(--s);
+  color: var(--s);
+  border-radius: 3px;
+  font-size: 11px;
+  line-height: 14px;
+  font-weight: 800;
+  transform: rotate(-4deg);
+  opacity: 0.8 !important;
+}
+.rc-stamp span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rc-stamp .cf-enter {
+  flex: none;
+  color: var(--s);
+  background: transparent;
+  border-color: currentColor;
+  animation: fade-in 0.15s;
+}
+.rc-barcode {
+  margin-top: auto;
+  height: 18px;
+  background: repeating-linear-gradient(90deg, var(--rc-ink) 0 1px, transparent 1px 3px, var(--rc-ink) 3px 5px, transparent 5px 6px, var(--rc-ink) 6px 7px, transparent 7px 10px);
+}
+.rc-paper > .rc-barcode {
+  margin-top: auto;
+}
+.rc-spacer {
+  height: 8px;
+  flex: none;
+}
+
+/* ---------------------------------------------------------- folded receipts in a bin */
+.peek-row {
+  position: relative;
+  width: 168px;
+  height: 26px;
+  margin: 3px auto;
+  cursor: grab;
+  touch-action: none;
+}
+.peek-row:hover {
+  z-index: 20;
+}
+.pk-group {
+  position: absolute;
+  inset: 0;
+  perspective: 700px;
+  pointer-events: none;
+  transition: transform 0.4s var(--rc-spring), filter 0.2s;
+  transition-delay: 0s;
+}
+.pk-group > * {
+  pointer-events: none;
+}
+.pk-strip {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.5));
+}
+.pk-sheet {
+  position: absolute;
+  left: 0;
+  width: 168px;
+}
+.peek-row .card-face {
+  filter: none;
+}
+/* Crease shadows where the flaps fold over the strip. */
+.pk-strip::before,
+.pk-strip::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 7px;
+  z-index: 2;
+  transition: opacity 0.2s;
+  transition-delay: 0s;
+}
+.pk-strip::before {
+  top: 0;
+  background: linear-gradient(180deg, rgba(60, 50, 40, 0.38), rgba(60, 50, 40, 0));
+}
+.pk-strip::after {
+  bottom: 0;
+  background: linear-gradient(0deg, rgba(60, 50, 40, 0.38), rgba(60, 50, 40, 0));
+}
+.pk-flap {
+  position: absolute;
+  left: 0;
+  width: 168px;
+  overflow: hidden;
+  backface-visibility: hidden;
+  transition: transform 0.2s ease-in;
+  transition-delay: 0s;
+}
+.pk-top {
+  bottom: 100%;
+  transform-origin: 50% 100%;
+  transform: rotateX(180deg);
+}
+.pk-bot {
+  top: 100%;
+  transform-origin: 50% 0;
+  transform: rotateX(-180deg);
+}
+/* The open receipt casts one shadow as a whole. A shadow per panel would fall across the
+   item line as a dark band. */
+.peek-row:hover .pk-group {
+  transform: translateY(var(--shift, 0px));
+  filter: drop-shadow(0 10px 14px rgba(0, 0, 0, 0.6));
+  transition: transform 0.4s var(--rc-spring), filter 0.3s;
+  transition-delay: 0.15s;
+}
+.peek-row:hover .pk-flap {
+  transform: rotateX(0);
+  transition: transform 0.55s var(--rc-spring);
+  transition-delay: 0.15s;
+}
+.peek-row:hover .pk-strip {
+  filter: none;
+}
+/* The other receipts fall into shade behind the open one. */
+.peek-row {
+  transition: filter 0.25s;
+}
+.peek-list:has(.peek-row:hover) .peek-row:not(:hover) {
+  filter: brightness(0.45);
+  transition-delay: 0.15s;
+}
+body.is-dragging .peek-list .peek-row {
+  filter: none;
+}
+.peek-row:hover .pk-strip::before,
+.peek-row:hover .pk-strip::after {
+  opacity: 0;
+  transition-delay: 0.15s;
+}
+body.is-dragging .peek-row .pk-flap {
+  display: none;
+}
