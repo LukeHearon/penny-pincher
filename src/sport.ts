@@ -6,7 +6,7 @@ import { focusTxn } from './actions';
 import { useStore } from './store';
 
 /**
- * Sport mode. A card that leaves the hand is a real throw: a paper ball with the hand's speed,
+ * Sport mode. A card released above the hand is a real throw: a paper ball with the hand's speed,
  * lobbed up, pulled down by gravity and pushed by a desk fan. Wherever it lands is where it goes;
  * a miss bounces and comes back to the hand.
  */

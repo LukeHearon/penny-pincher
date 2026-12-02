@@ -19,7 +19,7 @@ export interface DragSession {
   color: string;
   rect: Rect;
   grab: { x: number; y: number };
-  /** The sheet that crumples into a ball over the bins (cards only; a new crumple every drag). */
+  /** The sheet that crumples into a ball on pickup (cards only; a new crumple every drag). */
   paper: Paper | null;
 }
 
@@ -30,7 +30,7 @@ interface DragStore {
   target: string | null;
   /** Ghost flying back to where it came from after a drop on nothing. */
   returning: boolean;
-  /** Over the bins: the card crumples into a ball. */
+  /** A dragged card is crumpled into a ball. */
   crumpled: boolean;
   /** The paper is perfectly flat, so the crisp card is shown instead of the canvas. */
   flat: boolean;
@@ -96,7 +96,7 @@ export function beginDrag(
     return { x: (b.x - a.x) / dt, y: (b.y - a.y) / dt };
   };
 
-  // Sport mode: no aim assist. Cards from the hand are thrown for real once they leave it.
+  // Sport mode: no aim assist. Cards from the hand are thrown for real when released.
   const sport = opts.variant === 'card' && opts.origin === 'hand' && useStore.getState().state.settings.sportMode;
   const top = handTop();
 
@@ -130,7 +130,7 @@ export function beginDrag(
       if (opts.variant === 'card') {
         paper = addPaper(opts.txn, rect, { radius: BALL * 0.42 });
         paper.hidden = true;
-        paper.pTarget = 0;
+        paper.pTarget = 1;
         paper.onFlat = (flat) => {
           paper!.hidden = flat;
           useDrag.setState({ flat });
@@ -152,25 +152,12 @@ export function beginDrag(
       });
     }
     const v = velocity();
-    const crumpled = opts.variant === 'card' && ev.clientY < top;
-    if (sport && crumpled) {
-      // Crossed out of the hand: the ball leaves with the hand's speed.
-      const { session } = useDrag.getState();
-      detach();
-      document.body.classList.remove('is-dragging');
-      useDrag.setState({ session: null, target: null, crumpled: false, flat: true });
-      if (session?.paper) {
-        removePaper(session.paper);
-        shoot(opts.txn, { x: ev.clientX, y: ev.clientY }, v, session.paper.ball, ev.shiftKey ? 'vendor' : ev.altKey ? 'category' : undefined);
-      }
-      return;
-    }
+    const crumpled = opts.variant === 'card';
     shown = resolveTarget(ev.clientX, ev.clientY, false);
     const tilt = Math.max(-14, Math.min(14, v.x / 90));
     const { session } = useDrag.getState();
     if (session?.paper) {
       posePaper(session.paper, rect, session.grab, ev.clientX, ev.clientY, tilt);
-      session.paper.pTarget = crumpled ? 1 : 0;
     }
     useDrag.setState({
       pos: { x: ev.clientX, y: ev.clientY },
@@ -197,6 +184,16 @@ export function beginDrag(
     const target = cancelled ? null : resolveTarget(ev.clientX, ev.clientY, true);
     const { session } = useDrag.getState();
     if (!session) return;
+    if (sport && !cancelled && session.paper) {
+      // Released above the hand, or flicked upward: the ball leaves with the hand's speed.
+      const v = velocity();
+      if (ev.clientY < top || v.y < -300) {
+        useDrag.setState({ session: null, target: null, crumpled: false, flat: true });
+        removePaper(session.paper);
+        shoot(opts.txn, { x: ev.clientX, y: ev.clientY }, v, session.paper.ball, ev.shiftKey ? 'vendor' : ev.altKey ? 'category' : undefined);
+        return;
+      }
+    }
     const ghost: Rect = { x: ev.clientX - session.grab.x, y: ev.clientY - session.grab.y, w: rect.w, h: rect.h };
     const paper = session.paper;
     if (target === QUEUE) {

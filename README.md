@@ -78,8 +78,8 @@ back to storing everything in the browser's IndexedDB.
   *Extra cash* in the dialog's bin list.
   Unsorted cards don't count until filed; their total is shown at the bottom right.
 
-- **Receipts**: every transaction is a thermal-printed receipt. Dragged above the hand it crumples
-  into a ball (and smooths out again if you bring it back down). The bins are 3D plastic totes
+- **Receipts**: every transaction is a thermal-printed receipt. Picked up, it crumples into a ball
+  (and smooths out again if you drop it back on nothing). The bins are 3D plastic totes
   (and a metal garbage can) seen from above. Balls fall into them under gravity and pile up
   inside, behind the front wall: a key press drops the ball near the middle of the bin, a drag
   drops it where you let go.
@@ -105,8 +105,8 @@ back to storing everything in the browser's IndexedDB.
   account). Money put into savings counts as leaving the month's money; costs paid from savings
   don't touch the month.
 - **Cards**: point at a receipt in the hand and its neighbours slide aside to show it.
-- **Sport mode** (button left of the hand): no aim assist. A card that leaves the hand is thrown
-  with your hand's speed and lands wherever physics puts it; a desk fan blows it sideways and
+- **Sport mode** (button left of the hand): no aim assist. A card released above the hand (or flicked
+  upward) is thrown with your hand's speed and lands wherever physics puts it; a desk fan blows it sideways and
   changes after every throw. A miss bounces and comes back to the hand.
 - **Recurring items**: things paid every month that never show up on a card (rent by Zelle, a
   phone bill) are items inside a bin: ↻ in the add popup, right-click a bin → *Add recurring item*,
