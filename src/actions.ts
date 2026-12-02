@@ -1,0 +1,568 @@
+import { TRASH, type AppState, type Bin, type Group, type ImportFormat, type Recurring, type Rule, type SplitPart, type StatementFile, type Txn, type TxnMeta } from './lib/types';
+import { commit, getState, setUI, toast, useStore, setView, undo } from './store';
+import { uid } from './lib/id';
+import { effectiveCategory, ruleMatches, vendorOf, describeRule } from './lib/rules';
+import { withBudget } from './lib/budget';
+import { money } from './lib/money';
+import { GROUP_COLORS } from './lib/defaults';
+import type { DraftTxn } from './lib/importer';
+import { getBase, getTxns } from './derived';
+import { backend } from './lib/backend';
+import { monthLabel, addMonths } from './lib/dates';
+
+const binName = (s: AppState, id: string) => (id === TRASH ? 'Trash' : (s.bins.find((b) => b.id === id)?.name ?? 'bin'));
+const findTxn = (id: string) => getTxns().find((t) => t.id === id);
+const isManual = (s: AppState, id: string) => s.manual.some((m) => m.id === id);
+
+function setMeta(s: AppState, ids: string[], patch: (prev: TxnMeta | undefined, id: string) => TxnMeta): AppState {
+  const meta = { ...s.meta };
+  for (const id of ids) meta[id] = patch(meta[id], id);
+  return { ...s, meta };
+}
+
+function upsertRule(rules: Rule[], r: Omit<Rule, 'id' | 'createdAt'>): { rules: Rule[]; rule: Rule } {
+  const existing = rules.find(
+    (x) => x.field === r.field && x.op === r.op && x.value.toLowerCase() === r.value.toLowerCase(),
+  );
+  if (existing) {
+    const rule = { ...existing, binId: r.binId, enabled: true, source: r.source, createdAt: Date.now() };
+    return { rules: rules.map((x) => (x.id === existing.id ? rule : x)), rule };
+  }
+  const rule: Rule = { ...r, id: uid('r-'), createdAt: Date.now() };
+  return { rules: [...rules, rule], rule };
+}
+
+export type LearnMode = 'vendor' | 'category' | undefined;
+
+/** File a transaction into a bin, optionally learning a vendor/category rule from it. */
+export function fileTxn(id: string, binId: string, learn?: LearnMode) {
+  const s = getState();
+  const t = findTxn(id);
+  if (!t) return;
+  let rules = s.rules;
+  let learned: Rule | null = null;
+  if (learn === 'vendor') {
+    const vk = vendorOf(t.description);
+    if (vk) ({ rules, rule: learned } = upsertRule(rules, { field: 'vendor', op: 'is', value: vk, binId, source: 'learned', enabled: true }));
+  } else if (learn === 'category') {
+    const cat = effectiveCategory(t);
+    if (cat) ({ rules, rule: learned } = upsertRule(rules, { field: 'category', op: 'is', value: cat, binId, source: 'learned', enabled: true }));
+    else toast({ message: 'No statement category on this one — filed without a rule.', tone: 'warn' });
+  }
+  const now = Date.now();
+  commit(
+    learned ? `${t.description} → ${binName(s, binId)} + rule` : `${t.description} → ${binName(s, binId)}`,
+    (st) => ({ ...setMeta(st, [id], (m) => ({ ...m, binId, filedAt: now })), rules }),
+    { focusId: id },
+  );
+  if (learned) announceRule(learned, id);
+}
+
+function announceRule(rule: Rule, exceptId?: string) {
+  const more = getTxns().filter((t) => !t.binId && t.id !== exceptId && ruleMatches(rule, t));
+  toast({
+    tone: 'success',
+    message: `Rule learned: ${describeRule(rule, getState().bins)}`,
+    timeout: 7000,
+    actions: [
+      ...(more.length
+        ? [{ label: `File ${more.length} more like it`, run: () => fileMany(more.map((t) => [t.id, rule.binId])) }]
+        : []),
+      { label: 'Rules', run: () => setView('rules') },
+    ],
+  });
+}
+
+/** File many transactions at once (one undo step). */
+export function fileMany(pairs: [string, string][], label?: string) {
+  if (!pairs.length) return;
+  const map = new Map(pairs);
+  const now = Date.now();
+  commit(label ?? `filed ${pairs.length}`, (st) => setMeta(st, [...map.keys()], (m, id) => ({ ...m, binId: map.get(id)!, filedAt: now })));
+  toast({
+    message: `Filed ${pairs.length} transaction${pairs.length === 1 ? '' : 's'}`,
+    tone: 'success',
+    actions: [{ label: 'Undo', run: undo }],
+  });
+}
+
+/** Send transactions back to the queue. */
+export function unfile(ids: string[]) {
+  commit(`returned ${ids.length} to queue`, (st) => setMeta(st, ids, (m) => ({ ...m, binId: null, filedAt: undefined })));
+  if (ids.length === 1) setUI({ focusId: ids[0] });
+}
+
+/** Move a transaction to a different bin (or back to the queue with null). */
+export function moveTxns(ids: string[], binId: string | null) {
+  if (binId === null) return unfile(ids);
+  const now = Date.now();
+  const s = getState();
+  commit(`moved ${ids.length} → ${binName(s, binId)}`, (st) => setMeta(st, ids, (m) => ({ ...m, binId, filedAt: now })));
+}
+
+export function skipTxn(id: string, nextFocus: string | null) {
+  setUI((ui) => ({ skipped: { ...ui.skipped, [id]: Date.now() }, focusId: nextFocus }));
+}
+
+export function focusTxn(id: string | null) {
+  setUI({ focusId: id });
+}
+
+/** Edit a transaction. Imported rows keep their statement values and store the edit on top. */
+export function updateTxn(id: string, patch: Partial<Pick<Txn, 'description' | 'amount' | 'date' | 'note' | 'binId' | 'account'>>) {
+  const t = findTxn(id);
+  if (!t) return;
+  const now = Date.now();
+  commit('edit', (st) => {
+    if (isManual(st, id)) {
+      const manual = st.manual.map((m) => (m.id === id ? { ...m, ...patch } : m));
+      const withManual = { ...st, manual };
+      if (patch.binId === undefined) return withManual;
+      return setMeta(withManual, [id], (m) => ({ ...m, binId: patch.binId, filedAt: patch.binId ? now : undefined }));
+    }
+    return setMeta(st, [id], (m) => {
+      const next: TxnMeta = { ...m };
+      const base = getBase(useStore.getState()).base.find((b) => b.id === id);
+      for (const k of ['description', 'amount', 'date'] as const) {
+        if (patch[k] === undefined) continue;
+        // Store only real changes vs. the statement, so "un-editing" clears the override.
+        if (base && base[k] === patch[k]) delete next[k];
+        else (next as Record<string, unknown>)[k] = patch[k];
+      }
+      if (patch.note !== undefined) next.note = patch.note || undefined;
+      if (patch.binId !== undefined) {
+        next.binId = patch.binId;
+        next.filedAt = patch.binId ? (t.binId === patch.binId ? m?.filedAt : now) : undefined;
+      }
+      return next;
+    });
+  });
+}
+
+export function addTxn(t: Omit<Txn, 'id' | 'source'>): Txn {
+  const txn: Txn = { ...t, binId: undefined, id: uid('m-'), source: 'manual' };
+  const now = Date.now();
+  commit(`added ${txn.description}`, (st) => {
+    const next = { ...st, manual: [...st.manual, txn] };
+    return t.binId ? setMeta(next, [txn.id], () => ({ binId: t.binId, filedAt: now })) : next;
+  });
+  if (!t.binId) setUI({ focusId: txn.id });
+  return txn;
+}
+
+export function deleteTxns(ids: string[]) {
+  commit(`deleted ${ids.length}`, (st) => {
+    const manualIds = new Set(st.manual.filter((m) => ids.includes(m.id)).map((m) => m.id));
+    const others = ids.filter((id) => !manualIds.has(id));
+    const next = { ...st, manual: st.manual.filter((m) => !manualIds.has(m.id)) };
+    return others.length ? setMeta(next, others, (m) => ({ ...m, hidden: true })) : next;
+  });
+  toast({ message: `Deleted ${ids.length} transaction${ids.length === 1 ? '' : 's'}`, actions: [{ label: 'Undo', run: undo }] });
+}
+
+/** The original (unsplit) transaction behind a split part or a normal transaction. */
+export function splitSource(id: string): { parent: Txn; parts: SplitPart[]; binIds: (string | null)[] } | null {
+  const st = useStore.getState();
+  const txns = getTxns(st);
+  const t = txns.find((x) => x.id === id);
+  if (!t) return null;
+  const parentId = t.splitFrom ?? t.id;
+  const raw = getBase(st).base.find((b) => b.id === parentId) ?? st.state.manual.find((m) => m.id === parentId);
+  if (!raw) return null;
+  const pm = st.state.meta[parentId];
+  const parent: Txn = { ...raw, description: pm?.description ?? raw.description, amount: pm?.amount ?? raw.amount, date: pm?.date ?? raw.date };
+  const parts = st.state.splits[parentId] ?? [];
+  const binIds = parts.map((_, i) => st.state.meta[`${parentId}~${i + 1}`]?.binId ?? null);
+  return { parent, parts, binIds };
+}
+
+/** Replace a transaction by parts (amounts must sum to the original). Empty parts = unsplit. */
+export function splitTxn(parentId: string, parts: { amount: number; binId: string | null; note?: string }[]) {
+  const now = Date.now();
+  commit(parts.length ? 'split' : 'unsplit', (st) => {
+    const splits = { ...st.splits };
+    const meta = { ...st.meta };
+    // Clear old part metadata.
+    for (const k of Object.keys(meta)) if (k.startsWith(`${parentId}~`)) delete meta[k];
+    if (parts.length < 2) delete splits[parentId];
+    else {
+      splits[parentId] = parts.map((p) => ({ amount: p.amount, note: p.note || undefined }));
+      parts.forEach((p, i) => {
+        if (p.binId) meta[`${parentId}~${i + 1}`] = { binId: p.binId, filedAt: now };
+      });
+    }
+    return { ...st, splits, meta };
+  });
+  const firstOpen = parts.findIndex((p) => !p.binId);
+  setUI({ focusId: parts.length >= 2 ? (firstOpen >= 0 ? `${parentId}~${firstOpen + 1}` : null) : parentId });
+  toast({ message: parts.length >= 2 ? `Split into ${parts.length} parts` : 'Split removed', tone: 'success' });
+}
+
+// ---------- Import ----------
+
+export interface ImportJobCommit {
+  fileName: string;
+  text: string;
+  format: ImportFormat;
+  saveFormat: boolean;
+  account: string;
+  drafts: DraftTxn[];
+}
+
+/** Save statement files into the data folder and register them. */
+export async function commitImport(jobs: ImportJobCommit[]) {
+  const results: { job: ImportJobCommit; name: string; existed: boolean }[] = [];
+  try {
+    for (const job of jobs) results.push({ job, ...(await backend.addStatement(job.fileName, job.text)) });
+  } catch (e) {
+    toast({ tone: 'warn', message: `Couldn't save the statement: ${(e as Error).message}` });
+    return;
+  }
+  const statements = await backend.listStatements();
+  const now = Date.now();
+  const s = getState();
+  const paymentIds: string[] = [];
+  if (s.settings.autoIgnorePayments) {
+    for (const { job } of results)
+      for (const d of job.drafts) if (!d.duplicate && d.amount < 0 && looksLikePayment(d) && !s.meta[d.dedupeKey]) paymentIds.push(d.dedupeKey);
+  }
+  commit(`import ${results.map((r) => r.name).join(', ')}`, (st) => {
+    const files = { ...st.files };
+    let formats = st.formats;
+    for (const { job, name, existed } of results) {
+      if (!existed || !files[name]) files[name] = { formatId: job.format.id, account: job.account, importedAt: now, originalName: job.fileName };
+      if (job.saveFormat && !job.format.builtin) {
+        const f = { ...job.format, account: job.account };
+        formats = formats.some((x) => x.id === f.id) ? formats.map((x) => (x.id === f.id ? f : x)) : [...formats, f];
+      }
+    }
+    const next = { ...st, files, formats };
+    return paymentIds.length ? setMeta(next, paymentIds, (m) => ({ ...m, binId: TRASH, filedAt: now })) : next;
+  });
+  useStore.setState({ statements });
+  const fresh = results.reduce((a, r) => a + r.job.drafts.filter((d) => !d.duplicate).length, 0);
+  const dupes = results.reduce((a, r) => a + r.job.drafts.filter((d) => d.duplicate).length, 0);
+  const months = results.flatMap((r) => r.job.drafts.filter((d) => !d.duplicate).map((d) => d.date.slice(0, 7))).sort();
+  const latest = months[months.length - 1];
+  if (latest) setUI((ui) => ({ month: latest, monthDir: latest > ui.month ? 1 : -1, focusId: null }));
+  setView('sort');
+  toast({
+    tone: 'success',
+    timeout: 6500,
+    message:
+      `Imported ${fresh} new transaction${fresh === 1 ? '' : 's'}` +
+      (dupes ? ` · ${dupes} already known` : '') +
+      (paymentIds.length ? ` · ${paymentIds.length} card payment${paymentIds.length === 1 ? '' : 's'} trashed` : ''),
+  });
+}
+
+/** Card payments ("Payment Thank You", type Payment, "Payments and Credits"). */
+export function looksLikePayment(t: Pick<Txn, 'type' | 'description' | 'category' | 'myCategory'>): boolean {
+  if ((t.type || '').toLowerCase() === 'payment') return true;
+  if (effectiveCategory(t).toLowerCase().includes('payment')) return true;
+  return /payment\s*-?\s*thank\s*you|autopay|online payment|internet payment/i.test(t.description);
+}
+
+/** Remove a statement file (moved to data/statements/.trash). Its transactions disappear unless another file has them. */
+export async function removeStatement(name: string) {
+  try {
+    await backend.removeStatement(name);
+  } catch (e) {
+    toast({ tone: 'warn', message: `Couldn't remove ${name}: ${(e as Error).message}` });
+    return;
+  }
+  const statements = useStore.getState().statements.filter((f) => f.name !== name);
+  useStore.setState({ statements });
+  commit(`removed ${name}`, (st) => {
+    const files = { ...st.files };
+    delete files[name];
+    return { ...st, files };
+  });
+  toast({ message: `Removed ${name} (kept a copy in data/statements/.trash)` });
+}
+
+/** Re-read the statements folder; called on focus so files dropped into data/statements show up. */
+let lastSig = '';
+export async function refreshStatements(quiet = true) {
+  try {
+    const statements = await backend.listStatements();
+    const sig = statements.map((f) => `${f.name}:${f.size}:${f.mtime}`).join('|');
+    const cur = useStore.getState().statements.map((f) => `${f.name}:${f.size}:${f.mtime}`).join('|');
+    lastSig = sig;
+    if (sig !== cur) {
+      useStore.setState({ statements });
+      if (!quiet) toast({ message: `Statements folder changed — reloaded ${statements.length} file${statements.length === 1 ? '' : 's'}` });
+    }
+  } catch {
+    /* offline or browser mode */
+  }
+  return lastSig;
+}
+
+export function setFileFormat(name: string, formatId: string) {
+  commit('changed statement format', (st) => ({ ...st, files: { ...st.files, [name]: { ...st.files[name], importedAt: st.files[name]?.importedAt ?? Date.now(), formatId } } }));
+}
+
+export function deleteFormat(id: string) {
+  commit('deleted format', (s) => ({ ...s, formats: s.formats.filter((f) => f.id !== id) }));
+}
+
+// ---------- Rules ----------
+
+export function saveRule(rule: Rule) {
+  commit(
+    'rule edit',
+    (s) => ({ ...s, rules: s.rules.some((r) => r.id === rule.id) ? s.rules.map((r) => (r.id === rule.id ? rule : r)) : [...s.rules, rule] }),
+    { coalesce: `rule-${rule.id}` },
+  );
+}
+
+export function addRule(partial: Partial<Rule> = {}): Rule {
+  const s = getState();
+  const rule: Rule = {
+    id: uid('r-'),
+    field: 'vendor',
+    op: 'contains',
+    value: '',
+    binId: s.bins.find((b) => !b.archived)?.id ?? '',
+    source: 'manual',
+    enabled: true,
+    createdAt: Date.now(),
+    ...partial,
+  };
+  commit('added rule', (st) => ({ ...st, rules: [...st.rules, rule] }));
+  return rule;
+}
+
+export function deleteRule(id: string) {
+  commit('deleted rule', (s) => ({ ...s, rules: s.rules.filter((r) => r.id !== id) }));
+}
+
+// ---------- Categories, bins & budgets ----------
+
+const HOTKEY_POOL = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', '=', 'q', 'w', 'r', 't', 'y', 'o', 'p', 'a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l', 'z', 'c', 'v', 'b'];
+
+export function addBin(groupId?: string): Bin {
+  const s = getState();
+  const used = new Set(s.bins.filter((b) => !b.archived).map((b) => b.hotkey));
+  const bin: Bin = {
+    id: uid('b-'),
+    name: 'New bin',
+    groupId: groupId ?? s.groups[0]?.id ?? 'other',
+    icon: '',
+    hotkey: HOTKEY_POOL.find((k) => !used.has(k)),
+    budget: 10000,
+    kind: 'spend',
+  };
+  commit('added bin', (st) => {
+    const bins = [...st.bins];
+    // Insert after the last bin of the same category.
+    let at = -1;
+    bins.forEach((b, i) => b.groupId === bin.groupId && (at = i));
+    bins.splice(at === -1 ? bins.length : at + 1, 0, bin);
+    return { ...st, bins };
+  });
+  return bin;
+}
+
+export function updateBin(id: string, patch: Partial<Bin>) {
+  commit(
+    `edited ${binName(getState(), id)}`,
+    (s) => {
+      let bins = s.bins.map((b) => (b.id === id ? { ...b, ...patch } : b));
+      // Hotkeys are unique: take it from any other bin.
+      if (patch.hotkey) bins = bins.map((b) => (b.id !== id && b.hotkey === patch.hotkey ? { ...b, hotkey: undefined } : b));
+      return { ...s, bins };
+    },
+    { coalesce: `bin-${id}-${Object.keys(patch).join()}` },
+  );
+}
+
+export function moveBin(id: string, dir: -1 | 1) {
+  commit('reordered bins', (s) => {
+    const bins = [...s.bins];
+    const i = bins.findIndex((b) => b.id === id);
+    const gid = bins[i]?.groupId;
+    let j = i + dir;
+    while (j >= 0 && j < bins.length && bins[j].groupId !== gid) j += dir;
+    if (i < 0 || j < 0 || j >= bins.length) return s;
+    [bins[i], bins[j]] = [bins[j], bins[i]];
+    return { ...s, bins };
+  });
+}
+
+export function deleteBin(id: string) {
+  const s = getState();
+  const n = getTxns().filter((t) => t.binId === id).length;
+  commit(`deleted ${binName(s, id)}`, (st) => {
+    const meta = { ...st.meta };
+    for (const [k, m] of Object.entries(meta)) if (m.binId === id) meta[k] = { ...m, binId: null, filedAt: undefined };
+    return { ...st, meta, bins: st.bins.filter((b) => b.id !== id), rules: st.rules.filter((r) => r.binId !== id) };
+  });
+  toast({
+    message: `Deleted bin${n ? ` · ${n} transaction${n === 1 ? '' : 's'} back in the queue` : ''}`,
+    actions: [{ label: 'Undo', run: undo }],
+  });
+}
+
+export function addGroup(): Group {
+  const s = getState();
+  const g: Group = { id: uid('g-'), name: 'New category', color: GROUP_COLORS[s.groups.length % GROUP_COLORS.length] };
+  commit('added category', (st) => ({ ...st, groups: [...st.groups, g] }));
+  return g;
+}
+
+export function updateGroup(id: string, patch: Partial<Group>) {
+  commit('edited category', (s) => ({ ...s, groups: s.groups.map((g) => (g.id === id ? { ...g, ...patch } : g)) }), {
+    coalesce: `group-${id}-${Object.keys(patch).join()}`,
+  });
+}
+
+export function moveGroup(id: string, dir: -1 | 1) {
+  commit('reordered categories', (s) => {
+    const groups = [...s.groups];
+    const i = groups.findIndex((g) => g.id === id);
+    const j = i + dir;
+    if (i < 0 || j < 0 || j >= groups.length) return s;
+    [groups[i], groups[j]] = [groups[j], groups[i]];
+    return { ...s, groups };
+  });
+}
+
+export function deleteGroup(id: string) {
+  const s = getState();
+  if (s.bins.some((b) => b.groupId === id && !b.archived)) {
+    toast({ tone: 'warn', message: 'Move or delete the bins in this category first.' });
+    return;
+  }
+  commit('deleted category', (st) => ({
+    ...st,
+    groups: st.groups.filter((g) => g.id !== id),
+    bins: st.bins.map((b) => (b.groupId === id ? { ...b, groupId: st.groups.find((g) => g.id !== id)?.id ?? b.groupId } : b)),
+  }));
+}
+
+export function setBudget(binId: string, month: string, cents: number) {
+  const s = getState();
+  commit(`budget ${binName(s, binId)} ${money(cents)}`, (st) => withBudget(st, binId, month, cents, st.settings.budgetScope), {
+    coalesce: `budget-${binId}-${month}`,
+  });
+}
+
+/** Carry (or stop carrying) a month's surplus/deficit into the next month. */
+export function setCarry(month: string, on: boolean) {
+  commit(on ? `carry ${monthLabel(month)}` : `uncarry ${monthLabel(month)}`, (s) => {
+    const carry = { ...s.carry };
+    if (on) carry[month] = true;
+    else delete carry[month];
+    return { ...s, carry };
+  });
+  toast({
+    message: on
+      ? `${monthLabel(month)}'s balance now carries into ${monthLabel(addMonths(month, 1))}`
+      : `${monthLabel(month)} keeps its own balance again`,
+    actions: [{ label: 'Undo', run: undo }],
+  });
+}
+
+/** Preferences aren't undoable, so they bypass commit(). */
+export function setSettings(patch: Partial<AppState['settings']>) {
+  useStore.setState((s) => ({ state: { ...s.state, settings: { ...s.state.settings, ...patch } } }));
+}
+
+export async function restoreBackup(state: AppState, statements: StatementFile[]) {
+  // Saved names can differ (an identical file may already exist), so remap file metadata.
+  const files: AppState['files'] = {};
+  for (const f of statements) {
+    try {
+      const { name } = await backend.addStatement(f.name, f.text);
+      if (state.files[f.name]) files[name] = state.files[f.name];
+    } catch {
+      /* keep going */
+    }
+  }
+  useStore.setState({ statements: await backend.listStatements() });
+  commit('restore backup', () => ({ ...state, files: { ...state.files, ...files } }));
+  setUI({ focusId: null, skipped: {} });
+}
+
+// ---------- Recurring ----------
+
+export function addRecurring(r: Omit<Recurring, 'id'>): Recurring {
+  const rec: Recurring = { ...r, id: uid('rc-') };
+  commit(`recurring ${r.description}`, (s) => ({ ...s, recurring: [...s.recurring, rec] }));
+  return rec;
+}
+
+export function updateRecurring(id: string, patch: Partial<Recurring>) {
+  commit('edited recurring', (s) => ({ ...s, recurring: s.recurring.map((r) => (r.id === id ? { ...r, ...patch } : r)) }), {
+    coalesce: `rec-${id}-${Object.keys(patch).join()}`,
+  });
+}
+
+export function deleteRecurring(id: string) {
+  commit('deleted recurring', (s) => {
+    const meta = { ...s.meta };
+    for (const k of Object.keys(meta)) if (k.startsWith(`rec:${id}:`)) delete meta[k];
+    return { ...s, meta, recurring: s.recurring.filter((r) => r.id !== id) };
+  });
+  toast({ message: 'Recurring transaction removed', actions: [{ label: 'Undo', run: undo }] });
+}
+
+/** Turn a hand-added transaction into a monthly recurring one starting in its month. */
+export function makeRecurring(t: Txn) {
+  const binId = t.binId && t.binId !== TRASH ? t.binId : getState().bins.find((b) => !b.archived)?.id;
+  if (!binId) return;
+  const rec: Recurring = {
+    id: uid('rc-'),
+    description: t.description,
+    amount: t.amount,
+    binId,
+    startMonth: t.date.slice(0, 7),
+    day: Number(t.date.slice(8, 10)) || 1,
+    note: t.note,
+  };
+  commit(`repeat ${t.description} monthly`, (s) => {
+    const meta = { ...s.meta };
+    delete meta[t.id];
+    return { ...s, manual: s.manual.filter((m) => m.id !== t.id), meta, recurring: [...s.recurring, rec] };
+  });
+  toast({ message: `${t.description} now repeats every month`, actions: [{ label: 'Undo', run: undo }] });
+}
+
+/** A "fixed" bin is always fully spent: a recurring entry that follows the bin's budget. */
+export function isFixedBin(s: AppState, binId: string) {
+  return s.recurring.some((r) => r.binId === binId && r.followBudget && !r.endMonth);
+}
+
+export function setFixedBin(binId: string, on: boolean, fromMonth: string) {
+  const s = getState();
+  const bin = s.bins.find((b) => b.id === binId);
+  if (!bin) return;
+  if (on) {
+    commit(`${bin.name} fixed`, (st) => ({
+      ...st,
+      recurring: [
+        ...st.recurring,
+        { id: uid('rc-'), description: bin.name, amount: 0, followBudget: true, binId, startMonth: fromMonth, day: 1 },
+      ],
+    }));
+  } else {
+    // Stop from this month on; earlier months keep their entries.
+    commit(`${bin.name} not fixed`, (st) => ({
+      ...st,
+      recurring: st.recurring
+        .map((r) => (r.binId === binId && r.followBudget && !r.endMonth ? (r.startMonth >= fromMonth ? null : { ...r, endMonth: addMonths(fromMonth, -1) }) : r))
+        .filter((r): r is Recurring => r !== null),
+    }));
+  }
+}
+
+export function trashTxns(ids: string[]) {
+  if (!ids.length) return;
+  commit(`trashed ${ids.length}`, (st) => setMeta(st, ids, (m) => ({ ...m, binId: TRASH, filedAt: Date.now() })));
+}
+
+export function setNote(id: string, note: string) {
+  updateTxn(id, { note });
+}

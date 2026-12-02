@@ -1,0 +1,145 @@
+import { create } from 'zustand';
+import type { Txn } from './lib/types';
+import { fileMany, fileTxn, type LearnMode } from './actions';
+
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface Flight {
+  id: number;
+  binId: string;
+  color: string;
+  from: Rect;
+  vel: { x: number; y: number };
+  title: string;
+  amount: number;
+  delay: number;
+}
+
+/** DOM elements of the bins (for aiming) and the active card (for keyboard throws). */
+export const binEls = new Map<string, HTMLElement>();
+export const cardEl: { current: HTMLElement | null } = { current: null };
+
+/** When the last card in flight lands in each bin, so the bin can hold its numbers until then. */
+export const landingAt = new Map<string, number>();
+
+export const useFlights = create<{ flights: Flight[] }>(() => ({ flights: [] }));
+
+type CatchListener = (binId: string, amount: number) => void;
+const catchListeners = new Set<CatchListener>();
+export function onCatch(fn: CatchListener) {
+  catchListeners.add(fn);
+  return () => void catchListeners.delete(fn);
+}
+export function emitCatch(binId: string, amount: number) {
+  catchListeners.forEach((fn) => fn(binId, amount));
+}
+
+let flightId = 0;
+export function removeFlight(id: number) {
+  useFlights.setState((s) => ({ flights: s.flights.filter((f) => f.id !== id) }));
+}
+
+export function rectOf(el: Element): Rect {
+  const r = el.getBoundingClientRect();
+  return { x: r.left, y: r.top, w: r.width, h: r.height };
+}
+
+export function flightDuration(from: Rect, binId: string): number {
+  const el = binEls.get(binId);
+  if (!el) return 300;
+  const r = el.getBoundingClientRect();
+  const dist = Math.hypot(r.left + r.width / 2 - (from.x + from.w / 2), r.top + r.height / 2 - (from.y + from.h / 2));
+  return Math.min(440, Math.max(240, 180 + dist * 0.32));
+}
+
+const reduceMotion = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/** Animate a card flying from a rect into a bin (no data change). */
+export function launchCard(
+  t: Pick<Txn, 'description' | 'amount'>,
+  binId: string,
+  color: string,
+  opts: { from?: Rect; vel?: { x: number; y: number }; delay?: number } = {},
+) {
+  const from = opts.from ?? (cardEl.current ? rectOf(cardEl.current) : null);
+  const delay = opts.delay ?? 0;
+  if (from && binEls.has(binId) && !reduceMotion()) {
+    const dur = flightDuration(from, binId);
+    landingAt.set(binId, Math.max(landingAt.get(binId) ?? 0, performance.now() + delay + dur));
+    const r = binEls.get(binId)!.getBoundingClientRect();
+    const vel = opts.vel ?? {
+      x: (r.left + r.width / 2 - (from.x + from.w / 2)) * 2,
+      y: (r.top + r.height / 2 - (from.y + from.h / 2)) * 2,
+    };
+    useFlights.setState((s) => ({
+      flights: [...s.flights, { id: ++flightId, binId, color, from, vel, title: t.description, amount: t.amount, delay }],
+    }));
+  } else {
+    setTimeout(() => emitCatch(binId, t.amount), delay);
+  }
+}
+
+/**
+ * Throw a transaction into a bin: the card flies there and the data updates right away
+ * (so the next card is ready immediately); the bin's numbers tick when the card lands.
+ */
+export function throwTxn(
+  t: Txn,
+  binId: string,
+  color: string,
+  opts: { from?: Rect; vel?: { x: number; y: number }; learn?: LearnMode } = {},
+) {
+  launchCard(t, binId, color, opts);
+  fileTxn(t.id, binId, opts.learn);
+}
+
+/** File a batch as one undo step, with a quick cascade of cards for the first few. */
+export function throwMany(items: { t: Txn; binId: string; color: string }[], fromEl?: HTMLElement | null) {
+  const from = fromEl ? rectOf(fromEl) : cardEl.current ? rectOf(cardEl.current) : undefined;
+  items.slice(0, 16).forEach(({ t, binId, color }, i) => launchCard(t, binId, color, { from, delay: i * 55 }));
+  fileMany(items.map(({ t, binId }) => [t.id, binId]));
+}
+
+/**
+ * Aim assist: pick the bin a throw is heading for. Casts a ray from the release point along the
+ * throw direction and picks the bin closest to that line, so a throw in roughly the right
+ * direction can't miss.
+ */
+export function pickTarget(origin: { x: number; y: number }, dir: { x: number; y: number }): string | null {
+  const len = Math.hypot(dir.x, dir.y);
+  if (len < 1e-3) return null;
+  const ux = dir.x / len;
+  const uy = dir.y / len;
+  let best: string | null = null;
+  let bestScore = Infinity;
+  for (const [id, el] of binEls) {
+    const r = el.getBoundingClientRect();
+    if (!r.width) continue;
+    const vx = r.left + r.width / 2 - origin.x;
+    const vy = r.top + r.height / 2 - origin.y;
+    const t = vx * ux + vy * uy;
+    const d = Math.hypot(vx, vy);
+    if (t <= 0 || t / d < 0.3) continue; // behind, or way off the throw line
+    const perp = Math.abs(vx * uy - vy * ux);
+    const score = perp / (Math.min(r.width, r.height) / 2 + 30) + t / 6000;
+    if (score < bestScore) {
+      bestScore = score;
+      best = id;
+    }
+  }
+  return best;
+}
+
+/** Bin under a screen point (with a little forgiveness around the edges). */
+export function binAt(x: number, y: number, pad = 8): string | null {
+  for (const [id, el] of binEls) {
+    const r = el.getBoundingClientRect();
+    if (x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad) return id;
+  }
+  return null;
+}

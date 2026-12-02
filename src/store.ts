@@ -1,0 +1,173 @@
+import { create } from 'zustand';
+import type { AppState, Month, StatementFile } from './lib/types';
+import { createDefaultState } from './lib/defaults';
+import { currentMonth } from './lib/dates';
+
+export type View = 'sort' | 'ledger' | 'budget' | 'rules';
+
+export type Modal =
+  | { kind: 'import'; files?: File[]; text?: string; sample?: boolean }
+  | { kind: 'txn'; id?: string }
+  | { kind: 'split'; id: string }
+  | { kind: 'data' }
+  | { kind: 'help' }
+  | { kind: 'bin'; binId: string };
+
+export interface Toast {
+  id: number;
+  message: string;
+  tone?: 'info' | 'success' | 'warn';
+  actions?: { label: string; run: () => void }[];
+  timeout?: number;
+}
+
+export interface HistoryEntry {
+  state: AppState;
+  label: string;
+  at: number;
+  coalesce?: string;
+  /** Transaction to bring back to the front of the queue when this is undone. */
+  focusId?: string;
+}
+
+export interface UIState {
+  month: Month;
+  /** Direction of the last month change, for the slide animation. */
+  monthDir: 1 | -1;
+  view: View;
+  /** Transaction at the front of the queue (selected card). */
+  focusId: string | null;
+  /** Skipped transactions go to the back of the queue (session only). */
+  skipped: Record<string, number>;
+  modal: Modal | null;
+  toasts: Toast[];
+  /** Modifier keys currently held, for the learn-a-rule hints. */
+  mods: { shift: boolean; alt: boolean };
+  save: 'saved' | 'saving' | 'error';
+  /** Show key prompts on bins while the keyboard is being used (hidden while using the mouse). */
+  keyboard: boolean;
+}
+
+export interface Store {
+  loaded: boolean;
+  state: AppState;
+  statements: StatementFile[];
+  history: HistoryEntry[];
+  future: HistoryEntry[];
+  ui: UIState;
+}
+
+const viewFromHash = (): View => {
+  const h = (typeof location !== 'undefined' ? location.hash : '').replace(/^#\/?/, '');
+  return (['sort', 'ledger', 'budget', 'rules'] as View[]).includes(h as View) ? (h as View) : 'sort';
+};
+
+export const useStore = create<Store>(() => ({
+  loaded: false,
+  state: createDefaultState(),
+  statements: [],
+  history: [],
+  future: [],
+  ui: {
+    month: currentMonth(),
+    monthDir: 1,
+    view: viewFromHash(),
+    focusId: null,
+    skipped: {},
+    modal: null,
+    toasts: [],
+    mods: { shift: false, alt: false },
+    save: 'saved',
+    keyboard: false,
+  },
+}));
+
+export const getState = () => useStore.getState().state;
+
+export function setUI(patch: Partial<UIState> | ((ui: UIState) => Partial<UIState>)) {
+  useStore.setState((s) => ({ ui: { ...s.ui, ...(typeof patch === 'function' ? patch(s.ui) : patch) } }));
+}
+
+export function setMonth(month: Month) {
+  setUI((ui) => (ui.month === month ? {} : { month, monthDir: month > ui.month ? 1 : -1, focusId: null }));
+}
+
+const MAX_HISTORY = 200;
+
+/**
+ * Apply an undoable change. Every state mutation goes through here so undo is always a clean
+ * step back. `coalesce` merges rapid edits (e.g. typing in a budget field) into one step.
+ */
+export function commit(
+  label: string,
+  fn: (d: AppState) => AppState,
+  opts: { coalesce?: string; focusId?: string } = {},
+): AppState {
+  const s = useStore.getState();
+  const next = fn(s.state);
+  if (next === s.state) return next;
+  const now = Date.now();
+  const top = s.history[s.history.length - 1];
+  let history: HistoryEntry[];
+  if (opts.coalesce && top && top.coalesce === opts.coalesce && now - top.at < 4000) {
+    history = [...s.history.slice(0, -1), { ...top, at: now }];
+  } else {
+    history = [...s.history, { state: s.state, label, at: now, coalesce: opts.coalesce, focusId: opts.focusId }];
+    if (history.length > MAX_HISTORY) history = history.slice(-MAX_HISTORY);
+  }
+  useStore.setState({ state: next, history, future: [] });
+  return next;
+}
+
+let toastId = 0;
+export function toast(t: Omit<Toast, 'id'>): number {
+  const id = ++toastId;
+  setUI((ui) => ({ toasts: [...ui.toasts.slice(-3), { id, timeout: 4500, ...t }] }));
+  return id;
+}
+
+export function dismissToast(id: number) {
+  setUI((ui) => ({ toasts: ui.toasts.filter((t) => t.id !== id) }));
+}
+
+export function undo() {
+  const s = useStore.getState();
+  const top = s.history[s.history.length - 1];
+  if (!top) {
+    toast({ message: 'Nothing to undo', timeout: 1500 });
+    return;
+  }
+  useStore.setState({
+    // Preferences aren't part of undo.
+    state: { ...top.state, settings: s.state.settings },
+    history: s.history.slice(0, -1),
+    future: [...s.future, { ...top, state: s.state }],
+    ui: { ...s.ui, focusId: top.focusId ?? s.ui.focusId },
+  });
+  toast({ message: `Undid ${top.label}`, timeout: 2200 });
+}
+
+export function redo() {
+  const s = useStore.getState();
+  const top = s.future[s.future.length - 1];
+  if (!top) return;
+  useStore.setState({
+    state: { ...top.state, settings: s.state.settings },
+    future: s.future.slice(0, -1),
+    history: [...s.history, { ...top, state: s.state }],
+  });
+  toast({ message: `Redid ${top.label}`, timeout: 2200 });
+}
+
+export function openModal(m: Modal) {
+  setUI({ modal: m });
+}
+
+export function closeModal() {
+  setUI({ modal: null });
+}
+
+export function setView(view: View) {
+  setUI({ view });
+  window.history.replaceState(null, '', view === 'sort' ? '#/' : `#/${view}`);
+}

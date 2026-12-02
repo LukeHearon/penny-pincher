@@ -1,0 +1,7 @@
+node_modules/
+dist/
+.tool/
+*.log
+.DS_Store
+coverage/
+data/

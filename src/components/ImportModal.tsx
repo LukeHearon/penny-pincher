@@ -1,0 +1,321 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { ImportFormat } from '../lib/types';
+import { applyFormat, detectFormat, guessFormat, markDuplicates, parseTable, type Table } from '../lib/importer';
+import { allFormats } from '../lib/derive';
+import { closeModal, useStore } from '../store';
+import { getBase } from '../derived';
+import { commitImport, looksLikePayment } from '../actions';
+import { money } from '../lib/money';
+import { monthLabel, shortDate } from '../lib/dates';
+import { SAMPLE_CARD_A, SAMPLE_CARD_B } from '../lib/samples';
+import { uid } from '../lib/id';
+
+interface Job {
+  id: string;
+  fileName: string;
+  text: string;
+  table: Table;
+  format: ImportFormat;
+  custom: boolean;
+  saveFormat: boolean;
+  account: string;
+}
+
+function makeJob(fileName: string, text: string): Job {
+  const formats = allFormats(useStore.getState().state);
+  const table = parseTable(text, formats);
+  const detected = detectFormat(table.headers, formats);
+  const format = detected ?? { ...guessFormat(table), name: fileName.replace(/\.\w+$/, '') };
+  return {
+    id: uid('job-'),
+    fileName,
+    text,
+    table,
+    format,
+    custom: !detected,
+    saveFormat: true,
+    account: format.account ?? format.name,
+  };
+}
+
+export function ImportModal({ files, text, sample }: { files?: File[]; text?: string; sample?: boolean }) {
+  const [jobs, setJobs] = useState<Job[]>([]);
+  const [sel, setSel] = useState(0);
+  const [paste, setPaste] = useState('');
+  const [busy, setBusy] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const statements = useStore((s) => s.statements);
+  const state = useStore((s) => s.state);
+
+  const addFiles = async (list: File[]) => {
+    const read = await Promise.all(list.map(async (f) => makeJob(f.name, await f.text())));
+    setJobs((j) => [...j, ...read]);
+  };
+
+  useEffect(() => {
+    const init: Job[] = [];
+    if (sample) init.push(makeJob('sample-card-a.csv', SAMPLE_CARD_A), makeJob('sample-card-b.csv', SAMPLE_CARD_B));
+    if (text) init.push(makeJob(`pasted-${new Date().toISOString().slice(0, 10)}.csv`, text));
+    setJobs(init);
+    if (files?.length) void addFiles(files);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [files, text, sample]);
+
+  // Map every job and flag rows that are already known (or repeated in an earlier job).
+  const previews = useMemo(() => {
+    const known = new Set(getBase({ statements, state }).base.map((t) => t.id));
+    return jobs.map((j) => {
+      const { drafts, errors } = applyFormat(j.table, j.format, j.account);
+      const marked = markDuplicates(drafts, known);
+      for (const d of marked) known.add(d.dedupeKey);
+      const fresh = marked.filter((d) => !d.duplicate);
+      const months = [...new Set(fresh.map((d) => d.date.slice(0, 7)))].sort();
+      return { drafts: marked, errors, fresh, months, payments: fresh.filter((d) => d.amount < 0 && looksLikePayment(d)).length };
+    });
+  }, [jobs, statements, state]);
+
+  const update = (i: number, patch: Partial<Job>) => setJobs((js) => js.map((j, k) => (k === i ? { ...j, ...patch } : j)));
+  const totalFresh = previews.reduce((a, p) => a + p.fresh.length, 0);
+  const job = jobs[Math.min(sel, jobs.length - 1)];
+  const prev = previews[Math.min(sel, jobs.length - 1)];
+
+  const doImport = async () => {
+    setBusy(true);
+    await commitImport(
+      jobs.map((j, i) => ({
+        fileName: j.fileName,
+        text: j.text,
+        format: j.format,
+        saveFormat: j.custom, // the file needs its format to be re-read later
+        account: j.account.trim() || j.format.name,
+        drafts: previews[i].drafts,
+      })),
+    );
+    setBusy(false);
+    closeModal();
+  };
+
+  return (
+    <div className="modal import-modal">
+      <div className="modal-head">
+        <h2>Import statements</h2>
+        <button className="icon-btn" onClick={closeModal} aria-label="Close">
+          ×
+        </button>
+      </div>
+
+      {jobs.length === 0 ? (
+        <div className="import-empty">
+          <button className="import-drop" onClick={() => fileInput.current?.click()}>
+            <span className="import-drop-title">Drop CSV / TSV files</span>
+            <span className="muted">or click to choose</span>
+          </button>
+          <textarea
+            className="paste"
+            placeholder="…or paste rows here, including the header row"
+            value={paste}
+            onChange={(e) => setPaste(e.target.value)}
+            rows={6}
+          />
+          <div className="modal-foot">
+            <button className="btn" onClick={() => setJobs([makeJob('sample-card-a.csv', SAMPLE_CARD_A), makeJob('sample-card-b.csv', SAMPLE_CARD_B)])}>
+              Use sample statements
+            </button>
+            <span className="grow" />
+            <button
+              className="btn primary"
+              disabled={!paste.trim()}
+              onClick={() => setJobs([makeJob(`pasted-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.csv`, paste)])}
+            >
+              Preview
+            </button>
+          </div>
+        </div>
+      ) : (
+        <>
+          {jobs.length > 1 && (
+            <div className="job-tabs">
+              {jobs.map((j, i) => (
+                <button key={j.id} className={`job-tab ${i === sel ? 'active' : ''}`} onClick={() => setSel(i)}>
+                  {j.fileName}
+                  <span className="badge">{previews[i]?.fresh.length ?? 0}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          {job && prev && (
+            <div className="job">
+              <div className="job-row">
+                <label className="field">
+                  <span>Format</span>
+                  <select
+                    value={job.custom ? '__custom' : job.format.id}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      if (v === '__custom') update(sel, { custom: true, format: { ...guessFormat(job.table), name: job.fileName.replace(/\.\w+$/, '') } });
+                      else {
+                        const f = allFormats(state).find((x) => x.id === v)!;
+                        update(sel, { custom: false, format: f, account: f.account ?? f.name });
+                      }
+                    }}
+                  >
+                    {allFormats(state).map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.name}
+                      </option>
+                    ))}
+                    <option value="__custom">New format…</option>
+                  </select>
+                </label>
+                <label className="field" data-tip="Which card or account this file is from. It's part of each transaction's identity, so use the same name every time for the same card.">
+                  <span>Account</span>
+                  <input value={job.account} onChange={(e) => update(sel, { account: e.target.value })} />
+                </label>
+                <div className="job-stats">
+                  <strong>{prev.fresh.length}</strong> new
+                  {prev.drafts.length - prev.fresh.length > 0 && <span className="muted"> · {prev.drafts.length - prev.fresh.length} known</span>}
+                  {prev.payments > 0 && state.settings.autoIgnorePayments && (
+                    <span className="muted" data-tip="Card payments go straight to the trash (change in Settings)">
+                      {' '}
+                      · {prev.payments} payment{prev.payments === 1 ? '' : 's'}
+                    </span>
+                  )}
+                  {prev.months.length > 0 && (
+                    <span className="muted">
+                      {' '}
+                      · {monthLabel(prev.months[0], 'short')}
+                      {prev.months.length > 1 && ` – ${monthLabel(prev.months[prev.months.length - 1], 'short')}`}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {job.custom && <FormatEditor job={job} onChange={(format, saveFormat) => update(sel, { format, saveFormat })} />}
+
+              {prev.errors.length > 0 && (
+                <div className="job-errors">
+                  {prev.errors.slice(0, 4).map((e, i) => (
+                    <div key={i}>
+                      {e.row ? `Row ${e.row}: ` : ''}
+                      {e.message}
+                    </div>
+                  ))}
+                  {prev.errors.length > 4 && <div>…and {prev.errors.length - 4} more</div>}
+                </div>
+              )}
+
+              <div className="preview-table">
+                <table>
+                  <tbody>
+                    {prev.drafts.slice(0, 60).map((d, i) => (
+                      <tr key={i} className={d.duplicate ? 'dup' : ''} data-tip={d.duplicate ? 'Already imported' : undefined}>
+                        <td className="nowrap">{shortDate(d.date)}</td>
+                        <td className="desc">{d.description}</td>
+                        <td className="muted">{d.myCategory || d.category}</td>
+                        <td className={`num ${d.amount < 0 ? 'credit' : ''}`}>{d.amount < 0 ? `+${money(-d.amount)}` : money(d.amount)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {prev.drafts.length > 60 && <div className="muted more">+{prev.drafts.length - 60} more rows</div>}
+              </div>
+            </div>
+          )}
+          <div className="modal-foot">
+            <button className="btn" onClick={() => fileInput.current?.click()}>
+              Add files…
+            </button>
+            <span className="grow" />
+            <button className="btn" onClick={closeModal}>
+              Cancel
+            </button>
+            <button className="btn primary" disabled={busy || jobs.length === 0 || previews.some((p) => p.drafts.length === 0 && p.errors.length > 0)} onClick={doImport}>
+              {totalFresh ? `Import ${totalFresh}` : 'Save file'}
+            </button>
+          </div>
+        </>
+      )}
+      <input
+        ref={fileInput}
+        type="file"
+        accept=".csv,.tsv,.txt,text/csv,text/plain"
+        multiple
+        hidden
+        onChange={(e) => {
+          const list = [...(e.target.files ?? [])];
+          e.target.value = '';
+          if (list.length) void addFiles(list);
+        }}
+      />
+    </div>
+  );
+}
+
+const FIELDS: { key: keyof ImportFormat['columns']; label: string }[] = [
+  { key: 'date', label: 'Date' },
+  { key: 'description', label: 'Description' },
+  { key: 'amount', label: 'Amount' },
+  { key: 'debit', label: 'Debit' },
+  { key: 'credit', label: 'Credit' },
+  { key: 'postDate', label: 'Post date' },
+  { key: 'category', label: 'Category' },
+  { key: 'myCategory', label: 'My category' },
+  { key: 'type', label: 'Type' },
+  { key: 'memo', label: 'Memo' },
+];
+
+function FormatEditor({ job, onChange }: { job: Job; onChange: (f: ImportFormat, save: boolean) => void }) {
+  const f = job.format;
+  const col = (k: keyof ImportFormat['columns']) => {
+    const v = f.columns[k];
+    return Array.isArray(v) ? v[0] : (v ?? '');
+  };
+  const setCol = (k: keyof ImportFormat['columns'], v: string) => {
+    const columns = { ...f.columns, [k]: v || undefined } as ImportFormat['columns'];
+    const match = [columns.date, columns.description, columns.amount ?? columns.debit ?? columns.credit]
+      .flat()
+      .filter((x): x is string => !!x);
+    onChange({ ...f, columns, match }, job.saveFormat);
+  };
+  return (
+    <div className="format-editor">
+      <div className="fe-grid">
+        {FIELDS.map(({ key, label }) => (
+          <label key={key} className="field small">
+            <span>{label}</span>
+            <select value={col(key)} onChange={(e) => setCol(key, e.target.value)}>
+              <option value="">—</option>
+              {job.table.headers.map((h, i) => (
+                <option key={i} value={h}>
+                  {h || `Column ${i + 1}`}
+                </option>
+              ))}
+            </select>
+          </label>
+        ))}
+      </div>
+      <div className="fe-row">
+        <label className="field small">
+          <span>Purchases are</span>
+          <select value={f.sign} onChange={(e) => onChange({ ...f, sign: e.target.value as ImportFormat['sign'] }, job.saveFormat)}>
+            <option value="spend-negative">negative numbers</option>
+            <option value="spend-positive">positive numbers</option>
+          </select>
+        </label>
+        <label className="field small">
+          <span>Dates</span>
+          <select value={f.dateFormat} onChange={(e) => onChange({ ...f, dateFormat: e.target.value as ImportFormat['dateFormat'] }, job.saveFormat)}>
+            <option value="auto">Automatic</option>
+            <option value="ymd">YYYY-MM-DD</option>
+            <option value="mdy">MM/DD/YYYY</option>
+            <option value="dmy">DD/MM/YYYY</option>
+          </select>
+        </label>
+        <label className="field small grow">
+          <span>Format name</span>
+          <input value={f.name} onChange={(e) => onChange({ ...f, name: e.target.value }, job.saveFormat)} />
+        </label>
+      </div>
+    </div>
+  );
+}
