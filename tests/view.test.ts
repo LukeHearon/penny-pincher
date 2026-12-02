@@ -5,7 +5,7 @@ import { aimCamera, CAN, fitOf, makeCamera, TOTE, viewRect } from '../src/scene/
 describe('3D bin camera fit', () => {
   for (const [name, m, w] of [
     ['tote', TOTE, 160],
-    ['can', CAN, 132],
+    ['can', CAN, 140],
   ] as const) {
     test(`${name}: the bin's outline lands inside its slot`, () => {
       const f = fitOf(m);

@@ -740,20 +740,11 @@ kbd {
   position: relative;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 214px;
+  grid-template-columns: minmax(0, 1fr);
 }
 .board-main {
   position: relative;
   min-width: 0;
-}
-/* Right column: rule prompts and other notes float at its top, the trash can sits at its foot. */
-.board-side {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  align-items: center;
-  padding-bottom: 10px;
 }
 .board {
   position: absolute;
@@ -1085,6 +1076,70 @@ body.is-dragging .bin-add {
 }
 
 /* ------------------------------------------------------------------- trash */
+/* The trash can is the board's last cluster, bottom-aligned with the bins; the + Bin button sits beside it. */
+.cluster-trash {
+  align-self: flex-end;
+}
+.cluster-trash .cluster-bins {
+  align-items: flex-end;
+  flex-wrap: nowrap;
+  max-width: none;
+}
+.can {
+  display: flex;
+  flex-direction: column;
+  width: 160px;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+  --c: #a19eb0;
+}
+.can-top {
+  padding: 0 2px;
+}
+.can .can-body {
+  align-self: center;
+}
+.new-bin {
+  align-self: center;
+  padding: 6px 12px;
+  border: 1px dashed var(--line2);
+  border-radius: 999px;
+  background: none;
+  color: var(--dim);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: transform 0.28s var(--spring), color 0.2s, border-color 0.2s;
+}
+.new-bin:hover {
+  color: var(--text);
+  border-color: var(--accent);
+  transform: translateY(-2px) scale(1.05);
+}
+.new-bin:active {
+  transform: scale(0.94);
+}
+body.is-dragging .new-bin {
+  opacity: 0;
+  pointer-events: none;
+}
+/* A one-month bin drops in with a little bounce. */
+.bin-wrap.one-month {
+  animation: bin-arrive 0.5s var(--spring) both;
+}
+@keyframes bin-arrive {
+  from {
+    transform: translateY(-18px) scale(0.85);
+    opacity: 0;
+  }
+}
+.bin-once {
+  font-size: 10px;
+  font-weight: 700;
+}
 /* A 3D metal can (scene/models.ts); this button is its hit target and the can's slot. */
 .can {
   position: relative;
@@ -1111,23 +1166,6 @@ body.is-dragging .bin-add {
   30% {
     transform: translateY(3px) scale(1.03, 0.96);
   }
-}
-.trash-count {
-  position: absolute;
-  bottom: 6px;
-  right: 4px;
-  z-index: 3;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  border-radius: 9px;
-  background: #2a2738;
-  color: var(--muted);
-  font-size: 10.5px;
-  font-weight: 650;
-  display: flex;
-  align-items: center;
-  justify-content: center;
 }
 
 /* -------------------------------------------------------------------- hand */

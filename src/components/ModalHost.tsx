@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useStore, closeModal, getState, setView } from '../store';
+import { binLive } from '../lib/budget';
 import { ImportModal } from './ImportModal';
 import { CASH, TRASH, type AppState } from '../lib/types';
 import { getBase, getTxns, useDerived } from '../derived';
@@ -49,13 +50,14 @@ export function ModalHost() {
 
 function BinSelect({ value, onChange, allowQueue = true }: { value: string | null; onChange: (v: string | null) => void; allowQueue?: boolean }) {
   const { state } = useDerived();
+  const month = useStore((s) => s.ui.month);
   return (
     <select value={value ?? ''} onChange={(e) => onChange(e.target.value || null)}>
       {allowQueue && <option value="">Queue (unsorted)</option>}
       {state.groups.map((g) => (
         <optgroup key={g.id} label={g.name}>
           {state.bins
-            .filter((b) => b.groupId === g.id && !b.archived)
+            .filter((b) => b.groupId === g.id && (binLive(b, month) || b.id === value))
             .map((b) => (
               <option key={b.id} value={b.id}>
                 {b.icon ? `${b.icon} ` : ''}

@@ -2,7 +2,7 @@ import { CASH, TRASH, cardLabel, type AppState, type Card, type IncomeSource, ty
 import { commit, getState, setUI, toast, useStore, setView, undo } from './store';
 import { uid } from './lib/id';
 import { effectiveCategory, ruleMatches, vendorOf, describeRule, orderRules } from './lib/rules';
-import { recurringAmount, withBudget, withScheduled } from './lib/budget';
+import { binLive, recurringAmount, withBudget, withScheduled } from './lib/budget';
 import { money } from './lib/money';
 import { GROUP_COLORS } from './lib/defaults';
 import type { DraftTxn } from './lib/importer';
@@ -401,9 +401,11 @@ export function deleteRule(id: string) {
 
 const HOTKEY_POOL = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', '=', 'q', 'w', 'r', 't', 'y', 'o', 'p', 'a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l', 'z', 'c', 'v', 'b'];
 
-export function addBin(groupId?: string): Bin {
+/** Add a bin. With `extra.month` it is a one-month bin: it only exists in that month. */
+export function addBin(groupId?: string, extra: Partial<Pick<Bin, 'name' | 'budget' | 'month' | 'icon'>> = {}): Bin {
   const s = getState();
-  const used = new Set(s.bins.filter((b) => !b.archived).map((b) => b.hotkey));
+  // A one-month bin only needs a key that's free in its month.
+  const used = new Set(s.bins.filter((b) => (extra.month ? binLive(b, extra.month) : !b.archived)).map((b) => b.hotkey));
   const bin: Bin = {
     id: uid('b-'),
     name: 'New bin',
@@ -412,8 +414,10 @@ export function addBin(groupId?: string): Bin {
     hotkey: HOTKEY_POOL.find((k) => !used.has(k)),
     budget: 10000,
     kind: 'spend',
+    ...extra,
   };
-  commit('added bin', (st) => {
+  if (!bin.month) delete bin.month;
+  commit(extra.month ? `added ${bin.name}` : 'added bin', (st) => {
     const bins = [...st.bins];
     // Insert after the last bin of the same category.
     let at = -1;

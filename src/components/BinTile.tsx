@@ -3,13 +3,14 @@ import type { BinStat } from '../lib/budget';
 import { binEls, landingAt, onCatch } from '../fx';
 import { money } from '../lib/money';
 import { keyLabel } from '../lib/keys';
+import { monthLabel } from '../lib/dates';
 import { isLight } from '../lib/colors';
 import { useStore } from '../store';
 import { BinPile } from './BinPile';
 import { TOTE } from '../scene/view';
 
 /** Width of a bin on the board (its 3D tote is fitted to this). */
-const BIN_W = 160;
+export const BIN_W = 160;
 
 /** Animates a number toward its target, holding until any card still in flight has landed. */
 export function useLandedValue(binId: string, value: number, live = true) {
@@ -151,6 +152,7 @@ function BinTileImpl({
           </span>
           {fixed && <span className="bin-fixed">↻</span>}
           {bin.rollover === 'keep' && !bin.saving && <span className="bin-fixed" data-tip="Keeps its leftover">⤵</span>}
+          {bin.month && <span className="bin-fixed bin-once">1×</span>}
           {!isIgnore && count > 0 && <span className="bin-count">{count}</span>}
         </div>
         <div className="bin-line">
@@ -232,6 +234,7 @@ function tip(stat: BinStat, spent: number, count: number, fixed: boolean | undef
     }
   }
   lines.push(`${count} transaction${count === 1 ? '' : 's'}`);
+  if (bin.month) lines.push(`Only in ${monthLabel(bin.month)}`);
   if (bin.rollover === 'keep' && !bin.saving) lines.push('Leftover stays in this bin');
   if (fixed) lines.push('↻ Has recurring items (paid off the cards)');
   if (ignore) lines.push('Not counted in the budget');

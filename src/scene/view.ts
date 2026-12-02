@@ -26,7 +26,7 @@ export interface Model {
 /** A plastic storage tote. */
 export const TOTE: Model = { shape: 'box', topW: 150, topD: 92, floorW: 132, floorD: 76, rim: 36, wall: 3, lip: 5 };
 /** A metal garbage can. */
-export const CAN: Model = { shape: 'round', topW: 104, topD: 104, floorW: 84, floorD: 84, rim: 92, wall: 3, lip: 3 };
+export const CAN: Model = { shape: 'round', topW: 104, topD: 104, floorW: 84, floorD: 84, rim: 60, wall: 3, lip: 3 };
 
 /** How steeply the camera looks down (degrees above the horizon). */
 const ELEVATION = 60;

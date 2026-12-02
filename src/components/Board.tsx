@@ -2,7 +2,10 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSPr
 import { useMonthSummary, useDerived } from '../derived';
 import { useStore } from '../store';
 import { BinTile } from './BinTile';
-import type { Month } from '../lib/types';
+import { TrashCan } from './TrashCan';
+import { binLive } from '../lib/budget';
+import { monthLabel } from '../lib/dates';
+import { TRASH, type Month } from '../lib/types';
 
 const NONE: { id: string; amount: number }[] = [];
 
@@ -21,6 +24,10 @@ export interface BoardProps {
   onPick: (binId: string, e: React.MouseEvent) => void;
   onAdd: (binId: string) => void;
   onMenu: (binId: string, e: React.MouseEvent) => void;
+  /** Open the trash can's list. */
+  onTrash: (rect: DOMRect) => void;
+  /** Open the form for a new one-month bin. */
+  onNewBin: (rect: DOMRect) => void;
 }
 
 /** The bins, clustered by category. Months slide horizontally when you change them. */
@@ -64,6 +71,8 @@ const BoardMonth = memo(function BoardMonth({
   onPick,
   onAdd,
   onMenu,
+  onTrash,
+  onNewBin,
 }: BoardProps & { month: Month; ghost: boolean }) {
   const summary = useMonthSummary(month);
   const { colors, state, txns } = useDerived();
@@ -80,7 +89,8 @@ const BoardMonth = memo(function BoardMonth({
     return m;
   }, [txns, month]);
   const ref = useRef<HTMLDivElement>(null);
-  useFitZoom(ref, `${state.bins.length}|${state.groups.length}|${state.bins.filter((b) => b.archived).length}`);
+  const live = state.bins.filter((b) => binLive(b, month));
+  useFitZoom(ref, `${live.map((b) => b.id).join()}|${state.groups.length}`);
   const fixedBins = new Set(
     state.recurring.filter((r) => r.startMonth <= month && (!r.endMonth || r.endMonth >= month)).map((r) => r.binId),
   );
@@ -88,14 +98,14 @@ const BoardMonth = memo(function BoardMonth({
   return (
     <div ref={ref} className="clusters">
       {state.groups.map((g) => {
-        const bins = state.bins.filter((b) => b.groupId === g.id && !b.archived);
+        const bins = live.filter((b) => b.groupId === g.id);
         if (!bins.length) return null;
         return (
           <section key={g.id} className="cluster" style={{ '--g': g.color } as CSSProperties}>
             <h3 className="cluster-name">{g.name}</h3>
             <div className="cluster-bins">
               {bins.map((b) => (
-                <div key={b.id} className={`bin-wrap ${!ghost && suggestedId === b.id ? 'suggested' : ''}`}>
+                <div key={b.id} className={`bin-wrap ${!ghost && suggestedId === b.id ? 'suggested' : ''} ${b.month ? 'one-month' : ''}`}>
                   <BinTile
                     stat={stats.get(b.id)!}
                     color={colors.get(b.id) ?? g.color}
@@ -116,6 +126,20 @@ const BoardMonth = memo(function BoardMonth({
           </section>
         );
       })}
+      <section className="cluster cluster-trash">
+        <div className="cluster-bins">
+          <TrashCan items={itemsByBin.get(TRASH) ?? NONE} month={month} ghost={ghost} onOpen={onTrash} />
+          {!ghost && (
+            <button
+              className="new-bin"
+              onClick={(e) => onNewBin(e.currentTarget.getBoundingClientRect())}
+              data-tip={`Add a bin for ${monthLabel(month)} only (a wedding, a move…)`}
+            >
+              + Bin
+            </button>
+          )}
+        </div>
+      </section>
     </div>
   );
 });

@@ -88,7 +88,7 @@ back to storing everything in the browser's IndexedDB.
 - **Learn a rule while throwing**: hold **Shift** to always send this vendor to that bin, or
   **Option** to always send this statement category there. The part of the card that will be
   learned is highlighted while the key is held.
-- **Trash**: drag to the garbage can (right of the bins) or press **Delete**. Trashed items don't count, and
+- **Trash**: drag to the garbage can (after the last bin; its lid opens when something is coming) or press **Delete**. Trashed items don't count, and
   can be restored from the can.
 - **Skip** with **Space**; select cards with **← →** or by pointing at one (Enter then sorts the card
   under the pointer); **E** edits, **/** splits.
@@ -99,6 +99,8 @@ back to storing everything in the browser's IndexedDB.
 - **Roll over**: the switch at the bottom right sends the month's leftover (or overspend) into
   next month. It is off by default, so a month keeps its leftover. Switch it off again to take the
   money back.
+- **One-month bins**: **+ Bin** next to the trash can adds a bin for the month in view only (a
+  wedding, a move). It shows and counts only in that month. Right-click it to delete it.
 - **Bins keep or pool**: each bin's leftover goes to the general surplus, or (*Leftover stays
   here*, ⤵) carries into the same bin next month so it accumulates.
 - **Savings bins** hold money. A + receipt puts money in; a cost is paid out of the savings. The

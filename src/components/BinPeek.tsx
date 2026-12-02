@@ -3,11 +3,11 @@ import { dropBack, liftIntoList } from '../pile';
 import { CASH, TRASH, type Txn } from '../lib/types';
 import { Popover, openMenu } from './overlays';
 import { useDerived } from '../derived';
-import { monthOf, todayISO, currentMonth } from '../lib/dates';
-import { money, parseEntry } from '../lib/money';
+import { monthOf, todayISO, currentMonth, monthLabel } from '../lib/dates';
+import { money, parseEntry, parseMoney } from '../lib/money';
 import { binLabel } from '../lib/rules';
 import { beginDrag, useDrag } from '../drag';
-import { addRecurring, addTxn, setNote, unfile } from '../actions';
+import { addBin, addRecurring, addTxn, setNote, unfile } from '../actions';
 import { CardFace } from './CardFace';
 import { txnMenu } from './menus';
 
@@ -258,6 +258,51 @@ export function QuickAdd({
                 ? `Money in: takes ${money(-amount)} off what this bin has spent`
                 : 'A cost. Start with + for money in (a refund, a sale, a gift).'}
         </div>
+      </form>
+    </Popover>
+  );
+}
+
+/** Form for a one-month bin: a name, a budget and the category it joins. */
+export function NewBinPopover({ month, anchor, onClose }: { month: string; anchor: DOMRect; onClose: () => void }) {
+  const { state } = useDerived();
+  const [name, setName] = useState('');
+  const [amt, setAmt] = useState('');
+  const [groupId, setGroupId] = useState(state.groups[state.groups.length - 1]?.id ?? '');
+  const nameRef = useRef<HTMLInputElement>(null);
+  const budget = amt.trim() ? parseMoney(amt) : 0;
+  const valid = name.trim() && budget !== null && budget >= 0 && groupId;
+  useEffect(() => nameRef.current?.focus(), []);
+  const submit = () => {
+    if (!valid) return;
+    addBin(groupId, { name: name.trim(), budget: budget!, month });
+    onClose();
+  };
+  return (
+    <Popover anchor={anchor} onClose={onClose} width={320} className="quick-add">
+      <form
+        className="qa-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit();
+        }}
+      >
+        <div className="qa-title">New bin · only in {monthLabel(month)}</div>
+        <input ref={nameRef} className="qa-desc" placeholder="Wedding, moving, vet…" value={name} onChange={(e) => setName(e.target.value)} />
+        <div className="qa-row">
+          <input className="qa-amt" placeholder="Budget 0.00" inputMode="decimal" value={amt} onChange={(e) => setAmt(e.target.value)} />
+          <select className="qa-date" value={groupId} onChange={(e) => setGroupId(e.target.value)} data-tip="Category (its color)">
+            {state.groups.map((g) => (
+              <option key={g.id} value={g.id}>
+                {g.name}
+              </option>
+            ))}
+          </select>
+          <button type="submit" className="btn primary qa-go" disabled={!valid}>
+            Add
+          </button>
+        </div>
+        <div className="qa-hint">Shows on the board and counts in the budget only in {monthLabel(month, 'short')}.</div>
       </form>
     </Popover>
   );

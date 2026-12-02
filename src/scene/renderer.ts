@@ -3,6 +3,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { getWorld, liveKeys, step, views, type Body, type View } from '../pile';
 import { aimCamera, makeCamera, viewRect, type Model, type Rect } from './view';
 import { ballGeometry, ballMaterial, buildCan, buildTote, type BinParts } from './models';
+import { landingAt } from '../fx';
 
 /**
  * The 3D bins. One WebGL canvas lies behind the board; every bin (a "slot") has its own small
@@ -124,7 +125,7 @@ export function addSlot(o: { key: string; binId: string; el: HTMLElement; model:
     rev: -1,
     rect: { left: 0, top: 0, width: 0, height: 0 },
     glow: 0,
-    lid: 1.68,
+    lid: 0,
     shadowDirty: true,
   };
   slots.add(slot);
@@ -260,14 +261,16 @@ function makeBall(slot: Slot, b: Body): BallMesh {
 /** How much a bin glows: targeted > hovered > suggested. */
 function lookOf(slot: Slot): { glow: number; lid: number; sig: string } {
   const host = slot.el.closest<HTMLElement>('.bin, .can');
-  if (!host) return { glow: 0, lid: 1.68, sig: '' };
+  if (!host) return { glow: 0, lid: 0, sig: '' };
   const c = host.classList;
   const targeted = c.contains('targeted');
   const hover = host.matches(':hover');
   const suggested = !!host.closest('.suggested');
   const glow = targeted ? 1 : hover ? 0.35 : suggested ? 0.55 : 0;
-  // Lid: propped open behind the can; it swings wider when something is coming.
-  const lid = targeted ? 2.05 : c.contains('awake') ? 1.9 : 1.68;
+  // Lid: shut at rest (so the can takes no more room than a bin). It lifts a little under the
+  // pointer and swings open while you drag or while a card is on its way (and as it drops in).
+  const incoming = (landingAt.get(slot.binId) ?? 0) > performance.now() - 350;
+  const lid = targeted ? 2.05 : c.contains('awake') || incoming ? 1.9 : hover ? 0.45 : 0;
   return { glow, lid, sig: `${targeted}${hover}${suggested}` };
 }
 

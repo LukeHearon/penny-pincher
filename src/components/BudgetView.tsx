@@ -3,7 +3,7 @@ import { useEffect, useState, type CSSProperties } from 'react';
 import { useDerived, useMonthSummary } from '../derived';
 import { useStore } from '../store';
 import { cardLabel, type Bin, type Card, type Group, type IncomeSource, type Recurring } from '../lib/types';
-import { budgetFor, recurringAmount, scheduled } from '../lib/budget';
+import { binLive, budgetFor, recurringAmount, scheduled } from '../lib/budget';
 import { centsToInput, entryText, money, parseEntry, parseMoney } from '../lib/money';
 import { addMonths, monthLabel } from '../lib/dates';
 import { allFormats } from '../lib/derive';
@@ -144,7 +144,7 @@ export function BudgetView() {
             g={g}
             first={gi === 0}
             last={gi === state.groups.length - 1}
-            bins={state.bins.filter((b) => b.groupId === g.id && !b.archived)}
+            bins={state.bins.filter((b) => b.groupId === g.id && binLive(b, month))}
             groups={state.groups}
             colors={colors}
             month={month}

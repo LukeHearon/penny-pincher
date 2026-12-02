@@ -135,7 +135,9 @@ export function describeRule(r: Rule, bins?: Bin[]): string {
 }
 
 export function suggest(t: Txn, ctx: SuggestCtx): Suggestion | null {
-  const live = new Map<string, Pick<Bin, 'id' | 'name'>>(ctx.bins.filter((b) => !b.archived).map((b) => [b.id, b]));
+  // A one-month bin is only offered for transactions in its month.
+  const month = t.date.slice(0, 7);
+  const live = new Map<string, Pick<Bin, 'id' | 'name'>>(ctx.bins.filter((b) => !b.archived && (!b.month || b.month === month)).map((b) => [b.id, b]));
   live.set(TRASH, { id: TRASH, name: 'Trash' });
   live.set(CASH, { id: CASH, name: 'Extra cash' });
   let historyChecked = false;

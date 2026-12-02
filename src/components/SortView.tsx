@@ -7,15 +7,15 @@ import { Fan, SportToggle } from './Sport';
 import { useSport } from '../sport';
 import { Board } from './Board';
 import { Hand } from './Hand';
-import { TrashCan } from './TrashCan';
 import { SceneLayer } from './SceneLayer';
-import { BinPeek, NotePopover, QuickAdd } from './BinPeek';
+import { BinPeek, NewBinPopover, NotePopover, QuickAdd } from './BinPeek';
 import { binEls, throwTxn, throwMany, cardEl } from '../fx';
 import { useDrag } from '../drag';
-import { focusTxn, skipTxn } from '../actions';
+import { deleteBin, focusTxn, skipTxn } from '../actions';
 import { money } from '../lib/money';
+import { binLive } from '../lib/budget';
 import { isTypingTarget, keyFromEvent } from '../lib/keys';
-import { addMonths, monthLabel, monthOf } from '../lib/dates';
+import { addMonths, monthLabel } from '../lib/dates';
 import { openMenu } from './overlays';
 import { txnMenu } from './menus';
 
@@ -23,6 +23,7 @@ type Pop =
   | { kind: 'peek'; binId: string; rect: DOMRect }
   | { kind: 'add'; binId: string; rect: DOMRect; repeat?: boolean }
   | { kind: 'note'; txn: Txn; rect: DOMRect }
+  | { kind: 'newbin'; rect: DOMRect }
   | null;
 
 export function SortView() {
@@ -44,10 +45,6 @@ export function SortView() {
   const active = queue.find((t) => t.id === focusId) ?? queue[0] ?? null;
   const sug = active ? (suggestions.get(active.id) ?? null) : null;
   const colorOf = useCallback((binId: string | null) => (binId === TRASH ? '#77738a' : binId === CASH ? '#6fd08c' : (binId && colors.get(binId)) || '#8a8699'), [colors]);
-  const trashItems = useMemo(
-    () => txns.filter((t) => t.binId === TRASH && monthOf(t.date) === month).map((t) => ({ id: t.id, amount: t.amount })),
-    [txns, month],
-  );
 
   // Close popovers when the month changes.
   useEffect(() => setPop(null), [month]);
@@ -89,7 +86,7 @@ export function SortView() {
       } else if (k === '/' && !e.shiftKey) {
         if (active) openModal({ kind: 'split', id: active.id });
       } else {
-        const bin = state.bins.find((b) => !b.archived && b.hotkey === k);
+        const bin = state.bins.find((b) => binLive(b, month) && b.hotkey === k);
         if (bin && active && !e.repeat) throwActive(bin.id, learn);
         else handled = !!bin;
       }
@@ -100,7 +97,7 @@ export function SortView() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [active, sug, queue, state.bins, throwActive, modalOpen]);
+  }, [active, sug, queue, state.bins, throwActive, modalOpen, month]);
 
   // Two-finger horizontal swipe on the board changes month.
   const swipe = useRef({ acc: 0, until: 0 });
@@ -126,16 +123,21 @@ export function SortView() {
   }, []);
   const onBinMenu = useCallback(
     (binId: string, e: React.MouseEvent) => {
+      const oneMonth = !!useStore.getState().state.bins.find((b) => b.id === binId)?.month;
       openMenu(e, [
         { label: 'Show transactions', run: () => onPick(binId) },
         { label: 'Add transaction…', run: () => onAdd(binId) },
         { label: 'Add recurring item…', run: () => onAdd(binId, true) },
         { separator: true, label: '' },
         { label: 'Edit bins & budgets', run: () => setView('budget') },
+        ...(oneMonth ? [{ label: 'Delete this one-month bin', run: () => deleteBin(binId) }] : []),
       ]);
     },
     [onPick, onAdd],
   );
+
+  const onTrash = useCallback((rect: DOMRect) => setPop({ kind: 'peek', binId: TRASH, rect }), []);
+  const onNewBin = useCallback((rect: DOMRect) => setPop({ kind: 'newbin', rect }), []);
 
   const acceptable = queue.filter((t) => suggestions.get(t.id));
   const hasAnything = txns.length > 0 || useStore.getState().statements.length > 0;
@@ -185,12 +187,11 @@ export function SortView() {
           onPick={onPick}
           onAdd={onAdd}
           onMenu={onBinMenu}
+          onTrash={onTrash}
+          onNewBin={onNewBin}
         />
         </div>
         {sport && <Fan />}
-        <div className="board-side">
-          <TrashCan items={trashItems} month={month} onOpen={(rect) => setPop({ kind: 'peek', binId: TRASH, rect })} />
-        </div>
       </div>
       <div className="hand-area">
         <div className="hand-side left">
@@ -255,6 +256,7 @@ export function SortView() {
       {pop?.kind === 'add' && (
         <QuickAdd binId={pop.binId} month={month} anchor={pop.rect} color={colorOf(pop.binId)} repeat={pop.repeat} onClose={() => setPop(null)} />
       )}
+      {pop?.kind === 'newbin' && <NewBinPopover month={month} anchor={pop.rect} onClose={() => setPop(null)} />}
       {pop?.kind === 'note' && <NotePopover t={pop.txn} anchor={pop.rect} onClose={() => setPop(null)} />}
     </div>
   );
