@@ -8,6 +8,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { createVoiceApi } from './voice.mjs';
 
 const STATEMENT_EXT = /\.(csv|tsv|txt)$/i;
 const MAX_BODY = 25 * 1024 * 1024;
@@ -168,6 +169,7 @@ export function createApi({ dataDir }) {
   const indexFile = path.join(dataDir, 'budgets.json');
   const budgetsDir = path.join(dataDir, 'budgets');
   const apis = new Map();
+  const voice = createVoiceApi();
   const apiFor = (id) => {
     if (!apis.has(id)) apis.set(id, createBudgetApi({ dataDir: path.join(budgetsDir, id) }));
     return apis.get(id);
@@ -229,6 +231,10 @@ export function createApi({ dataDir }) {
     if (!url.pathname.startsWith('/api/')) return next ? next() : send(res, 404, { error: 'Not found' });
     try {
       const route = url.pathname.slice(5);
+      if (route === 'voice/status' && req.method === 'GET') return send(res, 200, await voice.status());
+      if (route === 'voice/recognize' && req.method === 'POST') {
+        return send(res, 200, await voice.recognize(JSON.parse(await readBody(req))));
+      }
       if (route === 'budgets' && req.method === 'GET') {
         return send(res, 200, { ...(await readIndex()), dataDir });
       }
