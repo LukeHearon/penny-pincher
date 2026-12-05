@@ -1,3 +1,5 @@
+import type { VoiceSettings } from './voice';
+
 /** Month key, e.g. "2025-07". */
 export type Month = string;
 
@@ -74,6 +76,8 @@ export interface Bin {
   /** A one-month bin (a wedding, a move): it only exists in this month. Missing = every month. */
   month?: Month;
   archived?: boolean;
+  /** Voice nicknames: other ways to say this bin ("Jane fun money"). The name itself always works. */
+  voice?: string[];
 }
 
 /** Special bin id for the trash can: trashed transactions don't count anywhere. */
@@ -219,6 +223,8 @@ export interface Settings {
   offerRules: boolean;
   /** Sport mode: throws are real (no aim assist) and a desk fan blows the ball. */
   sportMode: boolean;
+  /** Sort the active card by saying a bin's name. */
+  voice: VoiceSettings;
 }
 
 /** Everything except the statement files. Saved as data/state.json. */

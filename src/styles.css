@@ -3184,3 +3184,192 @@ body.is-dragging .new-bin {
 .qa-hint.gain {
   color: var(--good);
 }
+
+/* ---------- Voice ---------- */
+.voice-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+.voice-toggle {
+  --lvl: 0;
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid var(--line2);
+  background: var(--panel);
+  color: var(--muted);
+  touch-action: none;
+  transition: color 0.15s, border-color 0.15s, background 0.2s, transform 0.2s var(--spring);
+}
+.voice-toggle:hover {
+  transform: translateY(-1px);
+  color: var(--text);
+}
+/* The ring swells with the microphone level. */
+.voice-toggle::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  border: 2px solid #38bdf8;
+  opacity: 0;
+  transform: scale(calc(1 + var(--lvl) * 0.45));
+  transition: transform 0.08s linear, opacity 0.2s;
+  pointer-events: none;
+}
+.voice-toggle.on {
+  color: #04121c;
+  background: #38bdf8;
+  border-color: #38bdf8;
+}
+.voice-toggle.on::after {
+  opacity: calc(0.25 + var(--lvl) * 0.75);
+}
+.voice-toggle.s-recording,
+.voice-toggle.s-hearing {
+  transform: scale(1.12);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.voice-toggle.s-recording::after,
+.voice-toggle.s-hearing::after {
+  border-color: var(--accent);
+}
+.voice-toggle.s-thinking {
+  animation: voice-think 0.9s ease-in-out infinite;
+}
+.voice-toggle.s-starting {
+  opacity: 0.6;
+}
+.voice-toggle.s-error {
+  color: #de4968;
+  border-color: #de4968;
+}
+@keyframes voice-think {
+  50% {
+    transform: scale(0.92);
+  }
+}
+.voice-caption {
+  font-size: 10px;
+  color: var(--dim);
+  max-width: 120px;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.voice-bubble {
+  position: absolute;
+  left: 50%;
+  top: -46px;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(640px, 70vw);
+  padding: 7px 14px;
+  border-radius: 18px;
+  background: rgba(21, 19, 31, 0.92);
+  border: 1px solid var(--line2);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  font-size: 13px;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translateX(-50%);
+  animation: voice-pop 0.45s var(--spring) both, voice-fade 0.6s ease-in 3.4s forwards;
+}
+.voice-bubble.listening {
+  animation: voice-pop 0.45s var(--spring) both;
+  opacity: 0.55;
+}
+.voice-bubble.live {
+  padding: 9px 16px;
+  animation: voice-pop 0.3s var(--spring) both;
+}
+.voice-bubble.miss {
+  border-color: rgba(222, 73, 104, 0.45);
+}
+.vb-text {
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-style: italic;
+}
+.vb-arrow {
+  color: var(--dim);
+}
+.vb-bin {
+  padding: 2px 9px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--c) 28%, transparent);
+  border: 1px solid var(--c);
+  font-weight: 650;
+  animation: pop-in 0.35s var(--spring) 0.1s both;
+}
+.vb-or {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.vb-conf {
+  font-size: 11px;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+.vb-note {
+  color: var(--dim);
+}
+.vb-dots::before {
+  content: '';
+  display: block;
+  width: 26px;
+  height: 6px;
+  background: radial-gradient(circle, var(--accent) 2.5px, transparent 3px) 0 0 / 10px 6px repeat-x;
+  animation: voice-dots 0.8s linear infinite;
+}
+@keyframes voice-dots {
+  to {
+    background-position: 10px 0;
+  }
+}
+@keyframes voice-pop {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 10px) scale(0.9);
+  }
+}
+@keyframes voice-fade {
+  to {
+    opacity: 0;
+    transform: translate(-50%, -6px);
+  }
+}
+.voice-settings .row-gap {
+  flex-wrap: wrap;
+}
+.voice-settings select,
+.voice-settings input[type='text'] {
+  min-width: 0;
+}
+.voice-status {
+  font-size: 12px;
+}
+.voice-status.bad {
+  color: #de4968;
+}
+.brow-voice {
+  flex: 0 1 340px;
+  min-width: 140px;
+  height: 26px;
+  font-size: 12px;
+}
+.brow-voice-warn {
+  font-size: 11px;
+  color: #f2c14e;
+}

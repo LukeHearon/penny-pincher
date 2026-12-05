@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useDerived, useQueue } from '../derived';
-import { useStore, setUI, openModal, setMonth, setView } from '../store';
+import { useStore, setUI, openModal, setMonth, setView, undo } from '../store';
 import { CASH, TRASH, type Txn } from '../lib/types';
 import { RolloverToggle, Scoreboard } from './Scoreboard';
 import { Fan, SportToggle } from './Sport';
@@ -18,6 +18,8 @@ import { isTypingTarget, keyFromEvent } from '../lib/keys';
 import { addMonths, monthLabel } from '../lib/dates';
 import { openMenu } from './overlays';
 import { txnMenu } from './menus';
+import { VoiceBubble, VoiceControl } from './Voice';
+import { onVoice } from '../voice';
 
 type Pop =
   | { kind: 'peek'; binId: string; rect: DOMRect }
@@ -98,6 +100,20 @@ export function SortView() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [active, sug, queue, state.bins, throwActive, modalOpen, month]);
+
+  // Voice: a recognized bin name sorts the selected card, like its key.
+  const voiceRef = useRef<(id: string) => void>(() => {});
+  voiceRef.current = (id: string) => {
+    if (useStore.getState().ui.modal || popRef.current) return;
+    if (id === 'cmd:undo') return undo();
+    if (!active) return;
+    if (id === 'cmd:skip') {
+      const i = queue.indexOf(active);
+      return skipTxn(active.id, (queue[i + 1] ?? null)?.id ?? null);
+    }
+    throwActive(id === 'cmd:trash' ? TRASH : id);
+  };
+  useEffect(() => onVoice((id) => voiceRef.current(id)), []);
 
   // Two-finger horizontal swipe on the board changes month.
   const swipe = useRef({ acc: 0, until: 0 });
@@ -194,8 +210,10 @@ export function SortView() {
         {sport && <Fan />}
       </div>
       <div className="hand-area">
+        <VoiceBubble colorOf={colorOf} />
         <div className="hand-side left">
           <SportToggle />
+          <VoiceControl />
           {queue.length > 0 && (
             <div className="deck-count" data-tip={`${queue.length} to sort in ${monthLabel(month)}`}>
               {queue.length}

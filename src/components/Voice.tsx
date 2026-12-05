@@ -1,0 +1,260 @@
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { HotkeyInput } from './BudgetView';
+import { useStore } from '../store';
+import { setSettings } from '../actions';
+import { level, pushEnd, pushStart, startVoice, stopVoice, useVoice } from '../voice';
+import { isTypingTarget, keyFromEvent, keyLabel } from '../lib/keys';
+import { commandOf } from '../lib/voice';
+
+/** Mic toggle in the bottom bar. While on, the microphone is open and the ring follows its level. */
+export function VoiceControl() {
+  const v = useStore((s) => s.state.settings.voice);
+  const status = useVoice((s) => s.status);
+  const error = useVoice((s) => s.error);
+  const ring = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!v.enabled) return;
+    void startVoice();
+    return () => stopVoice();
+  }, [v.enabled]);
+
+  useEffect(() => {
+    const f = (x: number) => ring.current?.style.setProperty('--lvl', x.toFixed(3));
+    level.listeners.add(f);
+    return () => void level.listeners.delete(f);
+  }, []);
+
+  // Hold the push key to talk. Capture phase, so a bin with the same key doesn't also fire.
+  useEffect(() => {
+    if (!v.enabled || v.mode !== 'push') return;
+    const down = (e: KeyboardEvent) => {
+      if (keyFromEvent(e) !== v.pushKey || isTypingTarget(e.target) || e.metaKey || e.ctrlKey) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (!e.repeat && !useStore.getState().ui.modal) pushStart();
+    };
+    const up = (e: KeyboardEvent) => {
+      if (keyFromEvent(e) !== v.pushKey) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      pushEnd();
+    };
+    window.addEventListener('keydown', down, true);
+    window.addEventListener('keyup', up, true);
+    window.addEventListener('blur', pushEnd);
+    return () => {
+      window.removeEventListener('keydown', down, true);
+      window.removeEventListener('keyup', up, true);
+      window.removeEventListener('blur', pushEnd);
+    };
+  }, [v.enabled, v.mode, v.pushKey]);
+
+  const on = v.enabled && status !== 'error';
+  const hint = !v.enabled
+    ? 'Voice: say a bin name to sort the selected card'
+    : status === 'error'
+      ? `Voice: ${error}`
+      : v.mode === 'push'
+        ? `Hold ${keyLabel(v.pushKey)} (or this button) and say a bin name`
+        : v.wake
+          ? `Listening for “${v.wakePhrase} …”`
+          : 'Listening for bin names';
+  const caption = !v.enabled ? null : status === 'error' ? 'error' : status === 'starting' ? '…' : v.mode === 'push' ? `hold ${keyLabel(v.pushKey)}` : v.wake ? `“${v.wakePhrase}…”` : 'listening';
+
+  return (
+    <div className="voice-box">
+      <button
+        ref={ring}
+        className={`voice-toggle ${on ? 'on' : ''} s-${status}`}
+        data-tip={`${hint}\nClick to turn voice ${v.enabled ? 'off' : 'on'}${v.enabled && v.mode === 'push' ? '; hold to talk' : ''}`}
+        onClick={(e) => {
+          // A hold on the button talks; a click toggles.
+          if ((e.currentTarget as HTMLElement).dataset.held === '1') return;
+          if (!v.enabled) useVoice.setState({ error: null, status: 'off' });
+          setSettings({ voice: { ...v, enabled: !v.enabled } });
+        }}
+        onPointerDown={(e) => {
+          if (!v.enabled || v.mode !== 'push' || status === 'error') return;
+          const el = e.currentTarget;
+          el.dataset.held = '0';
+          const t = window.setTimeout(() => {
+            el.dataset.held = '1';
+            pushStart();
+          }, 220);
+          const up = () => {
+            window.clearTimeout(t);
+            if (el.dataset.held === '1') pushEnd();
+            window.setTimeout(() => (el.dataset.held = '0'), 0);
+            window.removeEventListener('pointerup', up);
+          };
+          window.addEventListener('pointerup', up);
+        }}
+      >
+        <MicIcon />
+      </button>
+      {caption && <small className="voice-caption">{caption}</small>}
+    </div>
+  );
+}
+
+function MicIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden>
+      <rect x="8.5" y="3" width="7" height="12" rx="3.5" fill="currentColor" />
+      <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3" stroke="currentColor" strokeWidth="1.8" fill="none" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/** What was heard and where it went: pops up above the hand and fades. */
+export function VoiceBubble({ colorOf }: { colorOf: (id: string | null) => string }) {
+  const heard = useVoice((s) => s.heard);
+  const enabled = useStore((s) => s.state.settings.voice.enabled);
+  const status = useVoice((s) => s.status);
+  if (!enabled) return null;
+  if (!heard)
+    return status === 'recording' || status === 'hearing' ? (
+      <div className="voice-bubble live" key="live">
+        <span className="vb-dots" />
+      </div>
+    ) : null;
+  const d = heard.decision;
+  const name = (id: string) => heard.labels[id] ?? id;
+  const chip = (id: string) => {
+    const cmd = commandOf(id);
+    return (
+      <span key={id} className="vb-bin" style={{ '--c': cmd ? '#77738a' : colorOf(id) } as CSSProperties}>
+        {name(id)}
+      </span>
+    );
+  };
+  const pct = Math.round(d.confidence * 100);
+  let body;
+  if (heard.armed) body = <span className="vb-note">…which bin?</span>;
+  else if (d.id) body = (
+    <>
+      <span className="vb-arrow">→</span>
+      {chip(d.id)}
+      <span className="vb-conf" data-tip={d.via === 'text' ? 'Matched the transcript' : 'Likelihood of the bin name given the audio'}>
+        {pct}%
+      </span>
+    </>
+  );
+  else if (d.ambiguous.length > 1)
+    body = (
+      <>
+        <span className="vb-note">which one?</span>
+        {d.ambiguous.map((id, i) => (
+          <span key={id} className="vb-or">
+            {i > 0 && <span className="vb-note">or</span>}
+            {chip(id)}
+          </span>
+        ))}
+      </>
+    );
+  else
+    body = d.best && d.ranking[0]?.id !== 'other' ? (
+      <>
+        <span className="vb-note">not sure: {name(d.best)}?</span>
+        <span className="vb-conf">{pct}%</span>
+      </>
+    ) : (
+      <span className="vb-note">no bin heard</span>
+    );
+  return (
+    <div key={heard.id} className={`voice-bubble ${d.id ? 'ok' : 'miss'} ${status === 'recording' || status === 'hearing' ? 'listening' : ''}`}>
+      <span className="vb-text">“{heard.text || '…'}”</span>
+      {body}
+    </div>
+  );
+}
+
+interface VoiceStatusInfo {
+  available: boolean;
+  reason: string | null;
+  models: { file: string; mb: number }[];
+  whisperDir: string;
+}
+
+/** Voice section of the settings dialog. */
+export function VoiceSettingsPanel() {
+  const v = useStore((s) => s.state.settings.voice);
+  const set = (patch: Partial<typeof v>) => setSettings({ voice: { ...v, ...patch } });
+  const [info, setInfo] = useState<VoiceStatusInfo | null>(null);
+  useEffect(() => {
+    fetch('api/voice/status', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : Promise.reject()))
+      .then(setInfo)
+      .catch(() => setInfo({ available: false, reason: 'Voice needs the local server (npm start).', models: [], whisperDir: '' }));
+  }, []);
+  const bad = info && !info.available;
+  return (
+    <section className="voice-settings">
+      <h3>Voice</h3>
+      <label className="check">
+        <input type="checkbox" checked={v.enabled} onChange={(e) => set({ enabled: e.target.checked })} />
+        Sort the selected card by saying a bin's name (the mic button by the hand does the same)
+      </label>
+      {info && <div className={`voice-status muted ${bad ? 'bad' : ''}`}>{bad ? info.reason : `Local whisper.cpp in ${info.whisperDir}. Audio never leaves this computer.`}</div>}
+      <div className="row-gap">
+        <label>
+          Listen{' '}
+          <select value={v.mode} onChange={(e) => set({ mode: e.target.value as typeof v.mode })}>
+            <option value="push">While a key is held (push to talk)</option>
+            <option value="continuous">All the time</option>
+          </select>
+        </label>
+        {v.mode === 'push' ? (
+          <label>
+            Key <HotkeyInput value={v.pushKey} onChange={(k) => k && set({ pushKey: k })} />
+          </label>
+        ) : (
+          <label className="check" data-tip="Only phrases that start with the keyword count, so conversation doesn't sort cards. The keyword can come mid-sentence or just before a pause.">
+            <input type="checkbox" checked={v.wake} onChange={(e) => set({ wake: e.target.checked })} />
+            Need keyword
+            <input type="text" value={v.wakePhrase} disabled={!v.wake} onChange={(e) => set({ wakePhrase: e.target.value })} style={{ width: 90 }} />
+          </label>
+        )}
+      </div>
+      <div className="row-gap">
+        <label data-tip={METHOD_TIPS[v.method]}>
+          Match by{' '}
+          <select value={v.method} onChange={(e) => set({ method: e.target.value as typeof v.method })}>
+            <option value="hybrid">Both (recommended)</option>
+            <option value="score">Sound of each bin name</option>
+            <option value="transcript">Transcribed text</option>
+          </select>
+        </label>
+        <label data-tip="Bigger models hear better but take longer. small.en is a good balance.">
+          Model{' '}
+          <select value={v.model} onChange={(e) => set({ model: e.target.value })}>
+            <option value="">Automatic{info?.models[0] ? ` (${info.models[0].file.replace(/^ggml-|\.bin$/g, '')})` : ''}</option>
+            {info?.models.map((m) => (
+              <option key={m.file} value={m.file}>
+                {m.file.replace(/^ggml-|\.bin$/g, '')} · {m.mb} MB
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <div className="row-gap">
+        <label data-tip="Below this, the app shows what it heard and does nothing">
+          Sure enough at {Math.round(v.minConfidence * 100)}%{' '}
+          <input type="range" min={0.3} max={0.95} step={0.05} value={v.minConfidence} onChange={(e) => set({ minConfidence: Number(e.target.value) })} />
+        </label>
+        <label className="check">
+          <input type="checkbox" checked={v.commands} onChange={(e) => set({ commands: e.target.checked })} />
+          Also “trash”, “skip” and “undo”
+        </label>
+      </div>
+      <div className="muted voice-status">Give a bin other names to say in the Budget tab (Voice nicknames).</div>
+    </section>
+  );
+}
+
+const METHOD_TIPS: Record<string, string> = {
+  hybrid: 'Uses the transcript when it clearly spells a bin name, and otherwise how well each bin name fits the sound. Handles names that transcribe badly.',
+  score: 'Asks the model how likely each bin name is, given the sound. Spelling never matters.',
+  transcript: 'Transcribes, then picks the bin whose name is closest to the text.',
+};

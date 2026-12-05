@@ -1,5 +1,6 @@
 import type { AppState, Bin, Group, Rule, Settings } from './types';
 import { currentMonth } from './dates';
+import { defaultVoiceSettings } from './voice';
 
 /** Base colors offered for categories (magma-ish warm tones plus a few cool ones for contrast). */
 export const GROUP_COLORS = [
@@ -82,7 +83,7 @@ export function defaultRules(): Rule[] {
 }
 
 export function defaultSettings(): Settings {
-  return { historySuggestions: true, queueOrder: 'oldest', budgetScope: 'forward', autoIgnorePayments: true, offerRules: true, sportMode: false };
+  return { historySuggestions: true, queueOrder: 'oldest', budgetScope: 'forward', autoIgnorePayments: true, offerRules: true, sportMode: false, voice: defaultVoiceSettings() };
 }
 
 export function createDefaultState(): AppState {
@@ -137,7 +138,10 @@ export function normalizeState(raw: unknown): AppState {
     recurring: arr(d.recurring, []),
     splits: obj(d.splits, {}),
     rollover: obj(d.rollover, {}),
-    settings: { ...base.settings, ...obj(d.settings, {}) },
+    settings: (() => {
+      const set = obj<Partial<AppState['settings']>>(d.settings, {});
+      return { ...base.settings, ...set, voice: { ...base.settings.voice, ...obj(set.voice, {}) } };
+    })(),
   };
   return (d.version ?? 2) < 3 ? migrateSavings(out) : out;
 }

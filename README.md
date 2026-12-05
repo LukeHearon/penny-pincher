@@ -112,6 +112,13 @@ back to storing everything in the browser's IndexedDB.
 - **Sport mode** (button left of the hand): no aim assist. A card released above the hand (or flicked
   upward) is thrown with your hand's speed and lands wherever physics puts it; a desk fan blows it sideways and
   changes after every throw. A miss bounces and comes back to the hand.
+- **Voice**: the mic button by the hand turns it on. Say a bin's name and the selected card goes
+  there; "trash", "skip" and "undo" work too. Hold **`** while you talk (push to talk), or set it to
+  listen all the time in Settings → Voice. Listening all the time needs a keyword by default
+  ("sort to groceries"), so conversation doesn't sort cards. The keyword can come mid-sentence
+  ("okay, sort to rent") or just before a pause ("sort to… rent"). Give bins other names to say in
+  the Budget tab (*Voice nicknames*); the app warns when two bins sound alike, and asks "which
+  one?" instead of guessing. Recognition is local (see [Voice](#voice)).
 - **Recurring items**: things paid every month that never show up on a card (rent by Zelle, a
   phone bill) are items inside a bin: ↻ in the add popup, right-click a bin → *Add recurring item*,
   or **+ ↻ Item** in the Budget tab. A price change applies from the month you edit it in (or to
@@ -196,3 +203,26 @@ Code map:
 - `src/scene/`: the 3D bins (three.js). `view.ts` holds the bin sizes and the camera, `models.ts`
   builds the totes, the can and the balls, `renderer.ts` draws every bin on one canvas behind the board
 - `src/components/`: the UI
+
+## Voice
+
+Voice uses [whisper.cpp](https://github.com/ggml-org/whisper.cpp), on this computer only. The server
+looks for it at `../whisper.cpp` next to this folder (or `PENNY_WHISPER_DIR`). It must be built
+(`cmake -B build && cmake --build build -j --config Release`) and have a model in `models/`
+(`sh models/download-ggml-model.sh small.en`). The first use builds a small helper,
+`voice/build/penny-voice`, from `voice/penny-voice.cpp`.
+
+The helper doesn't depend on the transcript being spelled right. Whisper hears the clip once,
+then rates how likely each bin name (and nickname) is to be what was said, by forcing its decoder
+through each name. So "Tithe" can win even when the transcript says "tight". It also makes a free
+transcript and rates it the same way. When the transcript is not like any bin name, it stands for
+"something else", which is how conversation is rejected. Settings → Voice → *Match by* picks how
+the two are combined:
+
+- **Both** (default): a transcript that clearly spells a bin name picks it; otherwise the name
+  scores decide.
+- **Sound of each bin name**: only the name scores.
+- **Transcribed text**: transcribe (primed with the bin names), then pick the closest name.
+
+Below the *Sure enough* level the app shows what it heard and does nothing. `small.en` takes about
+0.2–0.5 s per phrase on an M1; `base.en` is faster and less accurate.

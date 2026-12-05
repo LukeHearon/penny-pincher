@@ -271,3 +271,19 @@
 .page.budget .toolbar { flex-wrap: wrap; }
 .bgroup-head { flex-wrap: wrap; }
 .bgroup-name { width: auto; flex: 1 1 140px; min-width: 100px; max-width: 240px; }
+
+/* Voice nicknames: their own line under the bin, from the name column on. */
+.brow .c-vo {
+  grid-column: 3 / -1;
+  grid-row: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+@container budget (max-width: 1179px) {
+  .brow-more > .c-vo {
+    flex: 1 1 100% !important;
+    width: 100% !important;
+  }
+}

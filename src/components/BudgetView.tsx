@@ -9,6 +9,7 @@ import { addMonths, monthLabel } from '../lib/dates';
 import { allFormats } from '../lib/derive';
 import { commit } from '../store';
 import { keyFromEvent, keyLabel, RESERVED_KEYS } from '../lib/keys';
+import { parseAliases, similarity, spokenName } from '../lib/voice';
 import { autoShade, shadeColor } from '../lib/colors';
 import {
   addBin,
@@ -73,7 +74,7 @@ function MoneyInput({ value, onCommit, className = '', signed = false, tip }: { 
   );
 }
 
-function HotkeyInput({ value, onChange }: { value?: string; onChange: (k: string | undefined) => void }) {
+export function HotkeyInput({ value, onChange }: { value?: string; onChange: (k: string | undefined) => void }) {
   const [listening, setListening] = useState(false);
   return (
     <button
@@ -258,6 +259,7 @@ function BinRow({ b, i, n, color, base, groups, month, spent }: { b: Bin; i: num
           onDoubleClick={() => updateBin(b.id, { shade: undefined })}
           data-tip="Shade (double-click for automatic)"
         />
+        <VoiceNames b={b} />
         <button
           className="toggle-chip c-it"
           onClick={() => addRecurring({ description: 'New item', amount: 0, binId: b.id, startMonth: month, day: 1 })}
@@ -486,5 +488,40 @@ function BudgetSettings() {
         </label>
       </div>
     </section>
+  );
+}
+
+/** Voice nicknames: other ways to say the bin, comma-separated. Warns when two bins sound alike. */
+function VoiceNames({ b }: { b: Bin }) {
+  const bins = useStore((s) => s.state.bins);
+  const voiceOn = useStore((s) => s.state.settings.voice.enabled);
+  const show = (v?: string[]) => (v ?? []).join(', ');
+  const [text, setText] = useState(show(b.voice));
+  useEffect(() => setText(show(b.voice)), [b.voice]);
+  const mine = [b.name, ...(b.voice ?? [])].map(spokenName).filter(Boolean);
+  const clash = bins.find(
+    (o) =>
+      o.id !== b.id &&
+      !o.archived &&
+      (!o.month || !b.month || o.month === b.month) &&
+      [o.name, ...(o.voice ?? [])].some((n) => mine.some((m) => similarity(m, spokenName(n)) >= 0.8)),
+  );
+  if (!voiceOn && !b.voice?.length) return null;
+  return (
+    <div className="c-vo">
+      <input
+        className="brow-voice"
+        placeholder="Voice nicknames"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={() => {
+          const v = parseAliases(text);
+          if (show(v) !== show(b.voice)) updateBin(b.id, { voice: v.length ? v : undefined });
+        }}
+        onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+        data-tip={`Other ways to say this bin, separated by commas. “${spokenName(b.name)}” always works.`}
+      />
+      {clash && <span className="brow-voice-warn" data-tip="Voice may mix these up; give one a nickname that sounds different">≈ {clash.name}</span>}
+    </div>
   );
 }

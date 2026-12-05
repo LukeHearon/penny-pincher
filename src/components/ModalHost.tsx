@@ -19,6 +19,7 @@ import {
 import { backend, downloadFile } from '../lib/backend';
 import { normalizeState } from '../lib/defaults';
 import { binLabel } from '../lib/rules';
+import { VoiceSettingsPanel } from './Voice';
 
 export function ModalHost() {
   const modal = useStore((s) => s.ui.modal);
@@ -344,6 +345,7 @@ function DataModal() {
           Newest transactions first in the queue
         </label>
       </section>
+      <VoiceSettingsPanel />
       <section>
         <h3>Backup</h3>
         <div className="row-gap">
@@ -384,6 +386,7 @@ const KEYS: [string, string][] = [
   ['N', 'New transaction'],
   ['⌘O', 'Import statements'],
   ['⌘Z  ·  ⇧⌘Z', 'Undo · redo'],
+  ['`  (hold)', 'Voice: say a bin name (turn voice on with the mic button)'],
 ];
 
 function HelpModal() {

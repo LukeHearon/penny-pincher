@@ -46,5 +46,9 @@ and don't mix unrelated changes in one commit. You can commit to the current bra
   checks the fit.
 - **Data is real.** `data/` holds the user's real budgets (gitignored). Never use it for experiments.
   Use `PENNY_DATA_DIR=/some/tmp npm run dev` instead.
+- **Voice.** `voice/penny-voice.cpp` is a C++ helper linked against `../whisper.cpp`; `server/voice.mjs` builds it
+  on first use (or when the source is newer) and runs one process per model, speaking JSON lines over stdin/stdout.
+  It returns a log probability per phrase plus a free transcript; `src/lib/voice.ts` (`decide`) turns that into a bin.
+  Test the helper with synthesized speech (`say -o x.wav --data-format=LEI16@16000 "Groceries"`), not the real mic.
 - **Launcher.** `launcher/tool.json` and `launcher/icon.svg` are the committed launcher config. The Tools launcher only reads
   the gitignored `.tool/` folder, so copy them there to list the app.
