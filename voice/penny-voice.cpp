@@ -4,7 +4,9 @@
 // It reads one JSON request per line on stdin and writes one JSON reply per line on stdout:
 //
 //   request: {"id":1, "pcm":"<base64 16 kHz mono int16 LE>", "phrases":["Groceries","Fun Jane"],
-//             "prompt":"optional words to bias the free transcript", "audioCtx":0}
+//             "audioCtx":0, "maxTokens":48}
+//   optional: "reuse":true scores against the last utterance again (no pcm), "lead":"words said
+//             before the phrase", "noEnd":true for a phrase that is followed by more speech.
 //   reply:   {"id":1, "text":" Fun Becky.", "textLogprob":-3.1, "noSpeech":0.01,
 //             "scores":[-14.2, -2.7], "ms":{"full":120,"score":40}}
 //
@@ -71,6 +73,7 @@ struct Scorer {
     int decodes = 0;
     double best = -INFINITY; // best finished phrase so far
     double prune = 12.0;     // skip branches this many nats behind the best (0 = never)
+    bool no_end = false;     // phrases are mid-utterance: don't add the end-of-speech term
 
     // log-softmax value of `tok` in the state's current logits, plus the end-of-utterance mass.
     void logprobs(std::vector<float> & out) {
@@ -106,7 +109,7 @@ struct Scorer {
     // Children are visited most likely first, so the best path is found early and the rest pruned.
     void walk(const Node & node, const std::vector<float> & lp, int n_past, double acc) {
         if (!node.ends.empty()) {
-            const double s = acc + end_mass(lp);
+            const double s = acc + (no_end ? 0.0 : end_mass(lp));
             for (int p : node.ends) scores[p] = s;
             best = std::max(best, s);
         }
@@ -187,7 +190,6 @@ int main(int argc, char ** argv) {
                 // Whisper wants at least a second of audio; pad short clips with silence.
                 if (pcm.size() < 16000 + 1600) pcm.resize(16000 + 1600, 0.0f);
 
-                const std::string prompt = req.value("prompt", std::string());
                 auto wp = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
                 wp.n_threads = n_threads;
                 wp.language = "en";
@@ -202,7 +204,9 @@ int main(int argc, char ** argv) {
                 wp.greedy.best_of = 1;
                 wp.max_tokens = req.value("maxTokens", 48);
                 wp.audio_ctx = req.value("audioCtx", 0);
-                wp.initial_prompt = prompt.empty() ? nullptr : prompt.c_str();
+                // No text context at all (like whisper-cli -mc 0): no carried text and no prompt,
+                // which avoids whisper's repetition loops and made-up words on short clips.
+                wp.n_max_text_ctx = 0;
                 if (whisper_full_with_state(ctx, st, wp, pcm.data(), (int) pcm.size()) != 0) throw std::runtime_error("whisper_full failed");
 
                 text.clear();
@@ -261,6 +265,7 @@ int main(int argc, char ** argv) {
             sc.decodes = 0;
             sc.best = -INFINITY;
             sc.prune = req.value("prune", 12.0);
+            sc.no_end = req.value("noEnd", false);
             if (!sc.decode(prefix.data(), (int) prefix.size(), 0)) throw std::runtime_error("decode failed");
             std::vector<float> lp;
             sc.logprobs(lp);

@@ -1,7 +1,7 @@
 // Voice recognition for sorting by voice. Runs voice/build/penny-voice (built against a local
 // whisper.cpp checkout) as a long-lived child process, one per model, and passes requests to it.
 //   GET  /api/voice/status     is voice available, which models are there
-//   POST /api/voice/recognize  {pcm: base64 16 kHz int16, phrases, prompt?, lead?, reuse?, model?}
+//   POST /api/voice/recognize  {pcm: base64 16 kHz int16, phrases, lead?, reuse?, noEnd?, model?}
 // whisper.cpp is found at $PENNY_WHISPER_DIR, else ../whisper.cpp next to this project.
 import { spawn, execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
@@ -149,9 +149,9 @@ export function createVoiceApi() {
       id: Date.now(),
       pcm: body.reuse ? '' : String(body.pcm || ''),
       phrases: Array.isArray(body.phrases) ? body.phrases.map(String).slice(0, 2000) : [],
-      prompt: typeof body.prompt === 'string' ? body.prompt.slice(0, 600) : '',
       lead: typeof body.lead === 'string' ? body.lead.slice(0, 300) : '',
       reuse: !!body.reuse,
+      noEnd: !!body.noEnd,
       ...(typeof body.prune === 'number' ? { prune: body.prune } : {}),
       // A short clip doesn't need whisper's whole 30 s window: ~7.7 s is faster and works better.
       audioCtx: seconds <= 7 ? 384 : 0,
