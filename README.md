@@ -113,12 +113,17 @@ back to storing everything in the browser's IndexedDB.
   upward) is thrown with your hand's speed and lands wherever physics puts it; a desk fan blows it sideways and
   changes after every throw. A miss bounces and comes back to the hand.
 - **Voice**: the mic button by the hand turns it on. Say a bin's name and the selected card goes
-  there; "trash", "skip" and "undo" work too. Hold **`** while you talk (push to talk), or set it to
+  there; "trash", "skip" and "undo" work too ("skip" and "undo" without the keyword). Split by
+  voice: "half to groceries and half to rent", "30 percent to savings and the rest to fun",
+  "20 dollars in gas" (what's left stays in the hand). With the keyword on, start a split with
+  "split". Hold **`** while you talk (push to talk), or set it to
   listen all the time in Settings → Voice. Listening all the time needs a keyword by default
   ("sort to groceries"), so conversation doesn't sort cards. The keyword can come mid-sentence
   ("okay, sort to rent") or just before a pause ("sort to… rent"). Give bins other names to say in
-  the Budget tab (*Voice nicknames*); the app warns when two bins sound alike, and asks "which
-  one?" instead of guessing. Recognition is local (see [Voice](#voice)).
+  the Budget tab (*Voice nicknames*); the app warns when two bins sound alike. When two bins fit
+  about equally (say "fun money" with both "Jane fun money" and "John fun money"), it asks
+  "which one?": answer within 8 seconds with any word that tells them apart ("John"), or click
+  one. Anything else cancels the question and is heard as usual. Recognition is local (see [Voice](#voice)).
 - **Recurring items**: things paid every month that never show up on a card (rent by Zelle, a
   phone bill) are items inside a bin: ↻ in the add popup, right-click a bin → *Add recurring item*,
   or **+ ↻ Item** in the Budget tab. A price change applies from the month you edit it in (or to
@@ -127,6 +132,10 @@ back to storing everything in the browser's IndexedDB.
 - **Suggestions**: the card company's category gives the first guess (map categories on the Rules
   tab). Once a vendor has gone to the same bin, that history takes over, and after the second time
   the app offers to make it a vendor rule.
+- **Split a card**: the split button on the selected card (or **/**) takes a comma-separated list:
+  `30, 50%, rest to rent`. Numbers are dollars, a percent (or half, a third) is a share of the
+  total, and a bin after a part throws it there. Parts without a bin, and whatever the list
+  doesn't use up, go back to the hand. *Detailed…* opens the full split dialog.
 - **Notes, edits, splits**: right-click any card or row. Double-click a card to edit it.
 - **Months**: the app opens on the oldest month that still has unsorted cards. Click the month name
   for the month browser (scroll through time, type a month, or jump to this month), or use `[` and
@@ -222,7 +231,10 @@ the two are combined:
 - **Both** (default): a transcript that clearly spells a bin name picks it; otherwise the name
   scores decide.
 - **Sound of each bin name**: only the name scores.
-- **Transcribed text**: transcribe (primed with the bin names), then pick the closest name.
+- **Transcribed text**: transcribe, then pick the closest name (by spelling or sound).
+
+Whisper gets no text context (the same as `whisper-cli -mc 0`): no earlier text and no prompt.
+Priming it with the bin names made it repeat the list back on short clips.
 
 Below the *Sure enough* level the app shows what it heard and does nothing. `small.en` takes about
 0.2–0.5 s per phrase on an M1; `base.en` is faster and less accurate.

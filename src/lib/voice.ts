@@ -54,6 +54,8 @@ export interface VoiceTarget {
   label: string;
   /** What to say (without the keyword). */
   names: string[];
+  /** Works without the keyword too ("undo", "skip"): said alone, it's hardly conversation. */
+  bare?: boolean;
 }
 
 const COMMAND_WORDS: Record<VoiceCommand, string[]> = {
@@ -61,6 +63,7 @@ const COMMAND_WORDS: Record<VoiceCommand, string[]> = {
   skip: ['skip'],
   undo: ['undo'],
 };
+const BARE_COMMANDS = new Set<VoiceCommand>(['skip', 'undo']);
 
 export const commandOf = (id: string): VoiceCommand | null => (id.startsWith('cmd:') ? (id.slice(4) as VoiceCommand) : null);
 
@@ -96,7 +99,8 @@ export function voiceTargets(bins: Bin[], withCommands: boolean): VoiceTarget[] 
       // A bin with the same spoken name wins over the command.
       const taken = new Set(out.flatMap((t) => t.names.map(normalize)));
       const free = words.filter((w) => !taken.has(normalize(w)));
-      if (free.length) out.push({ id: `cmd:${cmd}`, label: cmd[0].toUpperCase() + cmd.slice(1), names: free });
+      if (free.length)
+        out.push({ id: `cmd:${cmd}`, label: cmd[0].toUpperCase() + cmd.slice(1), names: free, bare: BARE_COMMANDS.has(cmd as VoiceCommand) });
     }
   }
   return out;
@@ -130,7 +134,7 @@ export function buildPhrases(targets: VoiceTarget[], wake?: string): PhraseSet {
   targets.forEach((t, i) => {
     spoken.push(t.names);
     for (const n of t.names) {
-      for (const v of phraseVariants(n, wake)) {
+      for (const v of phraseVariants(n, t.bare ? undefined : wake)) {
         phrases.push(v);
         owner.push(i);
       }
@@ -139,9 +143,19 @@ export function buildPhrases(targets: VoiceTarget[], wake?: string): PhraseSet {
   return { phrases, owner, spoken };
 }
 
-/** The words to prime the free transcript with, so it spells bin names the way they are written. */
-export function transcriptPrompt(targets: VoiceTarget[]): string {
-  return targets.flatMap((t) => t.names).join(', ') + '.';
+/**
+ * Targets for answering "which one?": only the confused ones, each also known by the words that
+ * set it apart. "Fun John" / "John fun money" against "Fun Jane" / "Jane fun money" adds
+ * "John" and "Jane", so the answer can be one word.
+ */
+export function choiceTargets(targets: VoiceTarget[], ids: string[]): VoiceTarget[] {
+  const chosen = ids.map((id) => targets.find((t) => t.id === id)).filter((t): t is VoiceTarget => !!t);
+  const wordsOf = (t: VoiceTarget) => new Set(t.names.flatMap((n) => normalize(n).split(' ')));
+  return chosen.map((t) => {
+    const others = new Set(chosen.filter((o) => o !== t).flatMap((o) => [...wordsOf(o)]));
+    const own = t.names.map((n) => n.split(' ').filter((w) => !others.has(normalize(w))).join(' ')).filter(Boolean);
+    return { ...t, bare: true, names: [...new Set([...t.names, ...own])] };
+  });
 }
 
 export function normalize(s: string): string {
@@ -237,6 +251,17 @@ export function findWake(text: string, wake: string): { lead: string; tail: stri
   };
 }
 
+/**
+ * True when every word heard is (about) a word of the name, and the name has more: "fund money"
+ * is part of "Jane fun money". Used to ask "which one?" when part of several names was said.
+ */
+export function partOf(heard: string, name: string): boolean {
+  const h = normalize(heard).split(' ').filter(Boolean);
+  const n = normalize(name).split(' ');
+  if (!h.length || h.length >= n.length) return false;
+  return h.every((w) => n.some((x) => similarity(w, x) >= 0.75));
+}
+
 export interface RecognizeResult {
   text: string;
   /** Log probability of the free transcript; null when it was empty. */
@@ -298,8 +323,10 @@ export function decide(
   const words = opts.words === undefined ? text : (opts.words ?? '');
   // Best text likeness per target.
   // Sounds-like for counting the transcript toward a target; spelling for picking it outright.
-  const sims = set.spoken.map((names) => Math.max(0, ...names.map((n) => similarity(words, n))));
-  const spelled = set.spoken.map((names) => Math.max(0, ...names.map((n) => textSimilarity(words, n))));
+  // Targets that need no keyword compare with the whole transcript.
+  const said = (i: number) => (targets[i].bare ? text : words);
+  const sims = set.spoken.map((names, i) => Math.max(0, ...names.map((n) => similarity(said(i), n))));
+  const spelled = set.spoken.map((names, i) => Math.max(0, ...names.map((n) => textSimilarity(said(i), n))));
   let textBest = -1;
   sims.forEach((s, i) => {
     if (textBest < 0 || s > sims[textBest]) textBest = i;
@@ -347,7 +374,48 @@ export function decide(
     // Looser than NEAR: "fun money" is only part of "Jane fun money", but clearly about it.
     const byText = top >= 0.6 ? targets.filter((_, i) => sims[i] >= 0.6 && top - sims[i] < TEXT_MARGIN).map((t) => t.id) : [];
     const byScore = ranking.filter((x) => x.id !== 'other' && x.p >= 0.2).map((x) => x.id);
-    ambiguous = (byText.length > 1 ? byText : byScore.length > 1 ? byScore : []).slice(0, 3);
+    const byPart = targets.filter((t, i) => !t.id.startsWith('cmd:') && t.names.some((n) => partOf(said(i), n))).map((t) => t.id);
+    ambiguous = (byText.length > 1 ? byText : byScore.length > 1 ? byScore : byPart.length > 1 ? byPart : []).slice(0, 3);
   }
   return { id, best, confidence, via, text, ranking, ambiguous };
+}
+
+/**
+ * Which bin a split part names ("half to <groceries>"), from the scores of each bin's names said
+ * at that point and the transcript's words there. A bin was surely meant, so there is no
+ * "something else" here: only which bin, and whether it's clear.
+ */
+export function pickPart(
+  scores: number[],
+  targets: VoiceTarget[],
+  set: PhraseSet,
+  heard: string,
+  minConfidence: number,
+): { id: string | null; best: string | null; confidence: number; ambiguous: string[] } {
+  const spelled = set.spoken.map((names) => Math.max(0, ...names.map((n) => textSimilarity(heard, n))));
+  const order = spelled.map((s, i) => [s, i]).sort((a, b) => b[0] - a[0]);
+  if (order[0] && order[0][0] >= TEXT_MATCH && order[0][0] - (order[1]?.[0] ?? 0) >= TEXT_MARGIN) {
+    const id = targets[order[0][1]].id;
+    return { id, best: id, confidence: order[0][0], ambiguous: [] };
+  }
+  const mass = targets.map((_, i) => lse(scores.filter((_, j) => set.owner[j] === i)));
+  const z = lse(mass);
+  const post = mass.map((m) => Math.exp(m - z)).map((p, i) => [p, i] as const).sort((a, b) => b[0] - a[0]);
+  const best = targets[post[0][1]].id;
+  const confidence = post[0][0];
+  if (confidence >= minConfidence) return { id: best, best, confidence, ambiguous: [] };
+  const close = post.filter(([p]) => p >= 0.15).map(([, i]) => targets[i].id).slice(0, 3);
+  return { id: null, best, confidence, ambiguous: close.length > 1 ? close : [best] };
+}
+
+/** The bin a typed name means: a name that starts with it, else the closest name by spelling or sound. */
+export function matchTyped(text: string, targets: VoiceTarget[]): { id: string } | { error: string } {
+  const q = normalize(text);
+  const starts = targets.filter((t) => t.names.some((n) => normalize(n).startsWith(q) || normalize(n).split(' ').some((w) => w.startsWith(q))));
+  if (starts.length === 1) return { id: starts[0].id };
+  const pool = starts.length ? starts : targets;
+  const ranked = pool.map((t) => ({ t, s: Math.max(...t.names.map((n) => similarity(q, n))) })).sort((a, b) => b.s - a.s);
+  if (ranked[0] && ranked[0].s >= 0.6 && ranked[0].s - (ranked[1]?.s ?? 0) >= TEXT_MARGIN) return { id: ranked[0].t.id };
+  const close = ranked.filter((r) => r.s >= 0.5).slice(0, 3).map((r) => r.t.label);
+  return { error: close.length > 1 ? `“${text}”: ${close.join(' or ')}?` : `No bin called “${text}”` };
 }

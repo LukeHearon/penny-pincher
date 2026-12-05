@@ -18,6 +18,7 @@ export function Hand({
   colorOf,
   onMenu,
   onEdit,
+  onSplit,
   empty,
 }: {
   queue: Txn[];
@@ -26,6 +27,7 @@ export function Hand({
   colorOf: (binId: string | null) => string;
   onMenu: (t: Txn, e: React.MouseEvent) => void;
   onEdit: (t: Txn) => void;
+  onSplit: (t: Txn) => void;
   empty: React.ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -121,6 +123,7 @@ export function Hand({
               })
             }
             onDoubleClick={() => onEdit(t)}
+            onSplit={() => onSplit(t)}
             onContextMenu={(e) => {
               focusTxn(t.id);
               onMenu(t, e);
@@ -150,6 +153,7 @@ function HandCard({
   onHover,
   onPointerDown,
   onDoubleClick,
+  onSplit,
   onContextMenu,
 }: {
   t: Txn;
@@ -164,6 +168,7 @@ function HandCard({
   onHover: () => void;
   onPointerDown: (e: React.PointerEvent) => void;
   onDoubleClick: () => void;
+  onSplit: () => void;
   onContextMenu: (e: React.MouseEvent) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -211,6 +216,22 @@ function HandCard({
         <div ref={tiltRef} className="hand-tilt" onPointerMove={onMove} onPointerLeave={onLeave}>
           <CardFace t={t} suggestion={suggestion} suggestionColor={suggestionColor} suggestionName={suggestionName} active={raised} />
           <div className="glare" />
+          {raised && (
+            <button
+              className="card-split"
+              data-tip="Split: 30, 50%, rest to rent  (/)"
+              onPointerDown={(e) => e.stopPropagation()}
+              onDoubleClick={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                onSplit();
+              }}
+            >
+              <svg viewBox="0 0 20 20" width="14" height="14" aria-hidden>
+                <path d="M10 18V11M10 11L4.5 4.5M10 11l5.5-6.5M4.5 4.5v4M4.5 4.5h4M15.5 4.5v4M15.5 4.5h-4" stroke="currentColor" strokeWidth="2" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+          )}
         </div>
       </div>
     </div>

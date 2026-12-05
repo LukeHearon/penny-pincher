@@ -9,7 +9,7 @@ import { Board } from './Board';
 import { Hand } from './Hand';
 import { SceneLayer } from './SceneLayer';
 import { BinPeek, NewBinPopover, NotePopover, QuickAdd } from './BinPeek';
-import { binEls, throwTxn, throwMany, cardEl } from '../fx';
+import { binEls, throwTxn, throwMany, cardEl, splitAndThrow } from '../fx';
 import { useDrag } from '../drag';
 import { deleteBin, focusTxn, skipTxn } from '../actions';
 import { money } from '../lib/money';
@@ -19,13 +19,16 @@ import { addMonths, monthLabel } from '../lib/dates';
 import { openMenu } from './overlays';
 import { txnMenu } from './menus';
 import { VoiceBubble, VoiceControl } from './Voice';
-import { onVoice } from '../voice';
+import { onVoice, type VoiceAction } from '../voice';
+import { QuickSplit } from './QuickSplit';
+import { resolveSplit } from '../lib/quicksplit';
 
 type Pop =
   | { kind: 'peek'; binId: string; rect: DOMRect }
   | { kind: 'add'; binId: string; rect: DOMRect; repeat?: boolean }
   | { kind: 'note'; txn: Txn; rect: DOMRect }
   | { kind: 'newbin'; rect: DOMRect }
+  | { kind: 'split'; txn: Txn; rect: DOMRect }
   | null;
 
 export function SortView() {
@@ -62,6 +65,15 @@ export function SortView() {
     [active, queue, colorOf],
   );
 
+  const openSplit = useCallback((t: Txn) => {
+    focusTxn(t.id);
+    // After the card is selected (and so is cardEl).
+    requestAnimationFrame(() => {
+      const rect = cardEl.current?.getBoundingClientRect();
+      if (rect) setPop({ kind: 'split', txn: t, rect });
+    });
+  }, []);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (modalOpen || popRef.current || e.metaKey || e.ctrlKey || isTypingTarget(e.target)) return;
@@ -86,7 +98,7 @@ export function SortView() {
       } else if (k === 'e') {
         if (active) openModal({ kind: 'txn', id: active.id });
       } else if (k === '/' && !e.shiftKey) {
-        if (active) openModal({ kind: 'split', id: active.id });
+        if (active) openSplit(active);
       } else {
         const bin = state.bins.find((b) => binLive(b, month) && b.hotkey === k);
         if (bin && active && !e.repeat) throwActive(bin.id, learn);
@@ -99,21 +111,28 @@ export function SortView() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [active, sug, queue, state.bins, throwActive, modalOpen, month]);
+  }, [active, sug, queue, state.bins, throwActive, modalOpen, month, openSplit]);
 
-  // Voice: a recognized bin name sorts the selected card, like its key.
-  const voiceRef = useRef<(id: string) => void>(() => {});
-  voiceRef.current = (id: string) => {
-    if (useStore.getState().ui.modal || popRef.current) return;
-    if (id === 'cmd:undo') return undo();
-    if (!active) return;
-    if (id === 'cmd:skip') {
+  // Voice: a recognized bin name sorts the selected card, like its key; a spoken split splits it.
+  const voiceRef = useRef<(a: VoiceAction) => string | void>(() => {});
+  voiceRef.current = (a: VoiceAction) => {
+    if (useStore.getState().ui.modal || popRef.current) return 'Close the open dialog first';
+    if (a.kind === 'sort' && a.id === 'cmd:undo') return undo();
+    if (!active) return 'No card to sort';
+    if (a.kind === 'split') {
+      const res = resolveSplit(active.amount, a.parts.map((p) => p.spec));
+      if ('error' in res) return res.error;
+      const binOf = (i: number) => (i < 0 ? null : a.parts[i].binId === 'cmd:trash' ? TRASH : a.parts[i].binId);
+      splitAndThrow(active, res.map((p) => ({ amount: p.amount, binId: binOf(p.spec) })), colorOf);
+      return;
+    }
+    if (a.id === 'cmd:skip') {
       const i = queue.indexOf(active);
       return skipTxn(active.id, (queue[i + 1] ?? null)?.id ?? null);
     }
-    throwActive(id === 'cmd:trash' ? TRASH : id);
+    throwActive(a.id === 'cmd:trash' ? TRASH : a.id);
   };
-  useEffect(() => onVoice((id) => voiceRef.current(id)), []);
+  useEffect(() => onVoice((a) => voiceRef.current(a)), []);
 
   // Two-finger horizontal swipe on the board changes month.
   const swipe = useRef({ acc: 0, until: 0 });
@@ -243,6 +262,7 @@ export function SortView() {
           suggestions={suggestions}
           colorOf={colorOf}
           onEdit={(t) => openModal({ kind: 'txn', id: t.id })}
+          onSplit={openSplit}
           onMenu={(t, e) => {
             const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
             const i = queue.indexOf(t);
@@ -275,6 +295,7 @@ export function SortView() {
         <QuickAdd binId={pop.binId} month={month} anchor={pop.rect} color={colorOf(pop.binId)} repeat={pop.repeat} onClose={() => setPop(null)} />
       )}
       {pop?.kind === 'newbin' && <NewBinPopover month={month} anchor={pop.rect} onClose={() => setPop(null)} />}
+      {pop?.kind === 'split' && <QuickSplit t={pop.txn} anchor={pop.rect} colorOf={colorOf} onClose={() => setPop(null)} />}
       {pop?.kind === 'note' && <NotePopover t={pop.txn} anchor={pop.rect} onClose={() => setPop(null)} />}
     </div>
   );

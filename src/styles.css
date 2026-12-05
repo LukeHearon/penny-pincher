@@ -3373,3 +3373,89 @@ body.is-dragging .new-bin {
   font-size: 11px;
   color: #f2c14e;
 }
+.voice-bubble.ask {
+  border-color: rgba(242, 193, 78, 0.6);
+  animation: voice-pop 0.45s var(--spring) both, voice-fade 0.6s ease-in 7.4s forwards;
+}
+.voice-bubble.waiting {
+  pointer-events: auto;
+}
+.vb-bin.pick {
+  cursor: pointer;
+  transition: transform 0.15s var(--spring), background 0.15s;
+}
+.vb-bin.pick:hover {
+  transform: translateY(-2px) scale(1.05);
+  background: color-mix(in srgb, var(--c) 50%, transparent);
+}
+.vb-amt {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.vb-err {
+  color: #de4968;
+}
+
+/* Split button on the selected card, and the quick split popover. */
+.card-split {
+  position: absolute;
+  top: -10px;
+  right: -10px;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid var(--line2);
+  background: var(--panel2);
+  color: var(--muted);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
+  animation: pop-in 0.3s var(--spring) both;
+  transition: transform 0.2s var(--spring), color 0.15s, background 0.15s;
+}
+.card-split:hover {
+  transform: scale(1.15) rotate(-8deg);
+  color: #1d0e07;
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.qsplit-pop .qs-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+  font-size: 12px;
+  font-weight: 650;
+}
+.qsplit-pop .qs-head > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.qs-input {
+  width: 100%;
+}
+.qs-preview {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-height: 30px;
+  margin: 8px 0;
+  font-size: 12px;
+}
+.qs-part {
+  padding: 3px 9px;
+  border-radius: 10px;
+  border: 1px solid var(--c);
+  background: color-mix(in srgb, var(--c) 18%, transparent);
+  animation: pop-in 0.3s var(--spring) both;
+}
+.qs-error {
+  color: #de4968;
+}
+.qs-foot {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}

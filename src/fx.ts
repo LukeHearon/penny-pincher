@@ -1,6 +1,8 @@
 import { create } from 'zustand';
 import type { Txn } from './lib/types';
-import { fileMany, fileTxn, type LearnMode } from './actions';
+import { fileMany, fileTxn, splitSource, splitTxn, type LearnMode } from './actions';
+import { getTxns } from './derived';
+import { useStore } from './store';
 import type { Paper } from './paper';
 
 export interface Rect {
@@ -138,6 +140,31 @@ export function throwMany(items: { t: Txn; binId: string; color: string }[], fro
   const from = fromEl ? rectOf(fromEl) : cardEl.current ? rectOf(cardEl.current) : undefined;
   items.slice(0, 16).forEach(({ t, binId, color }, i) => launchCard(t, binId, color, { from, delay: i * 55 }));
   fileMany(items.map(({ t, binId }) => [t.id, binId]));
+}
+
+/**
+ * Split a card into parts (one undo step) and throw the parts that have a bin; the rest stay in
+ * the hand. Splitting a part of an earlier split replaces that part, keeping the others.
+ */
+export function splitAndThrow(t: Txn, parts: { amount: number; binId: string | null }[], colorOf: (binId: string) => string) {
+  const src = splitSource(t.id);
+  if (!src) return;
+  const parentId = src.parent.id;
+  let all = parts;
+  let offset = 0;
+  if (t.splitFrom && src.parts.length >= 2) {
+    offset = Number(t.id.slice(t.id.lastIndexOf('~') + 1)) - 1;
+    const old = src.parts.map((p, i) => ({ amount: p.amount, binId: src.binIds[i], note: p.note }));
+    all = [...old.slice(0, offset), ...parts, ...old.slice(offset + 1)];
+  }
+  const from = cardEl.current ? rectOf(cardEl.current) : undefined;
+  splitTxn(parentId, all);
+  const txns = getTxns(useStore.getState());
+  parts.forEach((p, i) => {
+    if (!p.binId) return;
+    const part = txns.find((x) => x.id === `${parentId}~${offset + i + 1}`);
+    if (part) launchCard(part, p.binId, colorOf(p.binId), { from, delay: i * 90 });
+  });
 }
 
 /**

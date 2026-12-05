@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { HotkeyInput } from './BudgetView';
 import { useStore } from '../store';
 import { setSettings } from '../actions';
-import { level, pushEnd, pushStart, startVoice, stopVoice, useVoice } from '../voice';
+import { chooseVoice, level, pushEnd, pushStart, startVoice, stopVoice, useVoice } from '../voice';
 import { isTypingTarget, keyFromEvent, keyLabel } from '../lib/keys';
 import { commandOf } from '../lib/voice';
 
@@ -107,9 +107,10 @@ function MicIcon() {
   );
 }
 
-/** What was heard and where it went: pops up above the hand and fades. */
+/** What was heard and where it went: pops up above the hand and fades. "Which one?" chips are clickable. */
 export function VoiceBubble({ colorOf }: { colorOf: (id: string | null) => string }) {
   const heard = useVoice((s) => s.heard);
+  const choice = useVoice((s) => s.choice);
   const enabled = useStore((s) => s.state.settings.voice.enabled);
   const status = useVoice((s) => s.status);
   if (!enabled) return null;
@@ -119,52 +120,65 @@ export function VoiceBubble({ colorOf }: { colorOf: (id: string | null) => strin
         <span className="vb-dots" />
       </div>
     ) : null;
-  const d = heard.decision;
+  const r = heard.result;
   const name = (id: string) => heard.labels[id] ?? id;
-  const chip = (id: string) => {
-    const cmd = commandOf(id);
-    return (
-      <span key={id} className="vb-bin" style={{ '--c': cmd ? '#77738a' : colorOf(id) } as CSSProperties}>
-        {name(id)}
-      </span>
-    );
-  };
-  const pct = Math.round(d.confidence * 100);
-  let body;
-  if (heard.armed) body = <span className="vb-note">…which bin?</span>;
-  else if (d.id) body = (
-    <>
-      <span className="vb-arrow">→</span>
-      {chip(d.id)}
-      <span className="vb-conf" data-tip={d.via === 'text' ? 'Matched the transcript' : 'Likelihood of the bin name given the audio'}>
-        {pct}%
-      </span>
-    </>
+  const chip = (id: string, onClick?: () => void) => (
+    <span
+      key={id}
+      className={`vb-bin ${onClick ? 'pick' : ''}`}
+      style={{ '--c': commandOf(id) ? '#77738a' : colorOf(id) } as CSSProperties}
+      onClick={onClick}
+    >
+      {name(id)}
+    </span>
   );
-  else if (d.ambiguous.length > 1)
+  const asking = r.type === 'ask' && !!choice;
+  let body;
+  if (r.type === 'armed') body = <span className="vb-note">…which bin?</span>;
+  else if (r.type === 'sorted')
     body = (
       <>
-        <span className="vb-note">which one?</span>
-        {d.ambiguous.map((id, i) => (
+        <span className="vb-arrow">→</span>
+        {chip(r.id)}
+        <span className="vb-conf" data-tip={r.via === 'text' ? 'Matched the transcript' : 'Likelihood of the bin name given the audio'}>
+          {Math.round(r.confidence * 100)}%
+        </span>
+      </>
+    );
+  else if (r.type === 'split')
+    body = r.parts.map((p, i) => (
+      <span key={i} className="vb-or">
+        {i > 0 && <span className="vb-note">·</span>}
+        <span className="vb-amt">{p.amount}</span>
+        {chip(p.id)}
+      </span>
+    ));
+  else if (r.type === 'ask')
+    body = (
+      <>
+        <span className="vb-note">{r.what ? `${r.what}: which one?` : 'which one?'}</span>
+        {r.ids.map((id, i) => (
           <span key={id} className="vb-or">
             {i > 0 && <span className="vb-note">or</span>}
-            {chip(id)}
+            {chip(id, asking ? () => chooseVoice(id) : undefined)}
           </span>
         ))}
       </>
     );
+  else if (r.type === 'error') body = <span className="vb-note vb-err">{r.message}</span>;
   else
-    body = d.best && d.ranking[0]?.id !== 'other' ? (
+    body = r.best ? (
       <>
-        <span className="vb-note">not sure: {name(d.best)}?</span>
-        <span className="vb-conf">{pct}%</span>
+        <span className="vb-note">not sure: {name(r.best)}?</span>
+        <span className="vb-conf">{Math.round(r.confidence * 100)}%</span>
       </>
     ) : (
       <span className="vb-note">no bin heard</span>
     );
+  const ok = r.type === 'sorted' || r.type === 'split';
   return (
-    <div key={heard.id} className={`voice-bubble ${d.id ? 'ok' : 'miss'} ${status === 'recording' || status === 'hearing' ? 'listening' : ''}`}>
-      <span className="vb-text">“{heard.text || '…'}”</span>
+    <div key={heard.id} className={`voice-bubble ${ok ? 'ok' : r.type === 'ask' ? 'ask' : 'miss'} ${asking ? 'waiting' : ''} ${status === 'recording' || status === 'hearing' ? 'listening' : ''}`}>
+      {heard.text && <span className="vb-text">“{heard.text}”</span>}
       {body}
     </div>
   );
@@ -245,10 +259,13 @@ export function VoiceSettingsPanel() {
         </label>
         <label className="check">
           <input type="checkbox" checked={v.commands} onChange={(e) => set({ commands: e.target.checked })} />
-          Also “trash”, “skip” and “undo”
+          Also “trash”, “skip” and “undo” (the last two without the keyword)
         </label>
       </div>
-      <div className="muted voice-status">Give a bin other names to say in the Budget tab (Voice nicknames).</div>
+      <div className="muted voice-status">
+        Give a bin other names to say in the Budget tab (Voice nicknames). Split by saying “half to groceries and half to rent”
+        {v.mode === 'continuous' && v.wake ? ', starting with “split”' : ''}.
+      </div>
     </section>
   );
 }

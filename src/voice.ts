@@ -1,24 +1,46 @@
-// Voice sorting engine: microphone → utterances → /api/voice/recognize → a bin or command.
-// The microphone stays open while voice is on, so push-to-talk keeps a short pre-roll and the
-// first word isn't clipped. What to do with a decision is up to whoever registers `onVoice`.
+// Voice sorting engine: microphone → utterances → /api/voice/recognize → an action: sort the
+// card (a bin or command), or split it ("half to groceries and half to rent"). The microphone stays
+// open while voice is on, so push-to-talk keeps a short pre-roll and the first word isn't clipped.
+// What to do with an action is up to whoever registers `onVoice`. When two bins fit about equally,
+// the app asks "which one?" and the next reply (a few seconds, no keyword) picks between them.
 
 import { create } from 'zustand';
 import { useStore } from './store';
 import { binLive } from './lib/budget';
-import { buildPhrases, decide, findWake, transcriptPrompt, voiceTargets, type Decision, type RecognizeResult, type VoiceSettings } from './lib/voice';
+import { buildPhrases, choiceTargets, decide, findWake, pickPart, voiceTargets, type RecognizeResult, type VoiceSettings, type VoiceTarget } from './lib/voice';
+import { amountLabel, parseSpokenSplit, type SplitSpec } from './lib/quicksplit';
 import { FRAME, RATE, Segmenter, concat, pcmBase64 } from './lib/vad';
 
 export type VoiceStatus = 'off' | 'starting' | 'ready' | 'recording' | 'hearing' | 'thinking' | 'error';
 
+export type VoiceAction =
+  /** A bin id or `cmd:trash` / `cmd:skip` / `cmd:undo`. */
+  | { kind: 'sort'; id: string }
+  | { kind: 'split'; parts: { spec: SplitSpec; binId: string }[] };
+
+/** What the bubble shows about the last utterance. */
+export type HeardResult =
+  | { type: 'sorted'; id: string; confidence: number; via: 'score' | 'text' }
+  | { type: 'split'; parts: { amount: string; id: string }[] }
+  | { type: 'ask'; ids: string[]; what?: string }
+  | { type: 'armed' }
+  | { type: 'miss'; best: string | null; confidence: number }
+  | { type: 'error'; message: string };
+
 export interface Heard {
   id: number;
   text: string;
-  decision: Decision;
-  /** Label per target id, for the feedback bubble. */
+  result: HeardResult;
+  /** Label per target id. */
   labels: Record<string, string>;
-  /** The keyword ended the utterance: the next one may be just a bin name. */
-  armed?: boolean;
   ms: number;
+}
+
+/** Waiting for "which one?" to be answered. */
+interface Choice {
+  ids: string[];
+  until: number;
+  apply: (id: string) => void;
 }
 
 interface VoiceStore {
@@ -27,9 +49,13 @@ interface VoiceStore {
   /** Requests waiting for the recognizer. */
   pending: number;
   heard: Heard | null;
+  choice: Choice | null;
 }
 
-export const useVoice = create<VoiceStore>(() => ({ status: 'off', error: null, pending: 0, heard: null }));
+export const useVoice = create<VoiceStore>(() => ({ status: 'off', error: null, pending: 0, heard: null, choice: null }));
+
+/** How long a "which one?" waits for its answer. */
+const CHOICE_MS = 8000;
 
 /** Mic level 0..1, outside React so the meter can update every frame without re-rendering. */
 export const level = { value: 0, listeners: new Set<(v: number) => void>() };
@@ -38,9 +64,11 @@ const setLevel = (v: number) => {
   level.listeners.forEach((f) => f(v));
 };
 
-let handler: ((id: string) => void) | null = null;
-/** Register what to do with a recognized bin id or `cmd:*`. Returns an unregister function. */
-export function onVoice(fn: (id: string) => void) {
+/** Does the action; returns an error message when it can't (no card selected, parts too big…). */
+type Handler = (a: VoiceAction) => string | void;
+let handler: Handler | null = null;
+/** Register what to do with a recognized action. Returns an unregister function. */
+export function onVoice(fn: Handler) {
   handler = fn;
   return () => {
     if (handler === fn) handler = null;
@@ -181,8 +209,30 @@ function recognize(pcm: Float32Array, cont = false): Promise<void> {
     );
 }
 
-/** What the previous window of the same long utterance picked, so the overlap doesn't act twice. */
+/** What the previous window of the same long utterance did, so the overlap doesn't act twice. */
 let lastPick: string | null = null;
+
+function show(text: string, result: HeardResult, labels: Record<string, string>, t0: number) {
+  useVoice.setState({ heard: { id: ++heardId, text: text.trim(), result, labels, ms: Math.round(performance.now() - t0) } });
+}
+
+function act(a: VoiceAction): string | null {
+  if (!handler) return 'Voice works on the Sort tab';
+  return handler(a) || null;
+}
+
+/** Ask "which one?"; the next utterance (or a click on a bubble chip) answers it. */
+function ask_(ids: string[], apply: (id: string) => void) {
+  useVoice.setState({ choice: { ids, until: performance.now() + CHOICE_MS, apply } });
+}
+
+/** Answer the pending "which one?" (from a click on the bubble). */
+export function chooseVoice(id: string) {
+  const c = useVoice.getState().choice;
+  if (!c) return;
+  useVoice.setState({ choice: null });
+  c.apply(id);
+}
 
 async function recognizeNow(pcm: Float32Array, cont: boolean) {
   const t0 = performance.now();
@@ -191,38 +241,127 @@ async function recognizeNow(pcm: Float32Array, cont: boolean) {
   const month = app.ui.month;
   const bins = app.state.bins.filter((b) => !b.archived && binLive(b, month));
   const targets = voiceTargets(bins, s.commands);
+  const labels = Object.fromEntries(targets.map((t) => [t.id, t.label]));
+  const opts = { method: s.method, minConfidence: s.minConfidence };
+  let reuse = false;
+  const hear = (body: object) => {
+    const r = ask({ ...body, model: s.model, ...(reuse ? { reuse: true } : { pcm: pcmBase64(pcm) }) });
+    reuse = true;
+    return r;
+  };
+
+  // Answering "which one?": only the confused bins, by any of their names or the words that differ.
+  const choice = useVoice.getState().choice;
+  if (choice) {
+    useVoice.setState({ choice: null });
+    if (performance.now() < choice.until) {
+      const ct = choiceTargets(targets, choice.ids);
+      const cset = buildPhrases(ct);
+      const r = await hear({ phrases: cset.phrases });
+      const d = decide(r, ct, cset, { ...opts, prior: 4 });
+      if (d.id) {
+        show(r.text, { type: 'sorted', id: d.id, confidence: d.confidence, via: d.via }, labels, t0);
+        choice.apply(d.id);
+        return;
+      }
+      // Not an answer: hear it as a new command.
+    }
+  }
+
   const armed = performance.now() < armedUntil;
   const wake = s.mode === 'continuous' && s.wake && !armed ? s.wakePhrase.trim() || undefined : undefined;
   const set = buildPhrases(targets, wake);
-  // Priming with bin names helps spelling but makes whisper repeat the list, so only text matching uses it.
-  const prompt = s.method === 'transcript' ? transcriptPrompt(targets) : '';
-  let r = await ask({ pcm: pcmBase64(pcm), phrases: set.phrases, prompt, model: s.model });
+  let r = await hear({ phrases: set.phrases });
+
+  // A split: "half to groceries and half to rent". With a keyword, it starts with "split" or the keyword.
+  const sp = parseSpokenSplit(r.text);
+  if (sp && (!wake || sp.before.includes('split') || findWake(r.text, wake))) {
+    if (cont && lastPick === 'split') return;
+    lastPick = 'split';
+    return splitByVoice(sp, r.text, targets, labels, t0, hear);
+  }
+
   let text = r.text;
   let words: string | null | undefined;
   let armNext = false;
+  const w = wake ? findWake(r.text, wake) : null;
   if (wake) {
-    const w = findWake(r.text, wake);
     words = w ? w.after : null;
     if (w?.end) armNext = true;
     else if (w) {
       text = w.tail;
       // Words before the keyword: score the phrases where the keyword was said.
-      if (w.lead) r = await ask({ reuse: true, lead: w.lead, phrases: set.phrases, model: s.model });
+      if (w.lead) r = await hear({ lead: w.lead, phrases: set.phrases });
     }
   }
   if (armNext) armedUntil = performance.now() + 4000;
   else if (armed) armedUntil = 0;
+  if (armNext) return show(r.text, { type: 'armed' }, labels, t0);
+
   const prior = s.mode === 'push' ? 4 : armed ? 3 : wake ? 2 : 0;
-  const decision = decide({ ...r, text }, targets, set, { method: s.method, minConfidence: s.minConfidence, prior, words });
-  const labels = Object.fromEntries(targets.map((t) => [t.id, t.label]));
-  // Conversation that never mentioned the keyword isn't worth a bubble.
-  const quiet = !!wake && !armNext && !findWake(r.text, wake) && !decision.id;
-  if (!quiet) {
-    useVoice.setState({
-      heard: { id: ++heardId, text: r.text.trim(), decision: armNext ? { ...decision, id: null } : decision, labels, armed: armNext, ms: Math.round(performance.now() - t0) },
-    });
+  const d = decide({ ...r, text }, targets, set, { ...opts, prior, words });
+  const repeat = cont && d.id !== null && d.id === lastPick;
+  lastPick = d.id;
+  if (d.id) {
+    if (repeat) return;
+    const err = act({ kind: 'sort', id: d.id });
+    return show(r.text, err ? { type: 'error', message: err } : { type: 'sorted', id: d.id, confidence: d.confidence, via: d.via }, labels, t0);
   }
-  const repeat = cont && decision.id === lastPick;
-  lastPick = decision.id;
-  if (decision.id && !armNext && !repeat) handler?.(decision.id);
+  // Conversation that never mentioned the keyword isn't worth a bubble.
+  const bareHit = targets.some((t) => t.bare) && d.ranking[0]?.id !== 'other';
+  if (wake && !w && !bareHit) return;
+  if (d.ambiguous.length > 1) {
+    ask_(d.ambiguous, (id) => {
+      const err = act({ kind: 'sort', id });
+      if (err) show('', { type: 'error', message: err }, labels, performance.now());
+    });
+    return show(r.text, { type: 'ask', ids: d.ambiguous }, labels, t0);
+  }
+  show(r.text, { type: 'miss', best: d.ranking[0]?.id === 'other' ? null : d.best, confidence: d.confidence }, labels, t0);
+}
+
+/**
+ * Each part's bin is scored where it was said: the words before it are forced first, and only the
+ * last part ends the utterance. Unclear parts are asked about one at a time.
+ */
+async function splitByVoice(
+  sp: NonNullable<ReturnType<typeof parseSpokenSplit>>,
+  text: string,
+  targets: VoiceTarget[],
+  labels: Record<string, string>,
+  t0: number,
+  hear: (body: object) => Promise<RecognizeResult>,
+) {
+  const s = settings();
+  const binTargets = targets.filter((t) => !t.id.startsWith('cmd:') || t.id === 'cmd:trash');
+  const pset = buildPhrases(binTargets);
+  const picks: (string | null)[] = [];
+  const unclear: { i: number; ids: string[] }[] = [];
+  for (const [i, spec] of sp.specs.entries()) {
+    const [a, b] = spec.binWords!;
+    const r = await hear({ lead: sp.words.slice(0, a).join(' '), phrases: pset.phrases, noEnd: b < sp.words.length });
+    const p = pickPart(r.scores, binTargets, pset, spec.bin ?? '', s.minConfidence);
+    picks.push(p.id);
+    if (!p.id) unclear.push({ i, ids: p.ambiguous });
+  }
+  const finish = () => {
+    const parts = sp.specs.map((spec, i) => ({ spec, binId: picks[i]! }));
+    const err = act({ kind: 'split', parts });
+    show(text, err ? { type: 'error', message: err } : { type: 'split', parts: parts.map((p) => ({ amount: amountLabel(p.spec.amount), id: p.binId })) }, labels, t0);
+  };
+  const next = () => {
+    const u = unclear.shift();
+    if (!u) return finish();
+    ask_(u.ids, (id) => {
+      picks[u.i] = id;
+      next();
+    });
+    show(text, { type: 'ask', ids: u.ids, what: `${amountLabel(sp.specs[u.i].amount)} to “${sp.specs[u.i].bin}”` }, labels, t0);
+  };
+  next();
+}
+
+/** Hear one clip of 16 kHz audio as if it were spoken (for tests and tools). */
+export function hearClip(pcm: Float32Array, cont = false): Promise<void> {
+  return recognize(pcm, cont);
 }

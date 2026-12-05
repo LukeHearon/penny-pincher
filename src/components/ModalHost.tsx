@@ -381,7 +381,7 @@ const KEYS: [string, string][] = [
   ['Delete', 'Trash the selected card'],
   ['Space', 'Skip (send to the back of the queue)'],
   ['← →', 'Select card'],
-  ['E  ·  /', 'Edit  ·  split the selected card'],
+  ['E  ·  /', 'Edit  ·  split the selected card (30, 50%, rest to rent)'],
   ['[  ]', 'Previous / next month (or swipe sideways on the bins)'],
   ['N', 'New transaction'],
   ['⌘O', 'Import statements'],

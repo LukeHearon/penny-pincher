@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildPhrases, decide, findWake, phraseVariants, similarity, spokenName, voiceTargets, type VoiceTarget } from '../src/lib/voice';
+import { buildPhrases, choiceTargets, decide, findWake, matchTyped, phraseVariants, pickPart, similarity, spokenName, voiceTargets, type VoiceTarget } from '../src/lib/voice';
 import type { Bin } from '../src/lib/types';
 
 const bin = (id: string, name: string, voice?: string[]): Bin => ({ id, name, groupId: 'g', budget: 0, kind: 'spend', voice });
@@ -31,6 +31,7 @@ describe('spoken names', () => {
     const t = voiceTargets([bin('fb', 'Fun · Jane', ['Jane fun money']), bin('x', 'Skip')], true);
     expect(t[0].names).toEqual(['Fun Jane', 'Jane fun money']);
     expect(t.map((x) => x.id)).toEqual(['fb', 'x', 'cmd:trash', 'cmd:undo']);
+    expect(t.find((x) => x.id === 'cmd:undo')?.bare).toBe(true);
   });
 
   it('scores a few spellings, with the keyword in front', () => {
@@ -113,5 +114,71 @@ describe('decide', () => {
   it('ignores silence', () => {
     const { r, set } = reply(targets, undefined, { rent: -1 }, '', null);
     expect(decide({ ...r, noSpeech: 0.95 }, targets, set, opts).id).toBeNull();
+  });
+});
+
+describe('commands without the keyword', () => {
+  it('hears a lone "undo" while bins still need the keyword', () => {
+    const targets = voiceTargets(BINS, true);
+    const set = buildPhrases(targets, 'sort to');
+    expect(set.phrases).toContain('Undo');
+    expect(set.phrases).toContain('Sort to trash');
+    const scores = set.phrases.map((p) => (p === 'Undo' ? -1 : -30));
+    const d = decide({ text: ' Undo.', textLogprob: -1.2, noSpeech: 0, scores }, targets, set, { method: 'hybrid', minConfidence: 0.6, prior: 2, words: null });
+    expect(d.id).toBe('cmd:undo');
+  });
+});
+
+describe('which one?', () => {
+  const nick = voiceTargets([bin('fb', 'Fun · Jane', ['Jane fun money']), bin('fl', 'Fun · John', ['John fun money']), bin('rent', 'Rent')], false);
+
+  it('lets the answer be just the word that differs', () => {
+    const ct = choiceTargets(nick, ['fb', 'fl']);
+    expect(ct.map((t) => t.names)).toEqual([
+      ['Fun Jane', 'Jane fun money', 'Jane'],
+      ['Fun John', 'John fun money', 'John'],
+    ]);
+    const set = buildPhrases(ct);
+    const scores = set.phrases.map((p) => (/^john$/i.test(p) ? -1.5 : -20));
+    expect(decide({ text: ' John.', textLogprob: -1.4, noSpeech: 0, scores }, ct, set, { method: 'hybrid', minConfidence: 0.6, prior: 4 }).id).toBe('fl');
+  });
+});
+
+describe('partOf', () => {
+  it('spots part of a longer name, misheard words included', () => {
+    const t = voiceTargets([bin('fb', 'Fun · Jane', ['Jane fun money']), bin('fl', 'Fun · John', ['John fun money']), bin('rent', 'Rent')], false);
+    const set = buildPhrases(t, 'sort to');
+    const r = { text: ' sort to fund money.', textLogprob: -2, noSpeech: 0, scores: set.phrases.map(() => -20) };
+    const d = decide(r, t, set, { method: 'hybrid', minConfidence: 0.6, prior: 2, words: 'fund money.' });
+    expect(d.id).toBeNull();
+    expect(d.ambiguous.sort()).toEqual(['fb', 'fl']);
+  });
+});
+
+describe('pickPart', () => {
+  const targets = voiceTargets(BINS, false);
+  const set = buildPhrases(targets);
+  const scores = (lp: Record<string, number>) => set.phrases.map((_, j) => lp[targets[set.owner[j]].id] ?? -30);
+
+  it('takes a clear spelling, else the scores', () => {
+    expect(pickPart(scores({}), targets, set, 'car insurance', 0.6).id).toBe('ins');
+    expect(pickPart(scores({ tithe: -2, rent: -8 }), targets, set, 'tight', 0.6).id).toBe('tithe');
+  });
+
+  it('asks when two bins score alike', () => {
+    const p = pickPart(scores({ fl: -3, fb: -3 }), targets, set, 'fun', 0.6);
+    expect(p.id).toBeNull();
+    expect(p.ambiguous.sort()).toEqual(['fb', 'fl']);
+  });
+});
+
+describe('matchTyped', () => {
+  const targets = voiceTargets(BINS, false);
+  it('takes prefixes and near spellings, and says when unclear', () => {
+    expect(matchTyped('groc', [...targets, { id: 'g', label: 'Groceries', names: ['Groceries'] }])).toEqual({ id: 'g' });
+    expect(matchTyped('ins', targets)).toEqual({ id: 'ins' });
+    expect(matchTyped('tith', targets)).toEqual({ id: 'tithe' });
+    expect(matchTyped('jane', targets)).toEqual({ id: 'fb' });
+    expect(matchTyped('car', targets)).toHaveProperty('error');
   });
 });
