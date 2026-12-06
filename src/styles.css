@@ -748,7 +748,8 @@ kbd {
 }
 .board {
   position: absolute;
-  inset: 0;
+  /* The raised card in the hand reaches about this far up; keep the bins clear of it. */
+  inset: 0 0 30px 0;
   overflow: hidden;
 }
 .board-layer {
@@ -798,12 +799,15 @@ kbd {
 
 .clusters {
   margin: auto;
+  flex: none;
+  /* useFitZoom picks --max-w and --per-row (bins side by side in a category) to make the bins as big as fit. */
+  width: max-content;
+  max-width: var(--max-w, 1320px);
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   align-content: center;
   gap: 22px 34px;
-  max-width: 1320px;
   padding: 22px 40px 18px 56px;
 }
 .cluster {
@@ -824,7 +828,7 @@ kbd {
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
-  max-width: calc(3 * 160px + 2 * 10px);
+  max-width: calc(var(--per-row, 3) * 170px - 10px);
 }
 
 /* --------------------------------------------------------------------- bin */
@@ -932,6 +936,7 @@ kbd {
   align-items: baseline;
   justify-content: space-between;
   gap: 6px;
+  min-width: 0;
 }
 .bin-amount {
   font-size: 20px;
@@ -970,6 +975,10 @@ kbd {
   font-weight: 600;
 }
 .bin-sub {
+  /* Gives way to the big amount: cut short rather than run into the next bin. */
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   display: flex;
   justify-content: space-between;
   align-items: center;

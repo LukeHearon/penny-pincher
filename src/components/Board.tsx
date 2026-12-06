@@ -144,28 +144,42 @@ const BoardMonth = memo(function BoardMonth({
   );
 });
 
+/** The most the bins grow past their natural size when the board has room. */
+const MAX_ZOOM = 1.6;
+/** How many bins a category may put side by side before it wraps (99: never). On a tie the first wins. */
+const PER_ROW = [99, 6, 4, 3, 2];
+/** Widths to try for the whole board before it wraps to a new row of categories, in CSS px. */
+const WIDTHS = Array.from({ length: 24 }, (_, i) => Math.round(360 * 1.12 ** i));
+
 /**
- * Shrink the bins (CSS zoom, so they also re-wrap into the wider space) until every one fits in
- * the board without scrolling. Re-fits when the board resizes or the bins change.
+ * Lay the bins out as large as the board allows, without scrolling. Tries several arrangements
+ * (how many bins per row in a category, how wide the board gets before categories wrap), and
+ * keeps the one with the biggest zoom that still fits. CSS zoom scales the bins, and the 3D totes
+ * follow their HTML slots. Re-fits when the board resizes or the bins change.
  */
 function useFitZoom(ref: RefObject<HTMLDivElement>, key: string) {
   useLayoutEffect(() => {
     const el = ref.current;
     const box = el?.parentElement;
     if (!el || !box) return;
-    const fits = () => box.scrollHeight <= box.clientHeight + 1 && box.scrollWidth <= box.clientWidth + 1;
     const fit = () => {
+      const W = box.clientWidth;
+      const H = box.clientHeight;
+      if (!W || !H) return;
       el.style.zoom = '1';
-      if (fits()) return;
-      let lo = 0.3;
-      let hi = 1;
-      for (let i = 0; i < 9; i++) {
-        const mid = (lo + hi) / 2;
-        el.style.zoom = String(mid);
-        if (fits()) lo = mid;
-        else hi = mid;
+      let best = { zoom: 0, per: 3, width: 1320 };
+      for (const per of PER_ROW) {
+        el.style.setProperty('--per-row', String(per));
+        for (const width of WIDTHS) {
+          el.style.setProperty('--max-w', `${width}px`);
+          const zoom = Math.min(W / el.offsetWidth, H / el.offsetHeight, MAX_ZOOM);
+          // A clearly bigger zoom wins; on a near tie keep the earlier layout (fewer wrapped bins, narrower board).
+          if (zoom > best.zoom * 1.01) best = { zoom, per, width };
+        }
       }
-      el.style.zoom = String(lo);
+      el.style.setProperty('--per-row', String(best.per));
+      el.style.setProperty('--max-w', `${best.width}px`);
+      el.style.zoom = String(Math.floor(best.zoom * 1000) / 1000);
     };
     fit();
     let raf = 0;
