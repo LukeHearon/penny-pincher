@@ -223,11 +223,19 @@ export interface Settings {
   offerRules: boolean;
   /** Sport mode: throws are real (no aim assist) and a desk fan blows the ball. */
   sportMode: boolean;
+  /** Bins dragged on the board land on a grid. */
+  snapGrid: boolean;
   /** Sort the active card by saying a bin's name. */
   voice: VoiceSettings;
 }
 
 /** Everything except the statement files. Saved as data/state.json. */
+/** A spot on the board, in board units (CSS px at zoom 1). */
+export interface BinPos {
+  x: number;
+  y: number;
+}
+
 export interface AppState {
   /** 3: savings bins count money in as negative amounts (contributions). */
   version: 3;
@@ -259,6 +267,11 @@ export interface AppState {
   rollover: Record<Month, true>;
   /** Legacy (before the rollover toggle): ignored. */
   carry?: Record<Month, boolean>;
+  /**
+   * Where each bin stands on the board (bin id, or TRASH for the can), top-left in board units.
+   * Empty: the board lays the bins out by category on its own.
+   */
+  layout: Record<string, BinPos>;
   settings: Settings;
 }
 

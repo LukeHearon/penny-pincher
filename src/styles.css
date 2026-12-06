@@ -831,6 +831,86 @@ kbd {
   max-width: calc(var(--per-row, 3) * 170px - 10px);
 }
 
+/* Bins the user has placed (state.layout): each stands where it was put; the camera (a transform
+   set by Board) keeps them all in view. */
+.clusters.free {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  display: block;
+  transform-origin: 0 0;
+}
+.bin-item {
+  position: absolute;
+  transition:
+    left 0.32s var(--snap),
+    top 0.32s var(--snap);
+}
+.bin-item.moving {
+  transition: none;
+  z-index: 5;
+}
+.bin-item.moving .bin,
+.bin-item.moving .can {
+  cursor: grabbing;
+}
+.free-label {
+  position: absolute;
+  left: 2px;
+  bottom: 100%;
+  margin: 0 0 6px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+body.moving-bin,
+body.moving-bin * {
+  cursor: grabbing !important;
+  user-select: none;
+}
+
+/* Top right of the board: + Bin and the snap-to-grid switch. */
+.board-tools {
+  position: absolute;
+  top: 6px;
+  right: 10px;
+  z-index: 4;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.snap-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid var(--line2);
+  border-radius: 999px;
+  background: none;
+  color: var(--dim);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 0.2s, border-color 0.2s, background 0.2s;
+}
+.snap-toggle svg {
+  fill: currentColor;
+  opacity: 0.8;
+}
+.snap-toggle:hover {
+  color: var(--text);
+}
+.snap-toggle.on {
+  color: var(--text);
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
 /* --------------------------------------------------------------------- bin */
 .bin-wrap {
   padding-bottom: 4px;
@@ -1085,7 +1165,7 @@ body.is-dragging .bin-add {
 }
 
 /* ------------------------------------------------------------------- trash */
-/* The trash can is the board's last cluster, bottom-aligned with the bins; the + Bin button sits beside it. */
+/* The trash can is the board's last cluster, bottom-aligned with the bins. */
 .cluster-trash {
   align-self: flex-end;
 }
@@ -1110,7 +1190,6 @@ body.is-dragging .bin-add {
   align-self: center;
 }
 .new-bin {
-  align-self: center;
   padding: 6px 12px;
   border: 1px dashed var(--line2);
   border-radius: 999px;

@@ -83,7 +83,7 @@ export function defaultRules(): Rule[] {
 }
 
 export function defaultSettings(): Settings {
-  return { historySuggestions: true, queueOrder: 'oldest', budgetScope: 'forward', autoIgnorePayments: true, offerRules: true, sportMode: false, voice: defaultVoiceSettings() };
+  return { historySuggestions: true, queueOrder: 'oldest', budgetScope: 'forward', autoIgnorePayments: true, offerRules: true, sportMode: false, snapGrid: false, voice: defaultVoiceSettings() };
 }
 
 export function createDefaultState(): AppState {
@@ -105,6 +105,7 @@ export function createDefaultState(): AppState {
     recurring: [],
     splits: {},
     rollover: {},
+    layout: {},
     settings: defaultSettings(),
   };
 }
@@ -138,6 +139,7 @@ export function normalizeState(raw: unknown): AppState {
     recurring: arr(d.recurring, []),
     splits: obj(d.splits, {}),
     rollover: obj(d.rollover, {}),
+    layout: obj(d.layout, {}),
     settings: (() => {
       const set = obj<Partial<AppState['settings']>>(d.settings, {});
       return { ...base.settings, ...set, voice: { ...base.settings.voice, ...obj(set.voice, {}) } };

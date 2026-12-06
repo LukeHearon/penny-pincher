@@ -486,12 +486,25 @@ export function deleteBin(id: string) {
   commit(`deleted ${binName(s, id)}`, (st) => {
     const meta = { ...st.meta };
     for (const [k, m] of Object.entries(meta)) if (m.binId === id) meta[k] = { ...m, binId: null, filedAt: undefined };
-    return { ...st, meta, bins: st.bins.filter((b) => b.id !== id), rules: st.rules.filter((r) => r.binId !== id) };
+    const { [id]: _gone, ...layout } = st.layout;
+    return { ...st, meta, bins: st.bins.filter((b) => b.id !== id), rules: st.rules.filter((r) => r.binId !== id), layout };
   });
   toast({
     message: `Deleted bin${n ? ` · ${n} transaction${n === 1 ? '' : 's'} back in the queue` : ''}`,
     actions: [{ label: 'Undo', run: undo }],
   });
+}
+
+// ---------- Board layout ----------
+
+/** Save where the bins stand on the board (one undo step). */
+export function setLayout(layout: AppState['layout'], label = 'moved bin') {
+  commit(label, (s) => ({ ...s, layout }));
+}
+
+/** Go back to the automatic layout, by category. */
+export function resetLayout() {
+  commit('arranged bins by category', (s) => ({ ...s, layout: {} }));
 }
 
 export function addGroup(): Group {

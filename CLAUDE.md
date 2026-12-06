@@ -44,6 +44,9 @@ and don't mix unrelated changes in one commit. You can commit to the current bra
   (`src/scene/view.ts`). A thrown ball switches from the 2D paper canvas to the 3D pile at a point above the rim
   (`planDrop`). It only redraws when something changed. Change bin sizes or the camera angle in `view.ts`; `tests/view.test.ts`
   checks the fit.
+- **Bin layout.** Until a bin is dragged, `Board.tsx` lays bins out by category with CSS zoom (`useFitZoom`). Once
+  `state.layout` has positions, it switches to absolute positions under a camera transform (`fitCamera` in `src/lib/layout.ts`).
+  Moving a bin jolts its balls (`src/spill.ts` → `shove` in `pile.ts`); balls that fly out are 2D sprites until they drop back in.
 - **Data is real.** `data/` holds the user's real budgets (gitignored). Never use it for experiments.
   Use `PENNY_DATA_DIR=/some/tmp npm run dev` instead.
 - **Voice.** `voice/penny-voice.cpp` is a C++ helper linked against `../whisper.cpp`; `server/voice.mjs` builds it

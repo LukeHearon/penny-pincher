@@ -11,7 +11,7 @@ import { SceneLayer } from './SceneLayer';
 import { BinPeek, NewBinPopover, NotePopover, QuickAdd } from './BinPeek';
 import { binEls, throwTxn, throwMany, cardEl, splitAndThrow } from '../fx';
 import { DECK, deckEl, useDrag } from '../drag';
-import { deleteBin, focusTxn, skipTxn } from '../actions';
+import { deleteBin, focusTxn, resetLayout, skipTxn } from '../actions';
 import { money } from '../lib/money';
 import { binLive } from '../lib/budget';
 import { isTypingTarget, keyFromEvent } from '../lib/keys';
@@ -159,12 +159,14 @@ export function SortView() {
   const onBinMenu = useCallback(
     (binId: string, e: React.MouseEvent) => {
       const oneMonth = !!useStore.getState().state.bins.find((b) => b.id === binId)?.month;
+      const placed = Object.keys(useStore.getState().state.layout).length > 0;
       openMenu(e, [
         { label: 'Show transactions', run: () => onPick(binId) },
         { label: 'Add transaction…', run: () => onAdd(binId) },
         { label: 'Add recurring item…', run: () => onAdd(binId, true) },
         { separator: true, label: '' },
         { label: 'Edit bins & budgets', run: () => setView('budget') },
+        ...(placed ? [{ label: 'Arrange bins by category', run: resetLayout }] : []),
         ...(oneMonth ? [{ label: 'Delete this one-month bin', run: () => deleteBin(binId) }] : []),
       ]);
     },

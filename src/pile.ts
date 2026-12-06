@@ -29,9 +29,12 @@ export interface Body {
   rot: number;
   ball: Ball;
   credit: boolean;
+  /** Sideways speed it had when it hit a wall of a moving bin (per step): it carries it over the rim. */
+  fling?: { x: number; y: number };
 }
 
 export interface World {
+  key: string;
   model: Model;
   bodies: Map<string, Body>;
   /** Steps since the last movement. */
@@ -42,6 +45,10 @@ export interface World {
   acc: number;
   /** Bumped whenever bodies are added or removed or shown/hidden, so the scene redraws. */
   rev: number;
+  /** Until this time (performance.now) the bin is being moved: balls can slosh up the walls and fly out. */
+  loose: number;
+  /** Balls that flew out of the bin while it moved; they come back when it's put down (spill.ts). */
+  out: Map<string, Body>;
 }
 
 /**
@@ -57,7 +64,7 @@ export interface View {
   rect(): DOMRect;
 }
 
-const G = 1400;
+export const G = 1400;
 const DT = 1 / 120;
 
 const worlds = new Map<string, World>();
@@ -84,7 +91,7 @@ export function worldFor(key: string, model?: Model): World {
   let w = worlds.get(key);
   if (!w) {
     if (!model) throw new Error(`no world ${key}`);
-    w = { model, bodies: new Map(), quiet: 0, lifted: false, acc: 0, rev: 0 };
+    w = { key, model, bodies: new Map(), quiet: 0, lifted: false, acc: 0, rev: 0, loose: 0, out: new Map() };
     worlds.set(key, w);
   }
   if (model) w.model = model;
@@ -188,10 +195,11 @@ export function syncWorld(key: string, items: { id: string; amount: number }[], 
       changed = true;
     }
   }
+  for (const id of [...world.out.keys()]) if (!ids.has(id)) world.out.delete(id);
   const fresh = world.bodies.size === 0 && items.length > 1;
   let n = 0;
   for (const it of items) {
-    if (world.bodies.has(it.id)) continue;
+    if (world.bodies.has(it.id) || world.out.has(it.id)) continue;
     const seed = hash(it.id);
     const r = radiusFor(it.amount);
     const land = landings.get(it.id);
@@ -230,13 +238,24 @@ export function syncWorld(key: string, items: { id: string; amount: number }[], 
     world.rev++;
   }
   if (fresh) {
-    for (let i = 0; i < 360; i++) substep(world);
+    for (let i = 0; i < 360; i++) substep(world, false, []);
     for (const b of world.bodies.values()) (b.px = b.x), (b.py = b.y), (b.pz = b.z);
   }
   return changed;
 }
 
-function substep(world: World) {
+/** Speed (units/s) a ball must hit the wall of a moving bin with to slosh up it. */
+const SLOSH = 150;
+
+/** A ball hitting a wall of a moving bin rides up it, keeping some of its speed to carry it over. */
+function slosh(b: Body, vx: number, vy: number) {
+  const v = Math.hypot(vx, vy);
+  if (v / DT < SLOSH) return;
+  b.pz = Math.min(b.pz, b.z) - v * 0.62;
+  b.fling = { x: vx * 0.75, y: vy * 0.75 };
+}
+
+function substep(world: World, loose: boolean, spilled: Body[]) {
   const bodies = [...world.bodies.values()];
   const m = world.model;
   const rim = m.rim;
@@ -297,6 +316,7 @@ function substep(world: World) {
       const floor = (inIt ? 0 : rim + 2) + b.r * 0.85;
       if (b.z < floor) {
         b.z = floor;
+        b.fling = undefined;
         // Paper doesn't bounce, and it catches on the floor.
         b.pz = Math.max(b.pz, b.z);
         b.x = b.px + (b.x - b.px) * 0.5;
@@ -305,6 +325,19 @@ function substep(world: World) {
       // The sloped walls hold balls in. Above the rim the pile still keeps to the opening: it
       // mounds up rather than spilling off the bin.
       const above = b.z - b.r * 0.6 >= rim;
+      if (above && loose) {
+        // Over the rim of a moving bin: nothing holds it in. A ball that slid up the wall flies on.
+        if (b.fling) {
+          b.px = b.x - b.fling.x;
+          b.py = b.y - b.fling.y;
+          b.fling = undefined;
+        }
+        const dx = Math.abs(b.x - cx) - (m.shape === 'round' ? 0 : m.topW / 2);
+        const dy = Math.abs(b.y - cy) - (m.shape === 'round' ? 0 : m.topD / 2);
+        const out = m.shape === 'round' ? Math.hypot(b.x - cx, b.y - cy) - m.topW / 2 : Math.max(dx, dy);
+        if (out > m.lip + b.r * 0.4 && !spilled.includes(b)) spilled.push(b);
+        continue;
+      }
       const { hw, hd } = above ? { hw: m.topW / 2 + b.r * 0.5, hd: m.topD / 2 + b.r * 0.5 } : halfAt(m, Math.max(0, b.z - b.r * 0.5));
       if (m.shape === 'round') {
         const dx = b.x - cx;
@@ -312,12 +345,20 @@ function substep(world: World) {
         const d = Math.hypot(dx, dy) || 0.01;
         const max = hw - b.r * 0.9;
         if (d > max) {
+          if (loose && pass === 0) {
+            // Only the part of the motion toward the wall.
+            const vr = ((b.x - b.px) * dx + (b.y - b.py) * dy) / d;
+            if (vr > 0) slosh(b, (dx / d) * vr, (dy / d) * vr);
+          }
           b.x = cx + (dx / d) * max;
           b.y = cy + (dy / d) * max;
         }
       } else {
-        b.x = Math.max(cx - hw + b.r * 0.9, Math.min(cx + hw - b.r * 0.9, b.x));
-        b.y = Math.max(cy - hd + b.r * 0.9, Math.min(cy + hd - b.r * 0.9, b.y));
+        const x = Math.max(cx - hw + b.r * 0.9, Math.min(cx + hw - b.r * 0.9, b.x));
+        const y = Math.max(cy - hd + b.r * 0.9, Math.min(cy + hd - b.r * 0.9, b.y));
+        if (loose && pass === 0 && (x !== b.x || y !== b.y)) slosh(b, x !== b.x ? b.x - b.px : 0, y !== b.y ? b.y - b.py : 0);
+        b.x = x;
+        b.y = y;
       }
     }
   }
@@ -327,14 +368,77 @@ function substep(world: World) {
 export function step(world: World, dt: number): boolean {
   world.acc = Math.min(0.1, world.acc + dt);
   let moved = 0;
+  const loose = world.loose > performance.now();
+  const spilled: Body[] = [];
   while (world.acc >= DT) {
     world.acc -= DT;
-    substep(world);
+    substep(world, loose, spilled);
+    for (const b of spilled) {
+      if (!world.bodies.delete(b.id)) continue;
+      world.out.set(b.id, b);
+      world.rev++;
+      for (const fn of spillListeners) fn(world, b, { x: (b.x - b.px) / DT, y: (b.y - b.py) / DT, z: (b.z - b.pz) / DT });
+    }
+    spilled.length = 0;
     for (const b of world.bodies.values()) moved = Math.max(moved, Math.abs(b.x - b.px) + Math.abs(b.y - b.py) + Math.abs(b.z - b.pz));
   }
   const moving = moved > 0.02;
   world.quiet = moving ? 0 : world.quiet + 1;
   return moving || world.quiet < 10;
+}
+
+type SpillListener = (world: World, b: Body, v: { x: number; y: number; z: number }) => void;
+const spillListeners = new Set<SpillListener>();
+
+/** Hear about balls flying out of a moving bin (velocity in units/s, relative to the bin). */
+export function onSpill(fn: SpillListener): () => void {
+  spillListeners.add(fn);
+  return () => spillListeners.delete(fn);
+}
+
+/**
+ * The bin was jolted: its velocity changed by dv (units/s, in its own axes). The balls keep
+ * going, so relative to the bin they change by −dv. While it keeps moving (and a little after),
+ * they can slosh up the walls and out.
+ */
+export function shove(key: string, dv: { x: number; y: number; z?: number }) {
+  const w = worlds.get(key);
+  if (!w) return;
+  for (const b of w.bodies.values()) {
+    b.px += dv.x * DT;
+    b.py += dv.y * DT;
+    b.pz += (dv.z ?? 0) * DT;
+  }
+  w.loose = performance.now() + 700;
+  w.quiet = 0;
+}
+
+/** Screen point above the middle of the bin where a returning ball comes in, and px per unit there. */
+export function entryPoint(key: string): { x: number; y: number; scale: number } | null {
+  const w = worlds.get(key);
+  const v = views.get(key);
+  if (!w || !v) return null;
+  return v.toScreen(w.model.topW / 2, w.model.topD / 2, dropHeight(w.model));
+}
+
+/** A ball that flew out comes back: it drops in from above the middle of the bin. */
+export function dropIn(key: string, id: string) {
+  const w = worlds.get(key);
+  const b = w?.out.get(id);
+  if (!w || !b) return;
+  w.out.delete(id);
+  const m = w.model;
+  const seed = hash(id);
+  b.x = m.topW / 2 + ((seed % 100) / 100 - 0.5) * 10;
+  b.y = m.topD / 2 + (((seed >> 8) % 100) / 100 - 0.5) * 10;
+  b.z = dropHeight(m);
+  b.px = b.x;
+  b.py = b.y;
+  b.pz = b.z + 200 * DT;
+  b.fling = undefined;
+  w.bodies.set(id, b);
+  w.quiet = 0;
+  w.rev++;
 }
 
 /** Screen position and radius of a ball (for the fly-up into the list). */
