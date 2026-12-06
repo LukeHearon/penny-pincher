@@ -1,0 +1,80 @@
+# Builds the desktop app for macOS and Windows and publishes it as a GitHub Release.
+# The app's updater reads latest.json from the newest release, so publishing is what ships an update.
+#
+# To release: bump "version" in package.json, commit, then `git tag v1.2.3 && git push --tags`.
+#
+# Secrets (repo Settings → Secrets and variables → Actions):
+#   TAURI_SIGNING_PRIVATE_KEY           contents of ~/.tauri/penny-pincher.key
+#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  empty (the key has no password)
+# The app checks every update against the public key in src-tauri/tauri.conf.json.
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build:
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-latest
+            args: --target universal-apple-darwin --bundles app,dmg
+            rust-targets: aarch64-apple-darwin,x86_64-apple-darwin
+          - platform: windows-latest
+            args: --bundles nsis
+            rust-targets: ''
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust-targets }}
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - run: npm ci
+
+      - name: Check
+        run: npm run check
+
+      - name: Build and publish
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: Penny Pincher ${{ github.ref_name }}
+          releaseBody: Download PennyPincher-Windows.exe (Windows) or the .dmg (Mac). Installed copies update themselves.
+          releaseDraft: false
+          prerelease: false
+          args: ${{ matrix.args }}
+
+  # A friendly name for the Windows installer, next to the one latest.json points at.
+  friendly-names:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ github.ref_name }}"
+          VERSION="${TAG#v}"
+          gh release download "$TAG" -R "${{ github.repository }}" -p "Penny Pincher_${VERSION}_x64-setup.exe" -O PennyPincher-Windows.exe
+          gh release upload "$TAG" PennyPincher-Windows.exe -R "${{ github.repository }}" --clobber
