@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useDerived, useQueue } from '../derived';
 import { useStore, setUI, openModal, setMonth, setView, undo } from '../store';
 import { CASH, TRASH, type Txn } from '../lib/types';
@@ -10,7 +10,7 @@ import { Hand } from './Hand';
 import { SceneLayer } from './SceneLayer';
 import { BinPeek, NewBinPopover, NotePopover, QuickAdd } from './BinPeek';
 import { binEls, throwTxn, throwMany, cardEl, splitAndThrow } from '../fx';
-import { useDrag } from '../drag';
+import { DECK, deckEl, useDrag } from '../drag';
 import { deleteBin, focusTxn, skipTxn } from '../actions';
 import { money } from '../lib/money';
 import { binLive } from '../lib/budget';
@@ -233,11 +233,7 @@ export function SortView() {
         <div className="hand-side left">
           <SportToggle />
           <VoiceControl />
-          {queue.length > 0 && (
-            <div className="deck-count" data-tip={`${queue.length} to sort in ${monthLabel(month)}`}>
-              {queue.length}
-            </div>
-          )}
+          {queue.length > 0 && <Deck count={queue.length} tip={`${queue.length} to sort in ${monthLabel(month)} · drop a receipt here to put it at the bottom`} />}
           {acceptable.length > 1 && (
             <button
               className="btn accept-all"
@@ -319,6 +315,38 @@ function UnsortedStat({ month, count, amount, others }: { month: string; count: 
       <div className="us-sub">
         {count} card{count === 1 ? '' : 's'}
         {elsewhere > 0 && <> · {elsewhere} in other months</>}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The stack of unsorted receipts. New cards in the hand are dealt from it, and a card dropped on it
+ * goes to the bottom of the queue. It gets thicker with more receipts.
+ */
+function Deck({ count, tip }: { count: number; tip: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const over = useDrag((s) => s.target === DECK);
+  const dragging = useDrag((s) => !!s.session);
+  useLayoutEffect(() => {
+    deckEl.current = ref.current;
+    return () => {
+      if (deckEl.current === ref.current) deckEl.current = null;
+    };
+  }, []);
+  const layers = Math.max(1, Math.min(8, Math.ceil(count / 5)));
+  return (
+    <div ref={ref} className={`deck ${over ? 'over' : ''} ${dragging ? 'armed' : ''}`} data-tip={tip}>
+      {Array.from({ length: layers }, (_, i) => (
+        <div
+          key={i}
+          className="deck-sheet"
+          style={{ '--i': layers - 1 - i, '--r': `${((i * 37) % 7) - 3}deg` } as CSSProperties}
+        />
+      ))}
+      <div className="deck-sheet top" style={{ '--i': 0, '--r': '0deg' } as CSSProperties}>
+        <span className="deck-lines" />
+        <span className="deck-num">{count}</span>
       </div>
     </div>
   );

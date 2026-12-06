@@ -99,6 +99,8 @@ back to storing everything in the browser's IndexedDB.
   it to send it back to the queue, or drag it to another bin, the trash, or the hand. **Remove all**
   at the bottom sends every receipt back to the queue, except recurring items. The **+** on
   a bin adds a custom transaction there.
+- **Stack**: the receipts still to sort sit in a stack at the bottom left, and new cards are dealt
+  from it. Drop a card on the stack to put it at the bottom of the queue.
 - **Roll over**: the switch at the bottom right sends the month's leftover (or overspend) into
   next month. It is off by default, so a month keeps its leftover. Switch it off again to take the
   money back.

@@ -1305,23 +1305,53 @@ body.is-dragging .new-bin {
   color: var(--muted);
   animation: tick 0.35s var(--spring);
 }
-.deck-count {
+.deck {
+  position: relative;
   width: 64px;
   height: 84px;
-  border-radius: 10px;
-  border: 1px solid var(--line2);
-  background:
-    repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.025) 0 6px, transparent 6px 12px),
-    var(--panel);
-  box-shadow:
-    3px 3px 0 -1px var(--panel),
-    3px 3px 0 0 var(--line2),
-    6px 6px 0 -1px var(--panel),
-    6px 6px 0 0 var(--line2);
+  margin-top: 16px;
+  cursor: default;
+  transition: transform 0.25s var(--spring);
+}
+.deck.armed {
+  transform: scale(1.04);
+}
+.deck.over {
+  transform: scale(1.12) translateY(-4px);
+}
+.deck-sheet {
+  position: absolute;
+  inset: 0;
+  border-radius: 3px;
+  background: var(--paper);
+  /* Thinner sheets lower down, each a little offset and turned, like a loose pile. */
+  transform: translate(calc(var(--i) * 1.5px), calc(var(--i) * -2px)) rotate(var(--r));
+  filter: brightness(calc(1 - var(--i) * 0.06));
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+  /* Torn bottom edge, like a receipt. */
+  clip-path: polygon(0 0, 100% 0, 100% 96%, 90% 100%, 80% 96%, 70% 100%, 60% 96%, 50% 100%, 40% 96%, 30% 100%, 20% 96%, 10% 100%, 0 96%);
+}
+.deck-sheet.top {
+  transform: translate(0, 0);
+  filter: none;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  font-size: 22px;
+  gap: 6px;
+  color: #2a2633;
+}
+.deck.over .deck-sheet.top {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.deck-lines {
+  width: 60%;
+  height: 14px;
+  background: repeating-linear-gradient(to bottom, rgba(42, 38, 51, 0.22) 0 2px, transparent 2px 5px);
+}
+.deck-num {
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  font-size: 19px;
   font-weight: 720;
   font-variant-numeric: tabular-nums;
 }
@@ -1376,8 +1406,8 @@ body.is-dragging .new-bin {
 }
 @keyframes deal-in {
   from {
-    opacity: 0;
-    transform: translateY(90px) rotate(8deg);
+    opacity: 0.6;
+    transform: translate(var(--deal-x, 0px), var(--deal-y, 90px)) rotate(var(--deal-r, 8deg)) scale(0.36);
   }
 }
 .hand-tilt {

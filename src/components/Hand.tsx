@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import type { Suggestion, Txn } from '../lib/types';
 import { CardFace } from './CardFace';
-import { beginDrag, handEl, QUEUE, useDrag } from '../drag';
+import { beginDrag, deckEl, handEl, QUEUE, useDrag } from '../drag';
 import { cardEl } from '../fx';
-import { focusTxn } from '../actions';
+import { focusTxn, skipTxn } from '../actions';
 import { binLabel } from '../lib/rules';
 import { useStore } from '../store';
 
@@ -32,6 +32,8 @@ export function Hand({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(1000);
+  // Render again once mounted, so the first cards know where the stack is and are dealt from it.
+  const [, setMounted] = useState(false);
   const bins = useStore((s) => s.state.bins);
   const dragId = useDrag((s) => s.session?.txn.id);
   const dropHere = useDrag((s) => s.target === QUEUE);
@@ -43,6 +45,7 @@ export function Hand({
     const ro = new ResizeObserver(() => setWidth(el.clientWidth));
     ro.observe(el);
     setWidth(el.clientWidth);
+    setMounted(true);
     return () => {
       ro.disconnect();
       if (handEl.current === el) handEl.current = null;
@@ -70,6 +73,10 @@ export function Hand({
   // Everything left of the active card shifts left, everything right shifts right, so it shows in full.
   const activeVis = visible.findIndex((t) => t.id === (activeId ?? visible[0]?.id));
   const d = Math.max(0, CW * 0.9 - spacing);
+  // New cards are dealt from the stack of receipts: each starts at the stack, small.
+  const handBox = ref.current?.getBoundingClientRect();
+  const deckBox = deckEl.current?.getBoundingClientRect();
+  const deckAt = handBox && deckBox ? { x: deckBox.left + deckBox.width / 2 - handBox.left, y: deckBox.top + deckBox.height / 2 - handBox.top } : null;
   const xs = visible.map((_, i) => x0 + i * spacing + (activeVis < 0 || i === activeVis ? 0 : i < activeVis ? -d : d));
 
   return (
@@ -99,6 +106,11 @@ export function Hand({
           zIndex: raised ? 200 : 10 + i,
           '--raise': raised ? `${-26 - y}px` : '0px',
           '--deal-delay': `${Math.min(i, 12) * 26}ms`,
+          ...(deckAt && {
+            '--deal-x': `${deckAt.x - (xs[i] + CW / 2)}px`,
+            '--deal-y': `${deckAt.y - (y + CH / 2)}px`,
+            '--deal-r': `${-rot}deg`,
+          }),
         } as CSSProperties;
         return (
           <HandCard
@@ -120,6 +132,7 @@ export function Hand({
                 color: colorOf,
                 onClick: () => focusTxn(t.id),
                 onStart: () => focusTxn(t.id),
+                onDeck: () => skipTxn(t.id, queue[start + i + 1]?.id ?? queue[start + i - 1]?.id ?? null),
               })
             }
             onDoubleClick={() => onEdit(t)}

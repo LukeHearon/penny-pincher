@@ -6,12 +6,23 @@ import { RH, RW } from './lib/receiptTexture';
 import { useStore } from './store';
 import { shoot } from './sport';
 import { setUI } from './store';
-import { unfile } from './actions';
+import { skipTxn, unfile } from './actions';
 import type { LearnMode } from './actions';
 
 /** Special drop target: the hand (returns a filed transaction to the queue). */
 export const QUEUE = '__queue';
 export const handEl: { current: HTMLElement | null } = { current: null };
+/** Special drop target: the stack of unsorted receipts (puts the card at the bottom of the queue). */
+export const DECK = '__deck';
+export const deckEl: { current: HTMLElement | null } = { current: null };
+
+function overDeck(x: number, y: number) {
+  const el = deckEl.current;
+  if (!el) return false;
+  const r = el.getBoundingClientRect();
+  const pad = 14;
+  return x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad;
+}
 
 export interface DragSession {
   txn: Txn;
@@ -75,6 +86,8 @@ export function beginDrag(
     color: (binId: string | null) => string;
     onClick?: (e: PointerEvent) => void;
     onStart?: () => void;
+    /** Dropped on the stack: put it at the bottom of the queue. Defaults to skipping it. */
+    onDeck?: () => void;
   },
 ) {
   if (e.button !== 0) return;
@@ -102,6 +115,7 @@ export function beginDrag(
   const top = handTop();
 
   const resolveTarget = (x: number, y: number, release: boolean): string | null => {
+    if (overDeck(x, y)) return DECK;
     if (sport) return null;
     const direct = binAt(x, y);
     if (direct) return direct;
@@ -196,6 +210,14 @@ export function beginDrag(
     }
     const ghost: Rect = { x: ev.clientX - session.grab.x, y: ev.clientY - session.grab.y, w: rect.w, h: rect.h };
     const paper = session.paper;
+    if (target === DECK) {
+      removePaper(paper);
+      useDrag.setState({ session: null, target: null, crumpled: false, flat: true });
+      if (opts.origin === 'bin') unfile([opts.txn.id]);
+      if (opts.onDeck) opts.onDeck();
+      else skipTxn(opts.txn.id, null);
+      return;
+    }
     if (target === QUEUE) {
       removePaper(paper);
       useDrag.setState({ session: null, target: null, crumpled: false, flat: true });
