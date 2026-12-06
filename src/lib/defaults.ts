@@ -83,7 +83,7 @@ export function defaultRules(): Rule[] {
 }
 
 export function defaultSettings(): Settings {
-  return { historySuggestions: true, queueOrder: 'oldest', budgetScope: 'forward', autoIgnorePayments: true, offerRules: true, sportMode: false, snapGrid: false, voice: defaultVoiceSettings() };
+  return { historySuggestions: true, queueOrder: 'oldest', budgetScope: 'forward', autoIgnorePayments: true, offerRules: true, sportMode: false, snapGrid: false, sounds: true, voice: defaultVoiceSettings() };
 }
 
 export function createDefaultState(): AppState {

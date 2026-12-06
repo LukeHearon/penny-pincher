@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { sound } from './lib/sound';
 import { TRASH, type Txn } from './lib/types';
 import { BALL, binAt, handTop, pickTarget, rectOf, throwTxn, type Rect } from './fx';
 import { addPaper, removePaper, type Paper } from './paper';
@@ -139,6 +140,7 @@ export function beginDrag(
       if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < 5) return;
       dragging = true;
       document.body.classList.add('is-dragging');
+      sound.crumple();
       setUI({ keyboard: false });
       opts.onStart?.();
       // A card is a flat sheet; a row out of a bin's list is a folded receipt that starts half crumpled.
@@ -211,6 +213,7 @@ export function beginDrag(
     const ghost: Rect = { x: ev.clientX - session.grab.x, y: ev.clientY - session.grab.y, w: rect.w, h: rect.h };
     const paper = session.paper;
     if (target === DECK) {
+      sound.slide();
       removePaper(paper);
       useDrag.setState({ session: null, target: null, crumpled: false, flat: true });
       if (opts.origin === 'bin') unfile([opts.txn.id]);
@@ -219,6 +222,7 @@ export function beginDrag(
       return;
     }
     if (target === QUEUE) {
+      sound.slide();
       removePaper(paper);
       useDrag.setState({ session: null, target: null, crumpled: false, flat: true });
       unfile([opts.txn.id]);
@@ -244,6 +248,7 @@ export function beginDrag(
       return;
     }
     // Nothing hit: smooth out and glide back.
+    sound.slide();
     const home = { x: rect.x + session.grab.x, y: rect.y + session.grab.y };
     useDrag.setState({ returning: true, target: null, crumpled: false, pos: home, tilt: 0 });
     if (paper && paper.p > 0) {

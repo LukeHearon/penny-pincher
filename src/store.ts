@@ -3,6 +3,7 @@ import type { AppState, Month, StatementFile } from './lib/types';
 import { createDefaultState } from './lib/defaults';
 import { currentMonth } from './lib/dates';
 import type { BudgetInfo } from './lib/backend';
+import { sound } from './lib/sound';
 
 export type View = 'sort' | 'ledger' | 'statements' | 'budget' | 'rules';
 
@@ -106,6 +107,8 @@ export function setUI(patch: Partial<UIState> | ((ui: UIState) => Partial<UIStat
 }
 
 export function setMonth(month: Month) {
+  const cur = useStore.getState().ui.month;
+  if (cur !== month) sound.page(month > cur);
   setUI((ui) => (ui.month === month ? {} : { month, monthDir: month > ui.month ? 1 : -1, focusId: null }));
 }
 
@@ -143,6 +146,8 @@ export function commit(
 let toastId = 0;
 export function toast(t: Omit<Toast, 'id'>): number {
   const id = ++toastId;
+  if (t.tone === 'success') sound.done();
+  else if (t.tone === 'warn') sound.nope();
   setUI((ui) => ({ toasts: [...ui.toasts.slice(-3), { id, timeout: 4500, ...t }] }));
   return id;
 }
@@ -159,6 +164,7 @@ export function undo() {
     toast({ message: 'Nothing to undo', timeout: 1500 });
     return;
   }
+  sound.undo(true);
   useStore.setState({
     // Preferences aren't part of undo.
     state: { ...top.state, settings: s.state.settings },
@@ -174,6 +180,7 @@ export function redo() {
   if (s.readOnly) return;
   const top = s.future[s.future.length - 1];
   if (!top) return;
+  sound.undo(false);
   useStore.setState({
     state: { ...top.state, settings: s.state.settings },
     future: s.future.slice(0, -1),

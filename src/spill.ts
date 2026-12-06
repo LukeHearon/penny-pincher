@@ -1,4 +1,5 @@
 import { G, dropIn, entryPoint, getWorld, liveKeys, onSpill, shove, views, type Body, type World } from './pile';
+import { sound } from './lib/sound';
 import { ballSprite } from './paper';
 
 /**
@@ -114,6 +115,7 @@ function tick(now: number) {
       l.vh -= G * l.scale * UP * dt;
       l.h += l.vh * dt;
       if (l.h <= 0) {
+        if (l.vh < -60) sound.bounce(-l.vh / 900);
         l.h = 0;
         l.vh = Math.abs(l.vh) > 60 ? -l.vh * 0.3 : 0;
         const f = Math.exp(-5 * dt);
@@ -165,6 +167,7 @@ export function beginMove(binId: string) {
   if (!key) return;
   held.add(key);
   motion.set(key, { sx: 0, sy: 0, wx: 0, wy: 0 });
+  sound.knock(false);
 }
 
 /** The bin moved by (dx, dy) screen px over dt seconds. */
@@ -197,6 +200,7 @@ export function endMove(binId: string) {
   const m = motion.get(key);
   if (m) jolt(key, -m.wx, -m.wy);
   shove(key, { x: 0, y: 0, z: -90 });
+  sound.knock(true);
   motion.delete(key);
   held.delete(key);
   if (loose.length) wake();

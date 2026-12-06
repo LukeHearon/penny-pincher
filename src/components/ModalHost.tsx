@@ -344,6 +344,10 @@ function DataModal() {
           Send card payments straight to the trash when importing
         </label>
         <label className="check">
+          <input type="checkbox" checked={settings.sounds} onChange={(e) => setSettings({ sounds: e.target.checked })} />
+          Quiet sounds for throws, switches and undo
+        </label>
+        <label className="check">
           <input type="checkbox" checked={settings.queueOrder === 'newest'} onChange={(e) => setSettings({ queueOrder: e.target.checked ? 'newest' : 'oldest' })} />
           Newest transactions first in the queue
         </label>

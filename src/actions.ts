@@ -8,6 +8,7 @@ import { GROUP_COLORS } from './lib/defaults';
 import type { DraftTxn } from './lib/importer';
 import { getBase, getTxns } from './derived';
 import { openFolder } from './budgets';
+import { sound } from './lib/sound';
 import { titleCase } from './lib/text';
 import { onlyInFile } from './lib/derive';
 
@@ -553,6 +554,9 @@ export function setBudget(binId: string, month: string, cents: number) {
 
 /** Preferences aren't undoable, so they bypass commit(). */
 export function setSettings(patch: Partial<AppState['settings']>) {
+  // Check boxes tick on their own (listenForTicks); these are buttons.
+  if (patch.sportMode !== undefined) sound.tick(patch.sportMode);
+  if (patch.snapGrid !== undefined) sound.tick(patch.snapGrid);
   useStore.setState((s) => ({ state: { ...s.state, settings: { ...s.state.settings, ...patch } } }));
 }
 
@@ -645,6 +649,7 @@ export function setStartMonth(month: string) {
 
 /** Turn a month's rollover on (its leftover goes into the next month) or off (the month keeps it). */
 export function setRollover(month: string, on: boolean) {
+  sound.tick(on);
   commit(on ? 'rolled over' : 'took back rollover', (s) => {
     const rollover = { ...s.rollover };
     if (on) rollover[month] = true;

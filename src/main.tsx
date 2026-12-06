@@ -2,6 +2,10 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import './styles.css';
 import { boot } from './budgets';
+import { useStore } from './store';
+import { listenForTicks, setSoundEnabled } from './lib/sound';
 
 createRoot(document.getElementById('root')!).render(<App />);
+listenForTicks();
+useStore.subscribe((s) => setSoundEnabled(s.state.settings.sounds));
 void boot();
