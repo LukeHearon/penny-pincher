@@ -103,7 +103,7 @@ back to storing everything in the browser's IndexedDB.
   from it. Drop a card on the stack to put it at the bottom of the queue.
 - **Roll over**: the switch at the bottom right sends the month's leftover (or overspend) into
   next month. It is off by default, so a month keeps its leftover. Switch it off again to take the
-  money back.
+  money back. It works for any month, also one before the budget's first month.
 - **One-month bins**: **+ Bin** at the top right of the board adds a bin for the month in view only (a
   wedding, a move). It shows and counts only in that month. Right-click it to delete it.
 - **Move bins**: drag a bin (or the trash can) anywhere on the board. From then on each bin
@@ -113,7 +113,7 @@ back to storing everything in the browser's IndexedDB.
   land on the board, and fly back in once you put the bin down. Right-click a bin → *Arrange bins
   by category* goes back to the automatic layout. Positions are saved in `state.json` (`layout`)
   and undo like any other change.
-- **Bins keep or pool**: each bin's leftover goes to the general surplus, or (*Leftover stays
+- **Bins keep or pool**: each bin's leftover goes to the general surplus, or (*Rolls over*, ⤵) carries into the same bin next month when the month is rolled over, so it
   here*, ⤵) carries into the same bin next month so it accumulates.
 - **Savings bins** hold money. A + receipt puts money in; a cost is paid out of the savings. The
   bin shows what went in this month against its monthly target (red until the target is reached)

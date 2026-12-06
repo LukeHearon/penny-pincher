@@ -151,7 +151,7 @@ function BinTileImpl({
             {bin.name}
           </span>
           {fixed && <span className="bin-fixed">↻</span>}
-          {bin.rollover === 'keep' && !bin.saving && <span className="bin-fixed" data-tip="Keeps its leftover">⤵</span>}
+          {bin.rollover === 'keep' && !bin.saving && <span className="bin-fixed" data-tip="Leftover rolls over into this bin">⤵</span>}
           {bin.month && <span className="bin-fixed bin-once">1×</span>}
           {!isIgnore && count > 0 && <span className="bin-count">{count}</span>}
         </div>
@@ -235,7 +235,7 @@ function tip(stat: BinStat, spent: number, count: number, fixed: boolean | undef
   }
   lines.push(`${count} transaction${count === 1 ? '' : 's'}`);
   if (bin.month) lines.push(`Only in ${monthLabel(bin.month)}`);
-  if (bin.rollover === 'keep' && !bin.saving) lines.push('Leftover stays in this bin');
+  if (bin.rollover === 'keep' && !bin.saving) lines.push('Leftover rolls over into this bin');
   if (fixed) lines.push('↻ Has recurring items (paid off the cards)');
   if (ignore) lines.push('Not counted in the budget');
   if (bin.hotkey) lines.push(`Key: ${keyLabel(bin.hotkey)}`);

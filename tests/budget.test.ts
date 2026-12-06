@@ -73,18 +73,19 @@ describe('budget', () => {
       t('2025-06-20', -3000, CASH),
     ];
     const idx = buildSpendIndex(txns);
-    // Before (and at) the start month nothing rolls in.
-    expect(rolloverInto(d, idx, '2025-05')).toBe(0);
+    // The switch decides, even before the start month. April: 1000 - 999.99 = +0.01
     expect(rolloverInto(d, idx, '2025-04')).toBe(0);
-    expect(rolloverInto(d, idx, '2025-06')).toBe(5000);
-    // June: 1000 income + 50 rolled + 30 cash - 1020 spent = +60
-    expect(rolloverInto(d, idx, '2025-07')).toBe(6000);
+    expect(rolloverInto(d, idx, '2025-05')).toBe(1);
+    // May: 1000 income + 0.01 rolled - 950 spent
+    expect(rolloverInto(d, idx, '2025-06')).toBe(5001);
+    // June: 1000 income + 50.01 rolled + 30 cash - 1020 spent = +60.01
+    expect(rolloverInto(d, idx, '2025-07')).toBe(6001);
     const june = summarize(d, idx, '2025-06', txns);
     expect(june.cash).toBe(3000);
-    expect(june.available).toBe(108000);
-    expect(june.left).toBe(6000);
+    expect(june.available).toBe(108001);
+    expect(june.left).toBe(6001);
     // Turned off for May: May keeps its leftover, and June starts the chain again.
-    d.rollover = { '2025-06': true };
+    d.rollover = { '2025-04': true, '2025-06': true };
     expect(rolloverInto(d, idx, '2025-06')).toBe(0);
     // June: 1000 income + 30 cash - 1020 spent = +10
     expect(rolloverInto(d, idx, '2025-07')).toBe(1000);
@@ -108,6 +109,7 @@ describe('budget', () => {
   it('keeps leftovers in "keep" bins and adds cash set aside for a bin', () => {
     const d = createDefaultState();
     d.startMonth = '2025-05';
+    d.rollover = { '2025-05': true };
     d.income = [{ id: 'i', name: 'Pay', amount: 300000 }];
     d.bins = d.bins.map((b) => (b.id === 'fun' ? { ...b, rollover: 'keep' as const } : b));
     const fun = d.bins.find((b) => b.id === 'fun')!; // budget 100
@@ -124,6 +126,21 @@ describe('budget', () => {
     // Cash for a bin still counts as extra cash for the month.
     expect(june.cash).toBe(2500);
     void fun;
+    // Not rolled over: the bin keeps nothing.
+    d.rollover = {};
+    expect(summarize(d, idx, '2025-06', txns).stats.find((s) => s.bin.id === 'fun')!.parts.carried).toBe(0);
+  });
+
+  it('rolls money put into a "rolls over" bin into the next month, before the start month too', () => {
+    const d = createDefaultState();
+    d.startMonth = '2025-12';
+    d.rollover = { '2025-11': true };
+    d.bins = d.bins.map((b) => (b.id === 'fun' ? { ...b, budget: 6000, rollover: 'keep' as const } : b));
+    const txns = [t('2025-11-10', -7000, 'fun')];
+    const idx = buildSpendIndex(txns);
+    const dec = summarize(d, idx, '2025-12', txns).stats.find((s) => s.bin.id === 'fun')!;
+    // 60 budget + (60 budget + 70 in) from November
+    expect(dec.parts).toEqual({ base: 6000, cash: 0, carried: 13000, total: 19000 });
   });
 
   it('schedules changes from a month onward or for one month', () => {

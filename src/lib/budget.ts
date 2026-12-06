@@ -31,21 +31,36 @@ export interface BinBudget {
   base: Cents;
   /** Extra cash set aside for this bin this month. */
   cash: Cents;
-  /** Leftover kept from last month ('keep' bins only; negative after overspending). */
+  /** Leftover kept from last month ('keep' bins only, when last month rolled over; negative after overspending). */
   carried: Cents;
   /** base + cash + carried. */
   total: Cents;
 }
 
-/** A bin's budget for a month, with its own cash and (for 'keep' bins) last month's leftover. */
-export function binBudget(state: Pick<AppState, 'budgets' | 'startMonth'>, idx: SpendIndex, bin: Bin, month: Month): BinBudget {
-  const cashFor = (m: Month) => -(idx.get(cashKey(bin.id))?.get(m) ?? 0);
+/**
+ * First month of the unbroken run of rolled-over months that ends just before `month`
+ * (state.rollover), or null when the month before it did not roll over.
+ */
+export function rollChainStart(state: Pick<AppState, 'rollover'>, month: Month): Month | null {
+  let from = addMonths(month, -1);
+  if (!state.rollover[from]) return null;
+  let guard = 0;
+  while (state.rollover[addMonths(from, -1)] && guard++ < 1200) from = addMonths(from, -1);
+  return from;
+}
+
+/**
+ * A bin's budget for a month, with its own cash and (for 'keep' bins) last month's leftover.
+ * A 'keep' bin carries its leftover only along months that rolled over, the same as the month's surplus.
+ */
+export function binBudget(state: Pick<AppState, 'budgets' | 'rollover'>, idx: SpendIndex, bin: Bin, month: Month): BinBudget {
+  const cashFor = (m: Month) => -(idx.get(cashKey(bin.id))?.get(m) ?? 0) || 0;
   const spentIn = (m: Month) => idx.get(bin.id)?.get(m) ?? 0;
   let carried = 0;
   // Savings carry their balance instead (see savingsBalance); their budget is a monthly target.
-  if (bin.rollover === 'keep' && !bin.saving && state.startMonth && month > state.startMonth) {
-    let guard = 0;
-    for (let m = state.startMonth; m < month && guard++ < 1200; m = addMonths(m, 1)) {
+  const from = bin.rollover === 'keep' && !bin.saving ? rollChainStart(state, month) : null;
+  if (from) {
+    for (let m = from; m < month; m = addMonths(m, 1)) {
       carried = budgetFor(state, bin, m) + cashFor(m) + carried - spentIn(m);
     }
   }
@@ -224,15 +239,11 @@ function monthBase(state: AppState, idx: SpendIndex, month: Month, withPlanned =
 /**
  * Leftover rolled into `month`. A month whose rollover is turned on (state.rollover) passes its
  * leftover (income + what rolled in + cash - spent) on to the next month; other months keep it.
+ * The switch decides on its own, also for months before the budget's start month.
  */
 export function rolloverInto(state: AppState, idx: SpendIndex, month: Month): Cents {
-  if (!state.startMonth || month <= state.startMonth) return 0;
-  const prev = addMonths(month, -1);
-  if (!state.rollover[prev]) return 0;
-  // Walk back to the first month of the unbroken chain of rolled months that ends at `prev`.
-  let from = prev;
-  let guard = 0;
-  while (from > state.startMonth && state.rollover[addMonths(from, -1)] && guard++ < 1200) from = addMonths(from, -1);
+  const from = rollChainStart(state, month);
+  if (!from) return 0;
   let roll = 0;
   for (let m = from; m < month; m = addMonths(m, 1)) {
     const { income, cash, spent } = monthBase(state, idx, m);

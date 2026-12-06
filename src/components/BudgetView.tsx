@@ -278,8 +278,8 @@ function BinRow({ b, i, n, color, base, groups, month, spent }: { b: Bin; i: num
             onChange={(e) => updateBin(b.id, { rollover: e.target.value === 'keep' ? 'keep' : undefined })}
             data-tip="What happens to this bin's leftover (or overspend) at the end of the month"
           >
-            <option value="pool">Leftover → surplus</option>
-            <option value="keep">Leftover stays here</option>
+            <option value="pool">Added to surplus</option>
+            <option value="keep">Rolls over</option>
           </select>
         )}
         <button
@@ -482,7 +482,7 @@ function BudgetSettings() {
           <span>Name</span>
           <input value={name} onChange={(e) => renameBudget(e.target.value)} />
         </label>
-        <label className="field inline" data-tip="Rollover starts here: each month after it inherits the previous month's leftover">
+        <label className="field inline" data-tip="The budget's first month">
           <span>Starts</span>
           <input type="month" value={startMonth} onChange={(e) => e.target.value && setStartMonth(e.target.value)} />
         </label>

@@ -35,7 +35,6 @@ const whole = (v: number) => money(v, { round: true });
 
 export function Scoreboard({ onCash }: { onCash: (rect: DOMRect, mode: 'add' | 'peek') => void }) {
   const month = useStore((s) => s.ui.month);
-  const startMonth = useStore((s) => s.state.startMonth);
   const rolls = useStore((s) => !!s.state.rollover[month]);
   const sum = useMonthSummary(month);
   const prev = addMonths(month, -1);
@@ -44,9 +43,7 @@ export function Scoreboard({ onCash }: { onCash: (rect: DOMRect, mode: 'add' | '
   const tip = [
     `Available ${money(sum.available)}`,
     `Income ${money(sum.income)}`,
-    month <= startMonth
-      ? `Budget starts ${monthLabel(startMonth, 'short')}: nothing rolls in`
-      : sum.rollover !== 0
+    sum.rollover !== 0
         ? `Rolled over from ${monthLabel(prev, 'short')} ${money(sum.rollover, { signed: true })}`
         : `Nothing rolled over from ${monthLabel(prev, 'short')}`,
     `Extra cash ${money(sum.cash, { signed: true })}`,
