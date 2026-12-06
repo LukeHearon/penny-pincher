@@ -1636,6 +1636,14 @@ body.is-dragging .new-bin {
   border-top: 1px solid var(--line);
 }
 
+.peek-clear {
+  display: block;
+  width: 100%;
+  height: 26px;
+  margin-top: 7px;
+  font-size: 11.5px;
+}
+
 .qa-form {
   padding: 10px;
   display: flex;

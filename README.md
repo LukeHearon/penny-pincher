@@ -60,7 +60,9 @@ or edit one (for example to fill in your `Category (me)` column), and the app pi
 
 Use a different folder with `PENNY_DATA_DIR=/some/path npm start`.
 
-Statement files are listed on the **Statements** tab. Settings (gear icon) → **Export backup** writes everything, statement files included, to one JSON
+Statement files are listed on the **Statements** tab. Removing a file deletes the transactions that no
+other file has, with their sorting, edits and splits (the app asks first and says how many), so
+importing it again starts them unsorted. Settings (gear icon) → **Export backup** writes everything, statement files included, to one JSON
 file, and **Restore…** loads one back.
 
 If the UI is ever opened without the server (for example `dist/` served as static files), it falls
@@ -94,7 +96,8 @@ back to storing everything in the browser's IndexedDB.
   under the pointer); **E** edits, **/** splits.
 - **Bins**: click one to see its receipts for the month, each folded down to its item line (vendor,
   date, amount). Hover one to unfold the whole receipt; click
-  it to send it back to the queue, or drag it to another bin, the trash, or the hand. The **+** on
+  it to send it back to the queue, or drag it to another bin, the trash, or the hand. **Remove all**
+  at the bottom sends every receipt back to the queue, except recurring items. The **+** on
   a bin adds a custom transaction there.
 - **Roll over**: the switch at the bottom right sends the month's leftover (or overspend) into
   next month. It is off by default, so a month keeps its leftover. Switch it off again to take the

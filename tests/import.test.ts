@@ -5,6 +5,7 @@ import { SAMPLE_CARD_A, SAMPLE_CARD_B } from '../src/lib/samples';
 import { parseDelimited, detectDelimiter } from '../src/lib/csv';
 import { parseMoney } from '../src/lib/money';
 import { parseDate } from '../src/lib/dates';
+import { fileTxnIds, onlyInFile } from '../src/lib/derive';
 
 describe('csv', () => {
   it('handles quotes, escaped quotes and embedded newlines', () => {
@@ -111,5 +112,23 @@ describe('statement import', () => {
     const f = guessFormat(table);
     expect(f.sign).toBe('spend-negative');
     expect(applyFormat(table, f).drafts.map((d) => d.amount)).toEqual([1000, 500, -10000]);
+  });
+});
+
+describe('onlyInFile', () => {
+  const lines = SAMPLE_CARD_A.split('\n');
+  const file = (name: string, text: string) => ({ name, text, size: text.length, mtime: 0 });
+  const state = { formats: [], files: {} };
+
+  it('lists the transactions no other file provides', () => {
+    const whole = file('a.csv', SAMPLE_CARD_A);
+    const firstTwo = file('b.csv', lines.slice(0, 3).join('\n'));
+    const all = fileTxnIds(whole, state);
+    const shared = fileTxnIds(firstTwo, state);
+    expect(shared.size).toBe(2);
+    const only = onlyInFile('a.csv', [whole, firstTwo], state);
+    expect(only.length).toBe(all.size - 2);
+    expect(only.some((id) => shared.has(id))).toBe(false);
+    expect(onlyInFile('b.csv', [whole, firstTwo], state)).toEqual([]);
   });
 });

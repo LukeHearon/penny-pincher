@@ -4,7 +4,7 @@ import { useStore, openModal, setMonth, setView } from '../store';
 import { getBase, useTxns } from '../derived';
 import { allFormats, type FileReport } from '../lib/derive';
 import { monthLabel, monthRange } from '../lib/dates';
-import { removeStatement, refreshStatements, deleteFormat, setFileFormat } from '../actions';
+import { removeStatement, statementRemovalImpact, refreshStatements, deleteFormat, setFileFormat } from '../actions';
 import { budgetDir } from '../budgets';
 import { backend } from '../lib/backend';
 
@@ -318,7 +318,16 @@ function FileRow({ r, count }: { r: FileReport; count?: Count }) {
       <button
         className="icon-btn"
         data-tip="Remove file"
-        onClick={() => confirm(`Remove ${meta?.originalName ?? r.name}? Its transactions disappear unless another file has them.`) && void removeStatement(r.name)}
+        onClick={() => {
+          const label = meta?.originalName ?? r.name;
+          const { ids, kept } = statementRemovalImpact(r.name);
+          const msg = ids.length
+            ? `Remove ${label}?\n\n${ids.length} transaction${ids.length === 1 ? ' is' : 's are'} only in this file and will be permanently deleted` +
+              (kept ? `, including how ${kept} of them ${kept === 1 ? 'was' : 'were'} sorted, edited or split.` : '.') +
+              ' Importing the file again brings them back unsorted.'
+            : `Remove ${label}? Every transaction in it is also in another file, so nothing is deleted.`;
+          if (confirm(msg)) void removeStatement(r.name);
+        }}
       >
         ×
       </button>

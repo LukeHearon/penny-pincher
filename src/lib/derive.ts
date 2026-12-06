@@ -30,6 +30,29 @@ export function allFormats(state: Pick<AppState, 'formats'>): ImportFormat[] {
  * (account | date | amount | description # nth-occurrence-in-file), so the same purchase in two
  * files counts once while two real identical purchases on one day are both kept.
  */
+/** The transaction ids one statement file provides (the dedupe keys of its rows). */
+export function fileTxnIds(f: StatementFile, state: Pick<AppState, 'formats' | 'files'>): Set<string> {
+  const formats = allFormats(state);
+  const meta = state.files[f.name];
+  const table = parseTable(f.text, formats);
+  const format = formats.find((x) => x.id === meta?.formatId) ?? detectFormat(table.headers, formats);
+  if (!format) return new Set();
+  const account = meta?.account ?? format.account ?? format.name;
+  return new Set(applyFormat(table, format, account).drafts.map((d) => d.dedupeKey));
+}
+
+/** Ids of the transactions that only the named file provides: removing it removes them for good. */
+export function onlyInFile(name: string, files: StatementFile[], state: Pick<AppState, 'formats' | 'files'>): string[] {
+  const file = files.find((f) => f.name === name);
+  if (!file) return [];
+  const ids = fileTxnIds(file, state);
+  for (const f of files) {
+    if (f.name === name) continue;
+    for (const id of fileTxnIds(f, state)) ids.delete(id);
+  }
+  return [...ids];
+}
+
 export function deriveBase(files: StatementFile[], state: Pick<AppState, 'formats' | 'files'>): BaseResult {
   const formats = allFormats(state);
   const byKey = new Map<string, Txn>();

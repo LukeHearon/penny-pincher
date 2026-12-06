@@ -9,6 +9,7 @@ import type { DraftTxn } from './lib/importer';
 import { getBase, getTxns } from './derived';
 import { backend } from './lib/backend';
 import { titleCase } from './lib/text';
+import { onlyInFile } from './lib/derive';
 
 const binName = (s: AppState, id: string) =>
   id === TRASH ? 'Trash' : id === CASH ? 'Extra cash' : (s.bins.find((b) => b.id === id)?.name ?? 'bin');
@@ -322,8 +323,24 @@ export function looksLikePayment(t: Pick<Txn, 'type' | 'description' | 'category
   return /payment\s*-?\s*thank\s*you|autopay|online payment|internet payment/i.test(t.description);
 }
 
-/** Remove a statement file (moved to data/statements/.trash). Its transactions disappear unless another file has them. */
+/**
+ * What removing a statement file would delete: the transactions no other file provides, and how
+ * many of those were sorted, edited, noted or split.
+ */
+export function statementRemovalImpact(name: string): { ids: string[]; kept: number } {
+  const st = useStore.getState();
+  const ids = onlyInFile(name, st.statements, st.state);
+  const kept = ids.filter((id) => st.state.meta[id] || st.state.splits[id]).length;
+  return { ids, kept };
+}
+
+/**
+ * Remove a statement file (moved to data/statements/.trash). Transactions that only this file
+ * provided are gone for good: their sorting, edits, notes and splits are deleted too, so a later
+ * re-import starts them unsorted.
+ */
 export async function removeStatement(name: string) {
+  const { ids } = statementRemovalImpact(name);
   try {
     await backend.removeStatement(name);
   } catch (e) {
@@ -332,12 +349,21 @@ export async function removeStatement(name: string) {
   }
   const statements = useStore.getState().statements.filter((f) => f.name !== name);
   useStore.setState({ statements });
+  const gone = new Set(ids);
   commit(`removed ${name}`, (st) => {
     const files = { ...st.files };
     delete files[name];
-    return { ...st, files };
+    const meta = { ...st.meta };
+    const splits = { ...st.splits };
+    for (const k of Object.keys(meta)) {
+      const tilde = k.indexOf('~');
+      if (gone.has(tilde < 0 ? k : k.slice(0, tilde))) delete meta[k];
+    }
+    for (const id of ids) delete splits[id];
+    return { ...st, files, meta, splits };
   });
-  toast({ message: `Removed ${name} (kept a copy in data/statements/.trash)` });
+  const n = ids.length;
+  toast({ message: `Removed ${name}${n ? ` and ${n} transaction${n === 1 ? '' : 's'}` : ''} (kept a copy of the file in data/statements/.trash)` });
 }
 
 /** Re-read the statements folder; called on focus so files dropped into data/statements show up. */

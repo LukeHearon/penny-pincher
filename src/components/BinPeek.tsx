@@ -10,6 +10,7 @@ import { beginDrag, useDrag } from '../drag';
 import { addBin, addRecurring, addTxn, setNote, unfile } from '../actions';
 import { CardFace } from './CardFace';
 import { txnMenu } from './menus';
+import { toast, undo } from '../store';
 
 /** The transactions filed in a bin (or the trash) this month. Rows can be dragged to other bins. */
 export function BinPeek({
@@ -33,6 +34,8 @@ export function BinPeek({
     () => txns.filter((t) => (t.binId === binId || (t.binId === CASH && t.cashBin === binId)) && monthOf(t.date) === month).sort((a, b) => b.date.localeCompare(a.date) || b.amount - a.amount),
     [txns, binId, month],
   );
+  // Recurring items belong to their bin, so "Remove all" leaves them in.
+  const sortable = rows.filter((t) => t.source !== 'recurring');
   const total = rows.reduce((a, t) => a + t.amount, 0);
   const bin = state.bins.find((b) => b.id === binId);
   const color = colorOf(binId);
@@ -75,6 +78,14 @@ export function BinPeek({
         <div className="peek-foot muted">
           {binId === TRASH && <div>Not counted anywhere</div>}
           <div>Click a receipt to send it back · drag to move</div>
+          {sortable.length > 0 && (
+            <button className="btn peek-clear" onClick={() => {
+                unfile(sortable.map((t) => t.id));
+                toast({ message: `Sent ${sortable.length} back to the queue`, actions: [{ label: 'Undo', run: undo }] });
+              }}>
+              Remove all{sortable.length < rows.length ? ` ${sortable.length} (not recurring)` : ''}
+            </button>
+          )}
         </div>
       )}
     </Popover>
