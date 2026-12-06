@@ -140,7 +140,7 @@ export function beginDrag(
       if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < 5) return;
       dragging = true;
       document.body.classList.add('is-dragging');
-      sound.crumple();
+      sound.crumple(opts.txn.amount);
       setUI({ keyboard: false });
       opts.onStart?.();
       // A card is a flat sheet; a row out of a bin's list is a folded receipt that starts half crumpled.

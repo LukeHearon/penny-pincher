@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { sound } from './lib/sound';
+import { fillOf } from './pile';
 import { TRASH, type Txn } from './lib/types';
 import { fileMany, fileTxn, splitSource, splitTxn, type LearnMode } from './actions';
 import { getTxns } from './derived';
@@ -57,8 +58,8 @@ export function onCatch(fn: CatchListener) {
   return () => void catchListeners.delete(fn);
 }
 export function emitCatch(binId: string, amount: number) {
-  if (binId === TRASH) sound.trash();
-  else sound.land(0.5 + Math.min(0.5, Math.abs(amount) / 40000));
+  if (binId === TRASH) sound.trash(amount);
+  else sound.land(amount, fillOf(binId));
   catchListeners.forEach((fn) => fn(binId, amount));
 }
 

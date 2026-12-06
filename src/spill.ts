@@ -1,4 +1,7 @@
-import { G, dropIn, entryPoint, getWorld, liveKeys, onSpill, shove, views, type Body, type World } from './pile';
+import { G, dropIn, entryPoint, fillOf, getWorld, liveKeys, onSpill, shove, views, type Body, type World } from './pile';
+
+/** The amount a ball of radius r stands for (the inverse of radiusFor), for its sound. */
+const centsFor = (r: number) => Math.max(0, 10 ** ((r - 7) / 2.6) - 1) * 100;
 import { sound } from './lib/sound';
 import { ballSprite } from './paper';
 
@@ -115,7 +118,7 @@ function tick(now: number) {
       l.vh -= G * l.scale * UP * dt;
       l.h += l.vh * dt;
       if (l.h <= 0) {
-        if (l.vh < -60) sound.bounce(-l.vh / 900);
+        if (l.vh < -60) sound.bounce(-l.vh / 900, centsFor(l.r));
         l.h = 0;
         l.vh = Math.abs(l.vh) > 60 ? -l.vh * 0.3 : 0;
         const f = Math.exp(-5 * dt);
@@ -167,7 +170,7 @@ export function beginMove(binId: string) {
   if (!key) return;
   held.add(key);
   motion.set(key, { sx: 0, sy: 0, wx: 0, wy: 0 });
-  sound.knock(false);
+  sound.knock(false, fillOf(binId));
 }
 
 /** The bin moved by (dx, dy) screen px over dt seconds. */
@@ -200,7 +203,7 @@ export function endMove(binId: string) {
   const m = motion.get(key);
   if (m) jolt(key, -m.wx, -m.wy);
   shove(key, { x: 0, y: 0, z: -90 });
-  sound.knock(true);
+  sound.knock(true, fillOf(binId));
   motion.delete(key);
   held.delete(key);
   if (loose.length) wake();

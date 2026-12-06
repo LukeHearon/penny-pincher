@@ -81,6 +81,13 @@ function hash(s: string): number {
   return h >>> 0;
 }
 
+/** How full a bin's pile is, 0 (empty) .. 1 (about 30 balls), for sounds. */
+export function fillOf(binId: string): number {
+  const key = liveKeys.get(binId);
+  const w = key ? worlds.get(key) : undefined;
+  return w ? Math.min(1, w.bodies.size / 30) : 0;
+}
+
 /** Bigger amounts make bigger balls (log scale), within reason. */
 export function radiusFor(amount: number): number {
   const d = Math.abs(amount) / 100;
