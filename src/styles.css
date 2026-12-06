@@ -1053,6 +1053,32 @@ body.moving-bin * {
 .bin-balance {
   color: color-mix(in srgb, var(--c) 45%, #fff);
   font-weight: 600;
+  /* The label sits above the number, so the line stays as tall as the big amount but much narrower. */
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  line-height: 1;
+  white-space: nowrap;
+}
+.bin.saving .bin-line {
+  align-items: center;
+}
+/* A savings bin keeps its balance whole; the target after the amount is cut short instead. */
+.bin.saving .bin-sub {
+  flex: none;
+  overflow: visible;
+}
+.bin.saving .bin-amount {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bin-balance small {
+  font-size: 8.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
 }
 .bin-sub {
   /* Gives way to the big amount: cut short rather than run into the next bin. */

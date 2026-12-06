@@ -178,8 +178,9 @@ function BinTileImpl({
               <span>not budgeted</span>
             ) : saving ? (
               <span className="bin-balance">
+                <small>total</small>
                 {balance < 0 ? '−' : ''}
-                {money(Math.abs(balance), { round: true })} total
+                {shortMoney(Math.abs(balance))}
               </span>
             ) : (
               <span>
@@ -216,6 +217,11 @@ function BinTileImpl({
       ))}
     </div>
   );
+}
+
+/** Whole dollars; from $100,000 on in thousands ("$123k"), so a big balance still fits the bin. */
+function shortMoney(c: number) {
+  return c >= 10_000_000 ? `$${Math.round(c / 100_000)}k` : money(c, { round: true });
 }
 
 function tip(stat: BinStat, spent: number, count: number, fixed: boolean | undefined, ignore: boolean) {
