@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { HotkeyInput } from './BudgetView';
 import { useStore } from '../store';
 import { setSettings } from '../actions';
-import { chooseVoice, level, pushEnd, pushStart, startVoice, stopVoice, useVoice } from '../voice';
+import { chooseVoice, level, pushEnd, pushStart, startVoice, stopVoice, useVoice, voiceStatus } from '../voice';
 import { isTypingTarget, keyFromEvent, keyLabel } from '../lib/keys';
 import { commandOf } from '../lib/voice';
 
@@ -197,10 +197,7 @@ export function VoiceSettingsPanel() {
   const set = (patch: Partial<typeof v>) => setSettings({ voice: { ...v, ...patch } });
   const [info, setInfo] = useState<VoiceStatusInfo | null>(null);
   useEffect(() => {
-    fetch('api/voice/status', { cache: 'no-store' })
-      .then((r) => (r.ok ? r.json() : Promise.reject()))
-      .then(setInfo)
-      .catch(() => setInfo({ available: false, reason: 'Voice needs the local server (npm start).', models: [], whisperDir: '' }));
+    void voiceStatus().then((st) => setInfo({ models: [], whisperDir: '', ...st } as VoiceStatusInfo));
   }, []);
   const bad = info && !info.available;
   return (

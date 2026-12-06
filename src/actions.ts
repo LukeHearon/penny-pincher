@@ -7,7 +7,7 @@ import { money } from './lib/money';
 import { GROUP_COLORS } from './lib/defaults';
 import type { DraftTxn } from './lib/importer';
 import { getBase, getTxns } from './derived';
-import { backend } from './lib/backend';
+import { openFolder } from './budgets';
 import { titleCase } from './lib/text';
 import { onlyInFile } from './lib/derive';
 
@@ -269,12 +269,12 @@ export interface ImportJobCommit {
 export async function commitImport(jobs: ImportJobCommit[]) {
   const results: { job: ImportJobCommit; name: string; existed: boolean }[] = [];
   try {
-    for (const job of jobs) results.push({ job, ...(await backend.addStatement(job.fileName, job.text)) });
+    for (const job of jobs) results.push({ job, ...(await openFolder().addStatement(job.fileName, job.text)) });
   } catch (e) {
     toast({ tone: 'warn', message: `Couldn't save the statement: ${(e as Error).message}` });
     return;
   }
-  const statements = await backend.listStatements();
+  const statements = await openFolder().listStatements();
   const now = Date.now();
   const s = getState();
   const paymentIds: string[] = [];
@@ -335,14 +335,14 @@ export function statementRemovalImpact(name: string): { ids: string[]; kept: num
 }
 
 /**
- * Remove a statement file (moved to data/statements/.trash). Transactions that only this file
+ * Remove a statement file (moved to the statements .trash folder). Transactions that only this file
  * provided are gone for good: their sorting, edits, notes and splits are deleted too, so a later
  * re-import starts them unsorted.
  */
 export async function removeStatement(name: string) {
   const { ids } = statementRemovalImpact(name);
   try {
-    await backend.removeStatement(name);
+    await openFolder().removeStatement(name);
   } catch (e) {
     toast({ tone: 'warn', message: `Couldn't remove ${name}: ${(e as Error).message}` });
     return;
@@ -363,14 +363,14 @@ export async function removeStatement(name: string) {
     return { ...st, files, meta, splits };
   });
   const n = ids.length;
-  toast({ message: `Removed ${name}${n ? ` and ${n} transaction${n === 1 ? '' : 's'}` : ''} (kept a copy of the file in data/statements/.trash)` });
+  toast({ message: `Removed ${name}${n ? ` and ${n} transaction${n === 1 ? '' : 's'}` : ''} (kept a copy in the statements .trash folder)` });
 }
 
-/** Re-read the statements folder; called on focus so files dropped into data/statements show up. */
+/** Re-read the statements folder; from the Rescan button on the Statements tab. */
 let lastSig = '';
 export async function refreshStatements(quiet = true) {
   try {
-    const statements = await backend.listStatements();
+    const statements = await openFolder().listStatements();
     const sig = statements.map((f) => `${f.name}:${f.size}:${f.mtime}`).join('|');
     const cur = useStore.getState().statements.map((f) => `${f.name}:${f.size}:${f.mtime}`).join('|');
     lastSig = sig;
@@ -561,13 +561,13 @@ export async function restoreBackup(state: AppState, statements: StatementFile[]
   const files: AppState['files'] = {};
   for (const f of statements) {
     try {
-      const { name } = await backend.addStatement(f.name, f.text);
+      const { name } = await openFolder().addStatement(f.name, f.text);
       if (state.files[f.name]) files[name] = state.files[f.name];
     } catch {
       /* keep going */
     }
   }
-  useStore.setState({ statements: await backend.listStatements() });
+  useStore.setState({ statements: await openFolder().listStatements() });
   commit('restore backup', () => ({ ...state, files: { ...state.files, ...files } }));
   setUI({ focusId: null, skipped: {} });
 }

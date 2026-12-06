@@ -16,7 +16,9 @@ import {
   trashTxns,
   updateTxn,
 } from '../actions';
-import { backend, downloadFile } from '../lib/backend';
+import { downloadFile } from '../lib/backend';
+import { ask, tell } from '../lib/dialogs';
+import { DataFolderPanel, UpdatePanel } from './Sharing';
 import { normalizeState } from '../lib/defaults';
 import { binLabel } from '../lib/rules';
 import { VoiceSettingsPanel } from './Voice';
@@ -290,6 +292,7 @@ function DataModal() {
   const state = useStore((s) => s.state);
   const restoreRef = useRef<HTMLInputElement>(null);
   const settings = state.settings;
+  const onDisk = useStore((s) => s.platform?.kind !== 'browser');
 
   const exportAll = () => {
     const payload = { app: 'penny-pincher', exportedAt: new Date().toISOString(), state: getState(), statements };
@@ -301,11 +304,11 @@ function DataModal() {
       const json = JSON.parse(await file.text());
       const st: AppState = normalizeState(json.state ?? json);
       const files = Array.isArray(json.statements) ? json.statements : [];
-      if (!confirm(`Replace your current bins, budgets, rules and assignments with this backup${files.length ? ` and add its ${files.length} statement file(s)` : ''}?`)) return;
+      if (!(await ask(`Replace your current bins, budgets, rules and assignments with this backup${files.length ? ` and add its ${files.length} statement file(s)` : ''}?`))) return;
       await restoreBackup(st, files);
       closeModal();
     } catch (e) {
-      alert(`Couldn't read that backup: ${(e as Error).message}`);
+      await tell(`Couldn't read that backup: ${(e as Error).message}`);
     }
   };
 
@@ -346,6 +349,8 @@ function DataModal() {
         </label>
       </section>
       <VoiceSettingsPanel />
+      <DataFolderPanel />
+      <UpdatePanel />
       <section>
         <h3>Backup</h3>
         <div className="row-gap">
@@ -355,7 +360,7 @@ function DataModal() {
           <button className="btn" onClick={() => restoreRef.current?.click()}>
             Restore…
           </button>
-          {backend.kind === 'server' && <span className="muted">The server also keeps a daily copy in data/backups.</span>}
+          {onDisk && <span className="muted">Each computer also keeps daily copies in the budget's backups folder (the last week, then weekly and monthly for a year).</span>}
         </div>
         <input
           ref={restoreRef}

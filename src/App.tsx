@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useStore, setUI, undo, redo, openModal, closeModal, setMonth } from './store';
 import { Header } from './components/Header';
+import { UpdateBanner } from './components/Sharing';
 import { Setup } from './components/Setup';
 import { SortView } from './components/SortView';
 import { LedgerView } from './components/LedgerView';
@@ -89,6 +90,7 @@ export function App() {
   return (
     <div className="app">
       <Header />
+      <UpdateBanner />
       <main key={view} className={`main view-${view}`}>
         {view === 'sort' && <SortView />}
         {view === 'ledger' && <LedgerView />}

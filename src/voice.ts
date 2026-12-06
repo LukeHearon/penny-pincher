@@ -10,6 +10,7 @@ import { binLive } from './lib/budget';
 import { buildPhrases, choiceTargets, decide, findWake, pickPart, voiceTargets, type RecognizeResult, type VoiceSettings, type VoiceTarget } from './lib/voice';
 import { amountLabel, parseSpokenSplit, type SplitSpec } from './lib/quicksplit';
 import { FRAME, RATE, Segmenter, concat, pcmBase64 } from './lib/vad';
+import { isApp } from './lib/backend';
 
 export type VoiceStatus = 'off' | 'starting' | 'ready' | 'recording' | 'hearing' | 'thinking' | 'error';
 
@@ -123,11 +124,24 @@ function onFrame(f: Float32Array) {
   for (const u of done) void recognize(u.pcm, u.cont);
 }
 
+const NO_SERVER = 'Voice needs the local server (npm start).';
+
+/** The voice helper's status from the local server. The desktop app has no voice helper yet. */
+export async function voiceStatus(): Promise<{ available: boolean; reason?: string; models?: { file: string; mb: number }[]; whisperDir?: string }> {
+  if (isApp()) return { available: false, reason: 'Voice works in the browser version (npm start), not in the desktop app yet.', models: [], whisperDir: '' };
+  try {
+    const r = await fetch('api/voice/status', { cache: 'no-store', headers: { 'x-penny': '1' } });
+    return r.ok ? await r.json() : { available: false, reason: NO_SERVER, models: [], whisperDir: '' };
+  } catch {
+    return { available: false, reason: NO_SERVER, models: [], whisperDir: '' };
+  }
+}
+
 export async function startVoice() {
   if (ctx) return;
   useVoice.setState({ status: 'starting', error: null });
   try {
-    const st = await fetch('api/voice/status', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : { available: false, reason: 'Voice needs the local server (npm start).' }));
+    const st = await voiceStatus();
     if (!st.available) throw new Error(st.reason || 'Voice is not available');
     stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     // The browser resamples the microphone to 16 kHz for us.
@@ -148,7 +162,7 @@ export async function startVoice() {
     seg = null;
     useVoice.setState({ status: 'ready' });
     // Load the model now, so the first utterance isn't slow.
-    void fetch('api/voice/recognize', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pcm: '', phrases: [], model: settings().model }) }).catch(() => {});
+    void fetch('api/voice/recognize', { method: 'POST', headers: { 'content-type': 'application/json', 'x-penny': '1' }, body: JSON.stringify({ pcm: '', phrases: [], model: settings().model }) }).catch(() => {});
   } catch (e) {
     stopVoice();
     useVoice.setState({ status: 'error', error: (e as Error).message || String(e) });
@@ -189,7 +203,7 @@ export function pushEnd() {
 // ---------- Recognition ----------
 
 async function ask(body: object): Promise<RecognizeResult & { ms?: { full: number; score: number } }> {
-  const res = await fetch('api/voice/recognize', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const res = await fetch('api/voice/recognize', { method: 'POST', headers: { 'content-type': 'application/json', 'x-penny': '1' }, body: JSON.stringify(body) });
   const json = await res.json();
   if (!res.ok || json.error) throw new Error(json.error || res.statusText);
   return json;

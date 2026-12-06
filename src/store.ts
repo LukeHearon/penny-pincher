@@ -61,6 +61,11 @@ export interface Store {
   history: HistoryEntry[];
   future: HistoryEntry[];
   ui: UIState;
+  /** Set when another computer saved with a newer app: nothing is saved until this one updates. */
+  readOnly: string | null;
+  /** Computers with a copy of the open budget (device ids). */
+  devices: string[];
+  platform: { kind: 'app' | 'server' | 'browser'; dataDir: string; canMoveData: boolean; device: string } | null;
 }
 
 const viewFromHash = (): View => {
@@ -77,6 +82,9 @@ export const useStore = create<Store>(() => ({
   statements: [],
   history: [],
   future: [],
+  readOnly: null,
+  devices: [],
+  platform: null,
   ui: {
     month: currentMonth(),
     monthDir: 1,
@@ -113,6 +121,10 @@ export function commit(
   opts: { coalesce?: string; focusId?: string } = {},
 ): AppState {
   const s = useStore.getState();
+  if (s.readOnly) {
+    toast({ tone: 'warn', message: 'Update the app to make changes: this budget was saved by a newer version.', timeout: 3000 });
+    return s.state;
+  }
   const next = fn(s.state);
   if (next === s.state) return next;
   const now = Date.now();
@@ -141,6 +153,7 @@ export function dismissToast(id: number) {
 
 export function undo() {
   const s = useStore.getState();
+  if (s.readOnly) return;
   const top = s.history[s.history.length - 1];
   if (!top) {
     toast({ message: 'Nothing to undo', timeout: 1500 });
@@ -158,6 +171,7 @@ export function undo() {
 
 export function redo() {
   const s = useStore.getState();
+  if (s.readOnly) return;
   const top = s.future[s.future.length - 1];
   if (!top) return;
   useStore.setState({

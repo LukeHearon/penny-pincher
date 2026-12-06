@@ -6,7 +6,7 @@ import { allFormats, type FileReport } from '../lib/derive';
 import { monthLabel, monthRange } from '../lib/dates';
 import { removeStatement, statementRemovalImpact, refreshStatements, deleteFormat, setFileFormat } from '../actions';
 import { budgetDir } from '../budgets';
-import { backend } from '../lib/backend';
+import { ask } from '../lib/dialogs';
 
 interface Count {
   total: number;
@@ -77,6 +77,7 @@ export function StatementsView() {
     );
   }
 
+  const onDisk = useStore((s) => s.platform?.kind !== 'browser');
   return (
     <div className="page st-page">
       <div className="toolbar st-toolbar">
@@ -85,11 +86,11 @@ export function StatementsView() {
           {reports.length} file{reports.length === 1 ? '' : 's'} · {cardCount} card{cardCount === 1 ? '' : 's'}
         </span>
         <span className="muted mono st-path" data-tip="Add, edit or remove CSVs here; the app re-reads them when you come back to it.">
-          {backend.kind === 'server' ? `${budgetDir()}/statements` : 'Stored in this browser'}
+          {onDisk ? `${budgetDir()}/statements` : 'Stored in this browser'}
         </span>
         <span className="grow" />
         <input className="search" placeholder="Search files, cards, formats" value={query} onChange={(e) => setQuery(e.target.value)} />
-        {backend.kind === 'server' && (
+        {onDisk && (
           <button className="btn" onClick={() => void refreshStatements(false)}>
             Rescan
           </button>
@@ -326,7 +327,9 @@ function FileRow({ r, count }: { r: FileReport; count?: Count }) {
               (kept ? `, including how ${kept} of them ${kept === 1 ? 'was' : 'were'} sorted, edited or split.` : '.') +
               ' Importing the file again brings them back unsorted.'
             : `Remove ${label}? Every transaction in it is also in another file, so nothing is deleted.`;
-          if (confirm(msg)) void removeStatement(r.name);
+          void ask(msg).then((ok) => {
+            if (ok) void removeStatement(r.name);
+          });
         }}
       >
         ×

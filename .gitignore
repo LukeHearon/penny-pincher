@@ -6,3 +6,6 @@ dist/
 coverage/
 data/
 voice/build/
+.penny-local.json
+src-tauri/target/
+src-tauri/gen/

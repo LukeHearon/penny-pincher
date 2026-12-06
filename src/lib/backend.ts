@@ -1,38 +1,115 @@
-import { get, set } from 'idb-keyval';
-import type { AppState, StatementFile } from './types';
+import { get, set, del, keys } from 'idb-keyval';
+import type { FileEntry, FileStore } from './files';
 
-export interface BudgetInfo {
-  id: string;
-  name: string;
-  createdAt: number;
-}
+export type { BudgetInfo } from './storage';
 
-export interface BudgetIndex {
-  budgets: BudgetInfo[];
-  lastOpened: string | null;
+/** Settings that belong to this installation, not to the shared data folder. */
+export interface LocalConfig {
+  /** This installation's id: its state file is state.<device>.json. */
+  device?: string;
+  /** The data folder, when it isn't the default. */
+  dataDir?: string | null;
+  lastOpened?: string;
 }
 
 /**
- * Where data lives. Normally the local server (data/ folder in the project). If the UI is opened
- * without the server (e.g. dist/ served statically) it falls back to browser storage.
- * Every budget has its own state and statement files; `use(id)` picks the open one.
+ * Where the app runs and where its data folder is:
+ * - 'app': the desktop app (Tauri); files go through Rust commands.
+ * - 'server': the local Node server (npm start / npm run dev) and its file API.
+ * - 'browser': no server; files live in IndexedDB.
  */
-export interface Backend {
-  kind: 'server' | 'browser';
-  dataDir?: string;
-  budgetId: string | null;
-  use(id: string): void;
-  index(): Promise<BudgetIndex>;
-  createBudget(state: AppState): Promise<string>;
-  setLastOpened(id: string): Promise<void>;
-  load(): Promise<{ state: unknown; statements: StatementFile[] }>;
-  saveState(state: AppState): Promise<void>;
-  listStatements(): Promise<StatementFile[]>;
-  addStatement(name: string, text: string): Promise<{ name: string; existed: boolean }>;
-  removeStatement(name: string): Promise<void>;
+export interface Platform {
+  kind: 'app' | 'server' | 'browser';
+  files: FileStore;
+  /** The data folder's path, for display. */
+  dataDir: string;
+  /** False when the folder is fixed (PENNY_DATA_DIR, or browser storage). */
+  canMoveData: boolean;
+  /** The computer's name, for the device id. */
+  host: string;
+  config: LocalConfig;
+  setConfig(patch: Partial<LocalConfig>): Promise<void>;
+  /** A file store for another folder (to copy data there before switching to it). */
+  storeAt(dir: string): FileStore;
+  /** Uses another data folder from now on. Null goes back to the default. */
+  setDataDir(dir: string | null): Promise<void>;
+  /** A native folder picker, where there is one. */
+  pickFolder?(): Promise<string | null>;
 }
 
-async function json<T>(res: Response): Promise<T> {
+// ---------------------------------------------------------------------------
+// Desktop app (Tauri)
+// ---------------------------------------------------------------------------
+
+type Invoke = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
+
+export const isApp = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+
+async function tauriInvoke(): Promise<Invoke> {
+  const { invoke } = await import('@tauri-apps/api/core');
+  return invoke as Invoke;
+}
+
+class InvokeFiles implements FileStore {
+  constructor(
+    private invoke: Invoke,
+    private root: string | null,
+  ) {}
+  list(path: string) {
+    return this.invoke<FileEntry[]>('fs_list', { root: this.root, path });
+  }
+  read(path: string) {
+    return this.invoke<string | null>('fs_read', { root: this.root, path });
+  }
+  write(path: string, text: string) {
+    return this.invoke<void>('fs_write', { root: this.root, path, text });
+  }
+  move(from: string, to: string) {
+    return this.invoke<void>('fs_move', { root: this.root, from, to });
+  }
+  remove(path: string) {
+    return this.invoke<void>('fs_remove', { root: this.root, path });
+  }
+}
+
+interface AppInfo {
+  config: LocalConfig;
+  host: string;
+  dataDir: string;
+  version: string;
+}
+
+async function appPlatform(): Promise<Platform> {
+  const invoke = await tauriInvoke();
+  const info = await invoke<AppInfo>('app_info');
+  const p: Platform = {
+    kind: 'app',
+    files: new InvokeFiles(invoke, null),
+    dataDir: info.dataDir,
+    canMoveData: true,
+    host: info.host,
+    config: info.config,
+    async setConfig(patch) {
+      p.config = await invoke<LocalConfig>('local_set', { patch });
+    },
+    storeAt: (dir) => new InvokeFiles(invoke, dir),
+    async setDataDir(dir) {
+      p.config = await invoke<LocalConfig>('local_set', { patch: { dataDir: dir } });
+      p.dataDir = (await invoke<AppInfo>('app_info')).dataDir;
+    },
+    pickFolder: () => invoke<string | null>('pick_folder'),
+  };
+  return p;
+}
+
+// ---------------------------------------------------------------------------
+// Local server (server/api.mjs)
+// ---------------------------------------------------------------------------
+
+/** Every request carries this header. A web page from another site can't add it without asking first, and the server never says yes. */
+const HEADERS = { 'x-penny': '1' };
+
+async function check(res: Response): Promise<Response> {
   if (!res.ok) {
     let msg = `${res.status} ${res.statusText}`;
     try {
@@ -42,148 +119,171 @@ async function json<T>(res: Response): Promise<T> {
     }
     throw new Error(msg);
   }
-  return res.json();
+  return res;
 }
 
-class ServerBackend implements Backend {
-  kind = 'server' as const;
-  budgetId: string | null = null;
-  constructor(public dataDir?: string) {}
-  use(id: string) {
-    this.budgetId = id;
+export class HttpFiles implements FileStore {
+  constructor(private root: string | null) {}
+  private url(op: string, q: Record<string, string>) {
+    const p = new URLSearchParams(q);
+    if (this.root) p.set('root', this.root);
+    return `api/fs/${op}?${p}`;
   }
-  private get base() {
-    if (!this.budgetId) throw new Error('No budget open');
-    return `api/b/${encodeURIComponent(this.budgetId)}/`;
+  async list(path: string) {
+    return (await check(await fetch(this.url('list', { path }), { cache: 'no-store', headers: HEADERS }))).json();
   }
-  async index() {
-    return json<BudgetIndex>(await fetch('api/budgets', { cache: 'no-store' }));
+  async read(path: string) {
+    const res = await fetch(this.url('read', { path }), { cache: 'no-store', headers: HEADERS });
+    if (res.status === 404) return null;
+    return (await check(res)).text();
   }
-  async createBudget(state: AppState) {
-    const { id } = await json<{ id: string }>(
-      await fetch('api/budgets', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ state }) }),
-    );
-    return id;
+  async write(path: string, text: string) {
+    await check(await fetch(this.url('write', { path }), { method: 'PUT', body: text, headers: HEADERS }));
   }
-  async setLastOpened(id: string) {
-    await json(await fetch('api/budgets/last', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id }) }));
+  async move(from: string, to: string) {
+    await check(await fetch(this.url('move', { from, to }), { method: 'POST', headers: HEADERS }));
   }
-  async load() {
-    return json<{ state: unknown; statements: StatementFile[] }>(await fetch(`${this.base}state`, { cache: 'no-store' }));
-  }
-  async saveState(state: AppState) {
-    await json(
-      await fetch(`${this.base}state`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(state) }),
-    );
-  }
-  stateUrl() {
-    return `${this.base}state`;
-  }
-  async listStatements() {
-    return (await json<{ statements: StatementFile[] }>(await fetch(`${this.base}statements`, { cache: 'no-store' }))).statements;
-  }
-  async addStatement(name: string, text: string) {
-    return json<{ name: string; existed: boolean }>(
-      await fetch(`${this.base}statements?name=${encodeURIComponent(name)}`, { method: 'POST', body: text }),
-    );
-  }
-  async removeStatement(name: string) {
-    await json(await fetch(`${this.base}statements/${encodeURIComponent(name)}`, { method: 'DELETE' }));
+  async remove(path: string) {
+    await check(await fetch(this.url('remove', { path }), { method: 'DELETE', headers: HEADERS }));
   }
 }
 
-const K_INDEX = 'penny-pincher:budgets';
-const LEGACY_STATE = 'penny-pincher:state:v2';
-const LEGACY_FILES = 'penny-pincher:statements:v2';
-
-class BrowserBackend implements Backend {
-  kind = 'browser' as const;
-  budgetId: string | null = null;
-  use(id: string) {
-    this.budgetId = id;
-  }
-  private k(what: 'state' | 'statements') {
-    return `penny-pincher:${this.budgetId}:${what}`;
-  }
-  async index() {
-    let idx = await get<BudgetIndex>(K_INDEX);
-    if (!idx) {
-      idx = { budgets: [], lastOpened: null };
-      const legacy = await get(LEGACY_STATE);
-      if (legacy) {
-        await set('penny-pincher:main:state', legacy);
-        await set('penny-pincher:main:statements', (await get(LEGACY_FILES)) ?? []);
-        idx = { budgets: [{ id: 'main', name: 'Budget', createdAt: Date.now() }], lastOpened: 'main' };
-      }
-      await set(K_INDEX, idx);
-    }
-    return idx;
-  }
-  async createBudget(state: AppState) {
-    const idx = await this.index();
-    const id = `b-${Date.now().toString(36)}`;
-    await set(`penny-pincher:${id}:state`, state);
-    await set(K_INDEX, { budgets: [...idx.budgets, { id, name: state.name, createdAt: Date.now() }], lastOpened: id });
-    return id;
-  }
-  async setLastOpened(id: string) {
-    await set(K_INDEX, { ...(await this.index()), lastOpened: id });
-  }
-  async load() {
-    return { state: (await get(this.k('state'))) ?? null, statements: (await get<StatementFile[]>(this.k('statements'))) ?? [] };
-  }
-  async saveState(state: AppState) {
-    await set(this.k('state'), state);
-    const idx = await this.index();
-    const entry = idx.budgets.find((b) => b.id === this.budgetId);
-    if (entry && entry.name !== state.name) await set(K_INDEX, { ...idx, budgets: idx.budgets.map((b) => (b === entry ? { ...b, name: state.name } : b)) });
-  }
-  async listStatements() {
-    return (await get<StatementFile[]>(this.k('statements'))) ?? [];
-  }
-  async addStatement(name: string, text: string) {
-    const files = await this.listStatements();
-    const same = files.find((f) => f.text.trim() === text.trim());
-    if (same) return { name: same.name, existed: true };
-    let n = name;
-    for (let i = 2; files.some((f) => f.name === n); i++) n = name.replace(/(\.\w+)?$/, ` (${i})$1`);
-    await set(this.k('statements'), [...files, { name: n, text, size: text.length, mtime: Date.now() }]);
-    return { name: n, existed: false };
-  }
-  async removeStatement(name: string) {
-    await set(this.k('statements'), (await this.listStatements()).filter((f) => f.name !== name));
-  }
+interface ServerInfo {
+  config: LocalConfig;
+  host: string;
+  dataDir: string;
+  fixed: boolean;
 }
 
-export let backend: Backend = new BrowserBackend();
-
-/** Connect to the server if it's there, otherwise use browser storage. Returns the budget list. */
-export async function connect(): Promise<BudgetIndex> {
+async function serverPlatform(): Promise<Platform | null> {
+  let info: ServerInfo;
   try {
-    const res = await fetch('api/budgets', { cache: 'no-store' });
-    if (res.ok && (res.headers.get('content-type') || '').includes('json')) {
-      const body = (await res.json()) as BudgetIndex & { dataDir?: string };
-      backend = new ServerBackend(body.dataDir);
-      return { budgets: body.budgets, lastOpened: body.lastOpened };
-    }
+    const res = await fetch('api/local', { cache: 'no-store', headers: HEADERS });
+    if (!res.ok || !(res.headers.get('content-type') || '').includes('json')) return null;
+    info = await res.json();
   } catch {
-    /* no server */
+    return null;
   }
-  backend = new BrowserBackend();
+  const put = async (patch: Partial<LocalConfig> & { dataDir?: string | null }) => {
+    const res = await check(await fetch('api/local', { method: 'PUT', body: JSON.stringify(patch), headers: { ...HEADERS, 'content-type': 'application/json' } }));
+    return (await res.json()) as ServerInfo;
+  };
+  const p: Platform = {
+    kind: 'server',
+    files: new HttpFiles(null),
+    dataDir: info.dataDir,
+    canMoveData: !info.fixed,
+    host: info.host,
+    config: info.config,
+    async setConfig(patch) {
+      p.config = (await put(patch)).config;
+    },
+    storeAt: (dir) => new HttpFiles(dir),
+    async setDataDir(dir) {
+      const next = await put({ dataDir: dir });
+      p.config = next.config;
+      p.dataDir = next.dataDir;
+    },
+  };
+  return p;
+}
+
+// ---------------------------------------------------------------------------
+// Browser fallback (IndexedDB)
+// ---------------------------------------------------------------------------
+
+const FS = 'penny-fs:';
+
+class IdbFiles implements FileStore {
+  async list(dir: string) {
+    const prefix = `${FS}${dir ? `${dir.replace(/\/$/, '')}/` : ''}`;
+    const out = new Map<string, FileEntry>();
+    for (const k of await keys()) {
+      if (typeof k !== 'string' || !k.startsWith(prefix)) continue;
+      const rest = k.slice(prefix.length);
+      const slash = rest.indexOf('/');
+      if (slash >= 0) {
+        const name = rest.slice(0, slash);
+        if (!out.has(name)) out.set(name, { name, dir: true, size: 0, mtime: 0 });
+      } else {
+        const f = await get<{ text: string; mtime: number }>(k);
+        if (f) out.set(rest, { name: rest, dir: false, size: f.text.length, mtime: f.mtime });
+      }
+    }
+    return [...out.values()];
+  }
+  async read(path: string) {
+    return (await get<{ text: string }>(FS + path))?.text ?? null;
+  }
+  async write(path: string, text: string) {
+    await set(FS + path, { text, mtime: Date.now() });
+  }
+  async move(from: string, to: string) {
+    const f = await get(FS + from);
+    if (!f) throw new Error(`No such file: ${from}`);
+    await set(FS + to, f);
+    await del(FS + from);
+  }
+  async remove(path: string) {
+    await del(FS + path);
+  }
+}
+
+/** Browser data from before the file layout: budget list plus a state and statements per budget. */
+async function migrateIdb(files: IdbFiles) {
+  const idx = await get<{ budgets: { id: string; createdAt: number }[] }>('penny-pincher:budgets');
+  if (!idx || (await files.list('budgets')).length) return;
+  for (const b of idx.budgets) {
+    const state = await get(`penny-pincher:${b.id}:state`);
+    if (!state) continue;
+    await files.write(`budgets/${b.id}/budget.json`, JSON.stringify({ createdAt: b.createdAt }));
+    await files.write(`budgets/${b.id}/state.json`, JSON.stringify(state));
+    for (const f of (await get<{ name: string; text: string }[]>(`penny-pincher:${b.id}:statements`)) ?? []) {
+      await files.write(`budgets/${b.id}/statements/${f.name}`, f.text);
+    }
+  }
+}
+
+async function browserPlatform(): Promise<Platform> {
+  const files = new IdbFiles();
+  await migrateIdb(files);
   try {
     void navigator.storage?.persist?.();
   } catch {
     /* ignore */
   }
-  return backend.index();
+  const p: Platform = {
+    kind: 'browser',
+    files,
+    dataDir: 'this browser',
+    canMoveData: false,
+    host: 'browser',
+    config: (await get<LocalConfig>('penny-local')) ?? {},
+    async setConfig(patch) {
+      p.config = { ...p.config, ...patch };
+      await set('penny-local', p.config);
+    },
+    storeAt: () => {
+      throw new Error('The browser version keeps its data in the browser.');
+    },
+    async setDataDir() {
+      throw new Error('The browser version keeps its data in the browser.');
+    },
+  };
+  return p;
 }
 
-/** URL to PUT the open budget's state to (for the keepalive save when the page closes). */
-export function stateUrl(): string | null {
-  return backend instanceof ServerBackend && backend.budgetId ? backend.stateUrl() : null;
+export async function connectPlatform(): Promise<Platform> {
+  if (isApp()) return appPlatform();
+  return (await serverPlatform()) ?? browserPlatform();
 }
 
 export function downloadFile(name: string, content: string, type = 'application/json') {
+  if (isApp()) {
+    // The desktop window can't download: ask where to save instead.
+    void tauriInvoke().then((invoke) => invoke('save_file', { name, text: content }));
+    return;
+  }
   const blob = new Blob([content], { type });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');

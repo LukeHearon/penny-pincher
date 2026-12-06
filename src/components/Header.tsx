@@ -7,7 +7,6 @@ import { MonthBrowser } from './MonthBrowser';
 import { openMenu } from './overlays';
 import { openBudget, showSetup } from '../budgets';
 import { budgetDir } from '../budgets';
-import { backend } from '../lib/backend';
 
 const TABS: { id: View; label: string }[] = [
   { id: 'sort', label: 'Sort' },
@@ -21,6 +20,8 @@ export function Header() {
   const view = useStore((s) => s.ui.view);
   const month = useStore((s) => s.ui.month);
   const save = useStore((s) => s.ui.save);
+  const kind = useStore((s) => s.platform?.kind);
+  const readOnly = useStore((s) => s.readOnly);
   const { unsortedByMonth } = useDerived();
   const unsorted = [...unsortedByMonth.values()].reduce((a, b) => a + b, 0);
   const tabsRef = useRef<HTMLElement>(null);
@@ -35,11 +36,15 @@ export function Header() {
         <Logo size={24} />
         <BudgetSwitcher />
         <span
-          className={`save-dot ${save}`}
+          className={`save-dot ${readOnly ? 'error' : save}`}
           data-tip={
-            save === 'error'
-              ? "Couldn't save — is the server running?"
-              : backend.kind === 'server'
+            readOnly
+              ? `Not saving: another computer saved this budget with ${readOnly} of the app. Update to keep working.`
+              : save === 'error'
+              ? kind === 'server'
+                ? "Couldn't save — is the server running?"
+                : "Couldn't save — is the data folder still there?"
+              : kind !== 'browser'
                 ? `${save === 'saving' ? 'Saving…' : 'Saved'}\n${budgetDir()}`
                 : 'Saved in this browser (server not running)'
           }

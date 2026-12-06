@@ -1,5 +1,6 @@
 // `npm start`: builds the UI if it's missing or out of date, then serves it plus the data API.
-// Port comes from $PORT (default 5190). Data lives in ./data (override with $PENNY_DATA_DIR).
+// Port comes from $PORT (default 5190). Data lives in ./data, or the folder chosen in the app
+// (override with $PENNY_DATA_DIR).
 import http from 'node:http';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
@@ -10,7 +11,6 @@ import { createApi } from './api.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dist = path.join(root, 'dist');
 const PORT = Number(process.env.PORT) || 5190;
-const dataDir = path.resolve(process.env.PENNY_DATA_DIR || path.join(root, 'data'));
 
 function newestMtime(p) {
   let newest = 0;
@@ -71,7 +71,7 @@ async function serveStatic(req, res) {
 }
 
 await ensureBuilt();
-const api = createApi({ dataDir });
+const api = createApi({ projectDir: root, envDataDir: process.env.PENNY_DATA_DIR });
 const handler = (req, res) => api(req, res, () => serveStatic(req, res));
 
 // Only listen on loopback: this is personal finance data.
@@ -88,7 +88,6 @@ s6.listen(PORT, '::1');
 servers.push(s6);
 
 console.log(`Penny Pincher running at http://localhost:${PORT}/`);
-console.log(`Data folder: ${dataDir}`);
 const stop = () => {
   servers.forEach((s) => s.close());
   process.exit(0);

@@ -260,7 +260,7 @@ kbd {
 .app {
   height: 100vh;
   display: grid;
-  grid-template-rows: 52px 1fr;
+  grid-template-rows: 52px auto 1fr;
   /* Never wider than the window: a crowded header shrinks instead of widening every page. */
   grid-template-columns: minmax(0, 1fr);
 }
@@ -3618,4 +3618,28 @@ body.is-dragging .new-bin {
   display: flex;
   gap: 8px;
   align-items: center;
+}
+
+/* An update is ready, or the budget is read-only until this app updates. */
+.update-banner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 6px 16px;
+  font-size: 13px;
+  background: var(--panel2);
+  border-bottom: 1px solid var(--line2);
+}
+.update-banner.warn {
+  background: #3a1d24;
+  border-bottom-color: #de4968;
+}
+.data-path {
+  padding: 6px 8px;
+  margin: 6px 0;
+  background: var(--panel2);
+  border-radius: 6px;
+  word-break: break-all;
+  font-size: 12px;
 }
