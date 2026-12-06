@@ -3,6 +3,7 @@
  * receipt in CardFace (src/styles/receipt.css): 168 × 264, thermal paper, monospace ink.
  */
 import { vendorOf, effectiveCategory } from './rules';
+import { weekdayOrdinal } from './dates';
 import type { Txn } from './types';
 
 export const RW = 168;
@@ -12,6 +13,17 @@ const INK = 'rgba(43,42,46,0.88)';
 const FONT = "ui-monospace, 'SF Mono', Menlo, monospace";
 
 type Info = Pick<Txn, 'description' | 'amount' | 'date'> & Partial<Pick<Txn, 'account' | 'type' | 'category' | 'myCategory' | 'source'>>;
+
+/**
+ * What kind of line this is, when it is not a plain card purchase: the statement's type
+ * ("Return", "Fee"; "Sale" is the default and is left out) or where the line came from.
+ */
+export function receiptTag(t: Pick<Txn, 'type'> & Partial<Pick<Txn, 'source'>>): string {
+  if (t.source === 'manual') return 'Custom';
+  if (t.source === 'recurring') return '↻ Recurring';
+  if (t.source === 'split') return 'Split';
+  return t.type && t.type.toLowerCase() !== 'sale' ? t.type : '';
+}
 
 const amountText = (c: number) =>
   (c < 0 ? '+' : '') + (Math.abs(c) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -96,16 +108,7 @@ export function receiptTexture(info: Info | null, seed = 0): HTMLCanvasElement {
   g.textAlign = 'center';
   g.fillText(fit(g, vendor.toUpperCase(), inner), RW / 2, 23);
   g.font = `400 10px ${FONT}`;
-  const sub = info
-    ? info.source === 'manual'
-      ? 'CUSTOM'
-      : info.source === 'recurring'
-        ? '↻ RECURRING'
-        : info.source === 'split'
-          ? 'SPLIT'
-          : [info.account, info.type].filter(Boolean).join(' · ')
-    : 'CARD ···· 4821';
-  g.fillText(fit(g, (sub || '').toUpperCase(), inner), RW / 2, 40.5);
+  g.fillText(info ? weekdayOrdinal(info.date).toUpperCase() : 'FRIDAY, 14TH', RW / 2, 40.5);
   rule(g, 54);
 
   g.textAlign = 'left';
@@ -117,28 +120,11 @@ export function receiptTexture(info: Info | null, seed = 0): HTMLCanvasElement {
     y += 14;
   }
   const cat = info ? effectiveCategory(info as Txn) : 'MERCHANDISE';
+  const meta = [cat, info ? receiptTag(info) : ''].filter(Boolean).join(' · ');
   y += 3;
-  if (cat) g.fillText(fit(g, cat.toUpperCase(), inner), 12, y + 7);
+  if (meta) g.fillText(fit(g, meta.toUpperCase(), inner), 12, y + 7);
   y += 14 + 7;
-  rule(g, y);
-  y += 1 + 7;
-
-  // The item line: vendor · date · amount.
   const amt = info ? amountText(info.amount) : ['12.40', '5.75', '41.02', '23.99'][seed % 4];
-  const date = info ? `${info.date.slice(5, 7)}/${info.date.slice(8, 10)}` : '03/14';
-  g.font = `400 11.5px ${FONT}`;
-  const mid = y + 13;
-  g.textAlign = 'right';
-  g.fillText(amt, RW - 12, mid);
-  const aw = g.measureText(amt).width;
-  g.fillStyle = 'rgba(43,42,46,0.62)';
-  const dx = RW - 12 - aw - 7;
-  g.fillText(date, dx, mid);
-  const dw = g.measureText(date).width;
-  g.fillStyle = INK;
-  g.textAlign = 'left';
-  g.fillText(fit(g, vendor.toUpperCase(), dx - dw - 7 - 12), 12, mid);
-  y += 26;
 
   rule(g, y, false);
   rule(g, y + 3, false);

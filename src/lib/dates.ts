@@ -33,6 +33,14 @@ export function dayLabel(date: string): string {
   return dt.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
 }
 
+/** "Friday, 3rd": the weekday and day of the month, for a receipt (the month shows elsewhere). */
+export function weekdayOrdinal(date: string): string {
+  const [y, mo, d] = date.split('-').map(Number);
+  const weekday = new Date(y, mo - 1, d).toLocaleDateString('en-US', { weekday: 'long' });
+  const suffix = d % 100 >= 11 && d % 100 <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][d % 10] ?? 'th');
+  return `${weekday}, ${d}${suffix}`;
+}
+
 export function shortDate(date: string): string {
   const [y, mo, d] = date.split('-').map(Number);
   const dt = new Date(y, mo - 1, d);

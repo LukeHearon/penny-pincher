@@ -8,7 +8,7 @@ import { money, parseEntry, parseMoney } from '../lib/money';
 import { binLabel } from '../lib/rules';
 import { beginDrag, useDrag } from '../drag';
 import { addBin, addRecurring, addTxn, setNote, unfile } from '../actions';
-import { CardFace } from './CardFace';
+import { CardFace, PeekAmount } from './CardFace';
 import { txnMenu } from './menus';
 import { toast, undo } from '../store';
 
@@ -58,7 +58,7 @@ export function BinPeek({
   }, [worldKey]);
 
   return (
-    <Popover anchor={anchor} onClose={close} width={196} className={`peek ${dragging ? 'faded' : ''}`} closeOnOutside={!dragging}>
+    <Popover anchor={anchor} onClose={close} width={256} className={`peek ${dragging ? 'faded' : ''}`} closeOnOutside={!dragging}>
       <div className="peek-head" style={{ '--c': color } as CSSProperties}>
         <span className="peek-name">
           {bin?.icon && <span>{bin.icon} </span>}
@@ -93,8 +93,8 @@ export function BinPeek({
 }
 
 /**
- * One filed receipt. The receipt was crumpled, flattened and folded so only its item line shows
- * (vendor, date, amount). Three panels are clipped from the same receipt: the top flap, the strip
+ * One filed receipt. The receipt was crumpled, flattened and folded so only its name line shows;
+ * the amount floats beside it, outside the paper. Three panels are clipped from the same receipt: the top flap, the strip
  * and the bottom flap. Hovering (after a short pause) springs the flaps open. The open receipt
  * floats (no layout shift) and ignores the pointer, so moving down onto the next row just hands
  * the hover over.
@@ -104,14 +104,14 @@ function PeekRow({ t, colorOf, onNote }: { t: Txn; colorOf: (binId: string | nul
   const ref = useRef<HTMLDivElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
   const [shift, setShift] = useState(0);
-  // Where the item line sits in the receipt, and how tall the receipt is.
-  const [geo, setGeo] = useState({ top: 108, h: 264 });
+  // Where the strip starts in the receipt (centered on the name line), and how tall the receipt is.
+  const [geo, setGeo] = useState({ top: 9, h: 264 });
 
   useLayoutEffect(() => {
     const paper = sheetRef.current?.querySelector<HTMLElement>('.rc-paper');
-    const line = paper?.querySelector<HTMLElement>('.rc-line');
+    const line = paper?.querySelector<HTMLElement>('.rc-vendor');
     if (!paper || !line) return;
-    const top = line.offsetTop;
+    const top = Math.max(0, Math.round(line.offsetTop + line.offsetHeight / 2 - STRIP / 2));
     const h = paper.offsetHeight;
     setGeo((g) => (g.top === top && g.h === h ? g : { top, h }));
   }, [t.description, t.note, t.account, t.type, t.source, t.category, t.myCategory]);
@@ -171,6 +171,7 @@ function PeekRow({ t, colorOf, onNote }: { t: Txn; colorOf: (binId: string | nul
           {sheet(-(geo.top + STRIP))}
         </div>
       </div>
+      <PeekAmount t={t} />
     </div>
   );
 }

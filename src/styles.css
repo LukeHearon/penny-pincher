@@ -1672,7 +1672,8 @@ body.is-dragging .new-bin {
     0 0 0 2px rgba(255, 255, 255, 0.85);
 }
 .row-ghost {
-  /* A folded receipt: just its item line. */
+  /* A folded receipt: just its name line, with the amount beside it. */
+  position: relative;
   height: 100%;
   display: flex;
   align-items: center;
@@ -1683,9 +1684,16 @@ body.is-dragging .new-bin {
   text-transform: uppercase;
   box-shadow: 0 18px 40px -10px rgba(0, 0, 0, 0.9);
 }
-.row-ghost .rc-line {
+.row-ghost .rc-fold {
   flex: 1;
   min-width: 0;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .rg-desc {
   flex: 1;

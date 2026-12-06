@@ -1,10 +1,11 @@
 import { useMemo, type CSSProperties } from 'react';
 import type { Suggestion, Txn } from '../lib/types';
 import { money } from '../lib/money';
-import { shortDate, dayLabel } from '../lib/dates';
+import { shortDate, dayLabel, weekdayOrdinal } from '../lib/dates';
 import { effectiveCategory, vendorOf } from '../lib/rules';
 import { useStore } from '../store';
 import { wrinkleUrl } from '../lib/crumple';
+import { receiptTag } from '../lib/receiptTexture';
 import '../styles/receipt.css';
 
 export function txnTip(t: Txn, extra?: string): string {
@@ -32,19 +33,22 @@ function seedOf(id: string): number {
 
 const noDollar = (c: number) => money(Math.abs(c)).replace('$', '');
 
-/** The item line of a receipt: vendor, date (MM/DD), amount. A filed receipt is folded down to just this. */
-export function ReceiptLine({ t }: { t: Txn }) {
-  const credit = t.amount < 0;
+/**
+ * A filed receipt folded down to its name line (the strip a bin's list shows), as it looks
+ * while dragged. The amount sits beside it, outside the paper.
+ */
+export function FoldedReceipt({ t }: { t: Txn }) {
   return (
-    <div className="rc-line">
-      <span className="rc-v">{vendorOf(t.description) || t.description}</span>
-      <span className="rc-d">{`${t.date.slice(5, 7)}/${t.date.slice(8, 10)}`}</span>
-      <span className="rc-a">
-        {credit && '+'}
-        {noDollar(t.amount)}
-      </span>
-    </div>
+    <>
+      <div className="rc-fold">{vendorOf(t.description) || t.description}</div>
+      <PeekAmount t={t} />
+    </>
   );
+}
+
+/** The amount floating beside a folded receipt. It is app text, not ink on the paper. */
+export function PeekAmount({ t }: { t: Txn }) {
+  return <span className={`pk-amt ${t.amount < 0 ? 'credit' : ''}`}>{t.amount < 0 ? `+${noDollar(t.amount)}` : noDollar(t.amount)}</span>;
 }
 
 /** The face of a transaction card: a thermal-printed receipt (used in the hand, while dragging, and in flight). */
@@ -80,14 +84,13 @@ export function CardFace({
     return [t.description.slice(0, i), t.description.slice(i, i + vendor.length), t.description.slice(i + vendor.length)];
   })();
 
-  const sub =
-    t.source === 'manual' ? 'CUSTOM' : t.source === 'recurring' ? '↻ RECURRING' : t.source === 'split' ? 'SPLIT' : [t.account, t.type].filter(Boolean).join(' · ') || '\u00a0';
+  const tag = receiptTag(t);
 
   return (
     <div className={`card-face ${credit ? 'credit' : ''} ${unfolded ? 'unfolded' : ''}`} style={{ '--s': suggestionColor ?? 'transparent' } as CSSProperties}>
       <div className={`rc-paper ${unfolded ? 'unfolded' : ''}`} style={wr ? ({ '--wr': wr } as CSSProperties) : undefined}>
         <div className="rc-vendor">{vendor || t.description}</div>
-        <div className="rc-sub">{sub}</div>
+        <div className="rc-sub">{weekdayOrdinal(t.date)}</div>
         <div className="rc-rule" />
         <div className="rc-desc">
           {descParts ? (
@@ -100,9 +103,12 @@ export function CardFace({
             t.description
           )}
         </div>
-        <div className="rc-cat">{cat ? <span className={`cf-cat ${catLit ? 'lit' : ''}`}>{cat}</span> : '\u00a0'}</div>
-        <div className="rc-rule" />
-        <ReceiptLine t={t} />
+        <div className="rc-cat">
+          {cat && <span className={`cf-cat ${catLit ? 'lit' : ''}`}>{cat}</span>}
+          {cat && tag && ' · '}
+          {tag}
+          {!cat && !tag && '\u00a0'}
+        </div>
         <div className="rc-dbl" />
         <div className="rc-total">
           <span className={credit ? 'rc-tl' : ''}>{credit ? 'MONEY IN' : 'TOTAL'}</span>

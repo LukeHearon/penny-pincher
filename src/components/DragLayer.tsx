@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react';
 import { useDrag } from '../drag';
-import { CardFace, ReceiptLine } from './CardFace';
+import { CardFace, FoldedReceipt } from './CardFace';
 
 /**
  * The card (or folded receipt) following the pointer while dragging. Once a card starts to
@@ -26,7 +26,7 @@ export function DragLayer() {
           <CardFace t={txn} />
         ) : (
           <div className="row-ghost">
-            <ReceiptLine t={txn} />
+            <FoldedReceipt t={txn} />
           </div>
         )}
       </div>
