@@ -39,26 +39,27 @@ before the first launch.
 
 ## Where your data lives
 
-Everything is stored in `data/` inside the project folder (gitignored). You can keep several
-budgets; each has its own folder:
+Everything is stored in one data folder. By default that's `data/` inside the project (for
+`npm start`) or the app's own folder (for the desktop app). Settings (gear icon) → **Data folder**
+moves it, for example into a synced folder to share budgets (see below). `PENNY_DATA_DIR=/some/path npm start`
+fixes it for one run.
 
 | Path | What |
 | --- | --- |
-| `data/budgets.json` | The list of budgets and the one opened last (the app opens it on launch) |
-| `data/budgets/<id>/statements/*.csv` | Every imported statement, saved as-is, one file per import |
-| `data/budgets/<id>/state.json` | Income, cards, bins, categories, budgets, rules, assignments, notes, splits, recurring items, settings |
-| `data/budgets/<id>/statements/.trash/` | Statements you removed in the app |
-| `data/budgets/<id>/backups/` | One copy of `state.json` per day (the last 30 are kept) |
+| `budgets/<id>/state.<computer>.json` | One computer's copy of the budget: income, cards, bins, categories, budgets, rules, assignments, notes, splits, recurring items, plus that computer's settings |
+| `budgets/<id>/statements/*.csv` | Every imported statement, saved as-is, one file per import |
+| `budgets/<id>/statements/.trash/` | Statements you removed in the app |
+| `budgets/<id>/backups/<computer>/` | Daily copies of that computer's file: the last 7 days, then one a week for 4 weeks, then one a month for a year |
+| `budgets/<id>/budget.json` | When the budget was made |
 
-A data folder from before multiple budgets (`data/state.json`, `data/statements/`) is moved into
-`data/budgets/main/` the first time the server starts.
+Older layouts (`budgets/<id>/state.json`, or `state.json` at the top) are read as they are. The first
+save moves the old file into `backups/state-before-sharing.json`. Which budget was open last, and
+the data folder itself, are kept per computer, outside the data folder.
 
 The statement files are the source of truth for transactions. Every time the app loads (and
 whenever the window regains focus) it re-reads all of them and deduplicates across files, so
 overlapping statements don't double count. You can drop CSV files straight into a budget's `statements/` folder,
 or edit one (for example to fill in your `Category (me)` column), and the app picks up the change.
-
-Use a different folder with `PENNY_DATA_DIR=/some/path npm start`.
 
 Statement files are listed on the **Statements** tab. Removing a file deletes the transactions that no
 other file has, with their sorting, edits and splits (the app asks first and says how many), so
@@ -67,6 +68,45 @@ file, and **Restore…** loads one back.
 
 If the UI is ever opened without the server (for example `dist/` served as static files), it falls
 back to storing everything in the browser's IndexedDB.
+
+## Sharing a budget between computers
+
+Put the data folder in a folder that both computers sync, such as a shared Google Drive folder:
+
+1. Install Google Drive for desktop on both computers. On the computer that didn't create the shared
+   folder, add it to My Drive (drive.google.com → right-click → *Organize → Add shortcut*).
+2. In Finder (or File Explorer), right-click the folder → *Make available offline*.
+3. In Penny Pincher, Settings → **Data folder** → choose that folder. If it's empty, your budgets
+   are copied into it. If it already has budgets, the app opens them.
+
+Each computer writes only its own `state.<computer>.json`, so the sync service never sees two
+computers writing one file. The app reads every computer's file and keeps, item by item, the
+newest version: one bin, one transaction's bin, one month's budget for one bin, and so on. Edits to
+different items always combine; if two people change the same item, the later change wins. The app
+checks the folder every few seconds, so changes from the other computer appear without a reload.
+Settings like sport mode and voice stay per computer. Details: `src/lib/sync.ts`.
+
+If a computer finds a file written by a newer version of the app, it stops saving and asks to update
+(an old version could misread the newer data).
+
+## Desktop app
+
+The desktop app (`src-tauri/`, built with [Tauri](https://tauri.app)) is the same UI with no
+Node, git or terminal needed. It updates itself: when a new release is out, a strip under the header
+offers **Update and restart** (also in Settings → Updates). Voice sorting isn't in the desktop app
+yet; use `npm start` for that.
+
+- `npm run app`: run it in development (needs Rust).
+- `npm run app:build`: build it for this computer.
+- To release: bump `version` in `package.json`, commit, then `git tag v1.2.3 && git push --tags`.
+  `.github/workflows/release.yml` builds the Mac and Windows versions and publishes a GitHub Release,
+  which installed copies pick up. The installer for a new Windows computer is
+  `PennyPincher-Windows.exe` on the release page.
+
+The updater needs the repository's releases to be public, and two repository secrets:
+`TAURI_SIGNING_PRIVATE_KEY` (the contents of `~/.tauri/penny-pincher.key`) and
+`TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (empty). The app only installs updates signed with that key.
+Windows warns once about an unknown publisher on the first install (*More info → Run anyway*).
 
 ## Using it
 
@@ -111,7 +151,7 @@ back to storing everything in the browser's IndexedDB.
   pulls back to make room. **Snap** at the top right puts bins on a grid (turning it on moves every
   bin to the nearest free cell). The balls inside feel the move: shake a full bin and some fly out,
   land on the board, and fly back in once you put the bin down. Right-click a bin → *Arrange bins
-  by category* goes back to the automatic layout. Positions are saved in `state.json` (`layout`)
+  by category* goes back to the automatic layout. Positions are saved in the state file (`layout`)
   and undo like any other change.
 - **Bins keep or pool**: each bin's leftover goes to the general surplus, or (*Rolls over*, ⤵) carries into the same bin next month when the month is rolled over, so it
   here*, ⤵) carries into the same bin next month so it accumulates.

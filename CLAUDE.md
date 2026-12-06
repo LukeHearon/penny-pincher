@@ -11,6 +11,7 @@ README.md explains the features and the data layout. Read it before you change b
 - `npm run dev`: Vite with hot reload on port 5190. The same API middleware serves the real `data/` folder.
 - `npm start`: rebuilds `dist/` if sources are newer, then serves the UI and API from `server/index.mjs`.
 - `npm run check`: typecheck + unit tests. Run it before you finish.
+- `npm run app` / `npm run app:build`: the desktop app (Tauri, `src-tauri/`). Releases: push a `v*` tag.
 - One test: `npx vitest run tests/rules.test.ts -t "name"`.
 
 ## Commits
@@ -24,7 +25,7 @@ and don't mix unrelated changes in one commit. You can commit to the current bra
 - **Sign of amounts.** Amounts are integer cents (`Cents`). A positive amount is a cost. A negative amount is money in.
   The UI turns a typed `+50` into a negative amount (see `src/lib/money.ts`). Savings bins use the same sign.
 - **Transactions are not stored.** They are re-derived from the CSV files in `statements/` on every load and on window focus
-  (`src/lib/derive.ts`). `state.json` stores only `meta` (bin assignment and edits), keyed by transaction id.
+  (`src/lib/derive.ts`). The state file stores only `meta` (bin assignment and edits), keyed by transaction id.
   The id comes from account + date + amount + description + duplicate count. Changes to id building in
   `src/lib/importer.ts` or to card names lose the assignments for every imported transaction.
 - **Every state change goes through `commit()`** in `src/store.ts`, usually from a function in `src/actions.ts`. This keeps undo/redo working.
@@ -32,8 +33,15 @@ and don't mix unrelated changes in one commit. You can commit to the current bra
 - **State schema.** `AppState.version` is 3. `normalizeState()` in `src/lib/defaults.ts` fills in missing fields of an old or
   hand-edited `state.json`, and `migrateSavings` handles files from before version 3. If you add a field, also add it there.
   If you change the meaning of a field, increase the version and add a migration.
-- **Two servers, one API.** `server/api.mjs` is plain ESM. Vite (`vite.config.ts`) and `server/index.mjs` both import it, so it cannot import TypeScript.
-  Without the server, `src/lib/backend.ts` stores data in IndexedDB.
+- **Storage is a dumb file store.** All data logic is TypeScript over a `FileStore` (`src/lib/files.ts`, `src/lib/storage.ts`).
+  Three transports in `src/lib/backend.ts` just move text files: the Node file API (`server/api.mjs`, plain ESM, imported by
+  both Vite and `server/index.mjs`, so it cannot import TypeScript), the desktop app's Rust commands (`src-tauri/src/lib.rs`),
+  and IndexedDB when there is no server. Keep the Node and Rust file APIs in step.
+- **Each computer has its own state file.** `budgets/<id>/state.<device>.json`, merged item by item with per-item clocks
+  (`src/lib/sync.ts`). Saving stamps what changed since the last save or merge (`src/budgets.ts`); the app polls the folder
+  and merges other computers' files. A new top-level field of `AppState` must be added to the lists at the top of `sync.ts`,
+  or it merges as one whole value. `settings` are per computer and never merged. A file with a `version` above
+  `FORMAT_VERSION` makes the app read-only until it updates.
 - **The visuals are canvas-heavy.** Receipt cards are drawn to a canvas (`src/lib/receiptTexture.ts`). A mesh crumples them
   into balls (`src/lib/crumple.ts`, `src/paper.ts`). Dragging is in `src/drag.ts`, throwing and aim assist in `src/fx.ts`,
   and sport-mode physics in `src/sport.ts`; a ball in the hand or in flight is drawn in 2D on the paper canvas.
@@ -47,8 +55,9 @@ and don't mix unrelated changes in one commit. You can commit to the current bra
 - **Bin layout.** Until a bin is dragged, `Board.tsx` lays bins out by category with CSS zoom (`useFitZoom`). Once
   `state.layout` has positions, it switches to absolute positions under a camera transform (`fitCamera` in `src/lib/layout.ts`).
   Moving a bin jolts its balls (`src/spill.ts` → `shove` in `pile.ts`); balls that fly out are 2D sprites until they drop back in.
-- **Data is real.** `data/` holds the user's real budgets (gitignored). Never use it for experiments.
-  Use `PENNY_DATA_DIR=/some/tmp npm run dev` instead.
+- **Data is real.** `data/` (or the folder in `.penny-local.json`, possibly a shared Google Drive folder) holds the user's
+  real budgets. Never use it for experiments. Use `PENNY_DATA_DIR=/some/tmp npm run dev` instead. The desktop app keeps its
+  settings in `~/Library/Application Support/com.lukehearon.pennypincher/config.json`.
 - **Voice.** `voice/penny-voice.cpp` is a C++ helper linked against `../whisper.cpp`; `server/voice.mjs` builds it
   on first use (or when the source is newer) and runs one process per model, speaking JSON lines over stdin/stdout.
   It returns a log probability per phrase plus a free transcript; `src/lib/voice.ts` (`decide`) turns that into a bin.
