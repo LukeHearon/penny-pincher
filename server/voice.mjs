@@ -175,9 +175,13 @@ function startHelper(model) {
   };
 }
 
+/** How long a model that failed to run is left alone before it is tried again. */
+const RETRY_MS = 5 * 60 * 1000;
+
 export function createVoiceApi() {
   let helper = null;
   let idle = null;
+  const failedUntil = new Map();
 
   /** Models that can run now, best first, and the reasons the others can't. */
   async function inventory() {
@@ -233,9 +237,11 @@ export function createVoiceApi() {
 
   async function recognize(body) {
     const inv = await inventory();
-    const model = pick(inv.models, body.model);
+    const asked = body.model && inv.models.some((m) => m.file === body.model);
+    // Models that just failed to run wait a while, unless one was asked for by name.
+    const usable = asked ? inv.models : inv.models.filter((m) => (failedUntil.get(m.file) ?? 0) < Date.now());
+    const model = pick(usable.length ? usable : inv.models, body.model);
     if (!model) throw Object.assign(new Error('No speech model available'), { status: 503 });
-    const h = await getHelper(model, inv.tdir);
     const seconds = body.pcm ? (body.pcm.length * 3) / 4 / 32000 : 0;
     const req = {
       id: Date.now(),
@@ -251,9 +257,25 @@ export function createVoiceApi() {
       audioCtx: seconds <= 7 ? 384 : 0,
       maxTokens: Math.min(64, Math.ceil(seconds * 6) + 8),
     };
-    const res = await h.ask(req);
-    if (res.error) throw new Error(res.error);
-    return { ...res, model: model.file, engine: model.engine };
+    // A helper that can't start or dies (a model that won't load, a failed build) falls back to the other
+    // engine, unless a model was asked for by name. A request the helper refused ("audio too short") doesn't.
+    const order = asked ? [model] : [model, ...usable.filter((m) => m.engine !== model.engine).slice(0, 1)];
+    let failure;
+    for (const m of order) {
+      let res;
+      try {
+        res = await (await getHelper(m, inv.tdir)).ask(req);
+      } catch (e) {
+        failure = e;
+        failedUntil.set(m.file, Date.now() + RETRY_MS);
+        helper?.child.kill();
+        helper = null;
+        continue;
+      }
+      if (res.error) throw new Error(res.error);
+      return { ...res, model: m.file, engine: m.engine };
+    }
+    throw failure;
   }
 
   return { status, recognize };

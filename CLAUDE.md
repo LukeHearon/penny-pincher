@@ -63,9 +63,15 @@ and don't mix unrelated changes in one commit. You can commit to the current bra
 - **Data is real.** `data/` (or the folder in `.penny-local.json`, possibly a shared Google Drive folder) holds the user's
   real budgets. Never use it for experiments. Use `PENNY_DATA_DIR=/some/tmp npm run dev` instead. The desktop app keeps its
   settings in `~/Library/Application Support/com.lukehearon.pennypincher/config.json`.
-- **Voice.** `voice/penny-voice.cpp` is a C++ helper linked against `../whisper.cpp`; `server/voice.mjs` builds it
-  on first use (or when the source is newer) and runs one process per model, speaking JSON lines over stdin/stdout.
-  It returns a log probability per phrase plus a free transcript; `src/lib/voice.ts` (`decide`) turns that into a bin.
-  Test the helper with synthesized speech (`say -o x.wav --data-format=LEI16@16000 "Groceries"`), not the real mic.
+- **Voice.** Two C++ helpers speak the same JSON-lines protocol over stdin/stdout, and `server/voice.mjs` builds
+  (on first use, or when the source is newer) and runs the one that owns the chosen model: `voice/penny-cohere.cpp`
+  (Cohere Transcribe 2 through a transcribe.cpp checkout that has `voice/transcribe-scoring.patch` applied; preferred)
+  and `voice/penny-voice.cpp` (linked against `../whisper.cpp`). Each returns a log probability per phrase plus a free
+  transcript; `src/lib/voice.ts` (`decide`) turns that into a bin. `decide` compares a phrase's score with the free
+  transcript's score, so the scale of the scores matters: the Cohere helper tempers them (`PENNY_COHERE_TEMP`,
+  `PENNY_COHERE_BIAS`, tuned with `npm run voice-eval`). Don't change `decide` for one engine; change the helper. The patch
+  is also committed as branch `scoring` in a transcribe.cpp clone; regenerate the patch file after changing the library.
+  The microphone always starts off (`openBudget`). Test helpers with synthesized speech
+  (`say -o x.wav --data-format=LEI16@16000 "Groceries"`) or with clips from `npm run recorder`, not the real mic.
 - **Launcher.** `launcher/tool.json` and `launcher/icon.svg` are the committed launcher config. The Tools launcher only reads
   the gitignored `.tool/` folder, so copy them there to list the app.
