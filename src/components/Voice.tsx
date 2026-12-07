@@ -4,30 +4,46 @@ import { useStore } from '../store';
 import { setSettings } from '../actions';
 import { chooseVoice, level, pushEnd, pushStart, startVoice, stopVoice, useVoice, voiceStatus } from '../voice';
 import { isTypingTarget, keyFromEvent, keyLabel } from '../lib/keys';
-import { SPLIT_WORD, commandOf } from '../lib/voice';
+import { SPLIT_WORD, commandOf, tagWords } from '../lib/voice';
 
 /** How long the live words stay up after the last change. */
 const LIVE_HOLD_MS = 6000;
 
-/** The last few words the app thinks it heard, as a strip above the hand. Older words are dimmer. */
+/** Small icons that float over command words in the live strip. */
+const WORD_ICONS: Record<'undo' | 'skip' | 'trash', JSX.Element> = {
+  undo: <path d="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />,
+  skip: <path d="M5 5l7 7-7 7M13 5l7 7-7 7" />,
+  trash: <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />,
+};
+
+/** The last few words the app thinks it heard, as a strip above the hand. Older words are dimmer; keywords are colored. */
 export function VoiceTicker() {
   const live = useVoice((s) => s.live);
-  const enabled = useStore((s) => s.state.settings.voice.enabled);
+  const v = useStore((s) => s.state.settings.voice);
   const [, tick] = useState(0);
   useEffect(() => {
     if (!live) return;
     const t = window.setTimeout(() => tick((n) => n + 1), Math.max(0, live.at + LIVE_HOLD_MS - Date.now()) + 30);
     return () => window.clearTimeout(t);
   }, [live]);
-  if (!enabled || !live || Date.now() - live.at > LIVE_HOLD_MS) return null;
+  if (!v.enabled || !live || Date.now() - live.at > LIVE_HOLD_MS) return null;
   const n = live.words.length;
+  const tags = tagWords(live.words, v);
   return (
     <div className="voice-ticker" aria-hidden>
-      {live.words.map((w, i) => (
-        <span key={live.base + i} className="vt-word" style={{ opacity: 0.35 + (0.65 * (i + 1)) / n }}>
-          {w}
-        </span>
-      ))}
+      {live.words.map((w, i) => {
+        const tag = tags[i];
+        return (
+          <span key={live.base + i} className={`vt-word ${tag ? `kw kw-${tag}` : ''}`} style={{ opacity: tag ? 1 : 0.35 + (0.65 * (i + 1)) / n }}>
+            {w}
+            {(tag === 'undo' || tag === 'skip' || tag === 'trash') && (
+              <svg className="vt-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
+                {WORD_ICONS[tag]}
+              </svg>
+            )}
+          </span>
+        );
+      })}
     </div>
   );
 }

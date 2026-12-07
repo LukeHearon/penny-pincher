@@ -71,6 +71,41 @@ export const SPLIT_WORD = 'split';
 /** The last `n` words of a transcript, for the live strip. */
 export const lastWords = (text: string, n = 8): string[] => text.split(/\s+/).filter(Boolean).slice(-n);
 
+export type WordTag = 'wake' | 'split' | 'undo' | 'skip' | 'trash';
+
+/**
+ * Which of the words just heard are keywords, for coloring the live strip: the keyword phrase and
+ * "split" (only when listening needs the keyword), and the commands. Same rules as the sorting:
+ * the keyword phrase is matched by sound-alike, "skip" and "undo" count alone, and "trash" counts
+ * only after the keyword when the keyword is needed.
+ */
+export function tagWords(words: string[], v: Pick<VoiceSettings, 'mode' | 'wake' | 'wakePhrase' | 'commands'>): (WordTag | null)[] {
+  const tags: (WordTag | null)[] = words.map(() => null);
+  const norm = words.map(normalize);
+  const keyed = v.mode === 'continuous' && v.wake;
+  let wakeEnd = -1;
+  if (keyed) {
+    const want = normalize(v.wakePhrase);
+    const n = want ? want.split(' ').length : 0;
+    for (let i = 0; n && i + n <= words.length; i++) {
+      if (similarity(norm.slice(i, i + n).join(' '), want) < 0.7) continue;
+      for (let j = i; j < i + n; j++) tags[j] = 'wake';
+      wakeEnd = i + n - 1;
+    }
+    norm.forEach((w, i) => {
+      if (w === SPLIT_WORD && !tags[i]) tags[i] = 'split';
+    });
+  }
+  if (v.commands) {
+    norm.forEach((w, i) => {
+      if (tags[i]) return;
+      if (w === 'undo' || w === 'skip') tags[i] = w;
+      else if (w === 'trash' && (!keyed || (wakeEnd >= 0 && wakeEnd < i))) tags[i] = 'trash';
+    });
+  }
+  return tags;
+}
+
 export const commandOf = (id: string): VoiceCommand | null => (id.startsWith('cmd:') ? (id.slice(4) as VoiceCommand) : null);
 
 /**

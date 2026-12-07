@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildPhrases, choiceTargets, decide, findWake, lastWords, matchTyped, phraseVariants, pickPart, similarity, spokenName, voiceTargets, type VoiceTarget } from '../src/lib/voice';
+import { buildPhrases, choiceTargets, decide, findWake, lastWords, matchTyped, phraseVariants, pickPart, similarity, spokenName, tagWords, voiceTargets, type VoiceTarget } from '../src/lib/voice';
 import type { Bin } from '../src/lib/types';
 
 const bin = (id: string, name: string, voice?: string[]): Bin => ({ id, name, groupId: 'g', budget: 0, kind: 'spend', voice });
@@ -188,5 +188,25 @@ describe('lastWords', () => {
     expect(lastWords('  sort   to groceries ', 8)).toEqual(['sort', 'to', 'groceries']);
     expect(lastWords('a b c d e f g h i j', 8)).toEqual(['c', 'd', 'e', 'f', 'g', 'h', 'i', 'j']);
     expect(lastWords('   ')).toEqual([]);
+  });
+});
+
+describe('tagWords', () => {
+  const keyed = { mode: 'continuous' as const, wake: true, wakePhrase: 'sort to', commands: true };
+  const words = (s: string) => s.split(' ');
+  it('tags the keyword phrase, split, and the commands', () => {
+    expect(tagWords(words('okay sort to groceries'), keyed)).toEqual([null, 'wake', 'wake', null]);
+    expect(tagWords(words('split half to rent'), keyed)).toEqual(['split', null, null, null]);
+    expect(tagWords(words('undo'), keyed)).toEqual(['undo']);
+    expect(tagWords(words('skip it'), keyed)).toEqual(['skip', null]);
+  });
+  it('trash counts only after the keyword when the keyword is needed', () => {
+    expect(tagWords(words('trash'), keyed)).toEqual([null]);
+    expect(tagWords(words('sort to trash'), keyed)).toEqual(['wake', 'wake', 'trash']);
+    expect(tagWords(words('trash'), { ...keyed, wake: false })).toEqual(['trash']);
+  });
+  it('has no keyword or split in push to talk, and no commands when they are off', () => {
+    expect(tagWords(words('sort to split undo'), { ...keyed, mode: 'push' })).toEqual([null, null, null, 'undo']);
+    expect(tagWords(words('undo skip'), { ...keyed, commands: false })).toEqual([null, null]);
   });
 });
