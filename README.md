@@ -168,7 +168,7 @@ Windows warns once about an unknown publisher on the first install (*More info â
 - **Sport mode** (button left of the hand): no aim assist. A card released above the hand (or flicked
   upward) is thrown with your hand's speed and lands wherever physics puts it; a desk fan blows it sideways and
   changes after every throw. A miss bounces and comes back to the hand.
-- **Voice**: the mic button by the hand turns it on. Say a bin's name and the selected card goes
+- **Voice**: the mic button by the hand turns it on (it is always off when the app starts). Say a bin's name and the selected card goes
   there; "trash", "skip" and "undo" work too ("skip" and "undo" without the keyword). Split by
   voice: "half to groceries and half to rent", "30 percent to savings and the rest to fun",
   "20 dollars in gas" (what's left stays in the hand). With the keyword on, start a split with

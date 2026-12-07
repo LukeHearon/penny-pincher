@@ -159,9 +159,12 @@ export async function openBudget(id: string) {
   base = loaded.replica;
   lastTime = Math.max(lastTime, newestTime(base.clock));
   seen = await b.fingerprint();
-  last = base.state; // loading isn't a change to save
+  // The microphone always starts off, whatever it was when the app last closed.
+  const v = base.state.settings.voice;
+  const opened = v.enabled ? { ...base.state, settings: { ...base.state.settings, voice: { ...v, enabled: false } } } : base.state;
+  last = opened; // loading isn't a change to save
   useStore.setState((s) => ({
-    state: base!.state,
+    state: opened,
     statements: loaded.statements,
     budgetId: id,
     readOnly: loaded.newerBy,
