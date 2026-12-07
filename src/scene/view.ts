@@ -28,7 +28,7 @@ export const TOTE: Model = { shape: 'box', topW: 150, topD: 92, floorW: 132, flo
 /** A metal garbage can. */
 export const CAN: Model = { shape: 'round', topW: 104, topD: 104, floorW: 84, floorD: 84, rim: 60, wall: 3, lip: 3 };
 
-/** How steeply the camera looks down (degrees above the horizon). */
+/** How steeply the camera looks down (degrees above the horizon). The room's floor (.floor-boards in styles/room.css) leans back to match. */
 const ELEVATION = 60;
 const FOV = 24;
 const DISTANCE = 560;

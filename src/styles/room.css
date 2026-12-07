@@ -44,20 +44,23 @@
   bottom: 0;
   overflow: hidden;
   background: #4a2c17;
-  perspective: 1700px;
-  perspective-origin: 50% -30%;
 }
-/* The boards, tilted back so they run away toward the wall. */
+/*
+ * The boards, leaned back to match the bins. Each bin's camera looks down at 60° (ELEVATION in
+ * scene/view.ts) from straight in front of that bin, so the bins have no shared vanishing point.
+ * The floor matching them has none either: no perspective, only the 30° lean, which squashes it
+ * vertically by cos 30°. Change both together.
+ */
 .floor-boards {
   position: absolute;
-  left: -70%;
-  right: -70%;
-  bottom: -2%;
-  height: 340%;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: calc(100% / 0.866 + 2px);
   transform-origin: 50% 100%;
-  transform: rotateX(50deg);
+  transform: rotateX(30deg);
   background-image: var(--wood);
-  background-size: 380px auto;
+  background-size: 320px auto;
   background-position: 50% 100%;
 }
 .floor-light {
