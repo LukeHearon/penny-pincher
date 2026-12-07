@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildPhrases, choiceTargets, decide, findWake, matchTyped, phraseVariants, pickPart, similarity, spokenName, voiceTargets, type VoiceTarget } from '../src/lib/voice';
+import { buildPhrases, choiceTargets, decide, findWake, lastWords, matchTyped, phraseVariants, pickPart, similarity, spokenName, voiceTargets, type VoiceTarget } from '../src/lib/voice';
 import type { Bin } from '../src/lib/types';
 
 const bin = (id: string, name: string, voice?: string[]): Bin => ({ id, name, groupId: 'g', budget: 0, kind: 'spend', voice });
@@ -180,5 +180,13 @@ describe('matchTyped', () => {
     expect(matchTyped('tith', targets)).toEqual({ id: 'tithe' });
     expect(matchTyped('jane', targets)).toEqual({ id: 'fb' });
     expect(matchTyped('car', targets)).toHaveProperty('error');
+  });
+});
+
+describe('lastWords', () => {
+  it('keeps the last n words and ignores extra spaces', () => {
+    expect(lastWords('  sort   to groceries ', 8)).toEqual(['sort', 'to', 'groceries']);
+    expect(lastWords('a b c d e f g h i j', 8)).toEqual(['c', 'd', 'e', 'f', 'g', 'h', 'i', 'j']);
+    expect(lastWords('   ')).toEqual([]);
   });
 });

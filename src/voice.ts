@@ -7,7 +7,7 @@
 import { create } from 'zustand';
 import { useStore } from './store';
 import { binLive } from './lib/budget';
-import { buildPhrases, choiceTargets, decide, findWake, pickPart, voiceTargets, type RecognizeResult, type VoiceSettings, type VoiceTarget } from './lib/voice';
+import { SPLIT_WORD, buildPhrases, choiceTargets, decide, findWake, lastWords, pickPart, voiceTargets, type RecognizeResult, type VoiceSettings, type VoiceTarget } from './lib/voice';
 import { amountLabel, parseSpokenSplit, type SplitSpec } from './lib/quicksplit';
 import { FRAME, RATE, Segmenter, concat, pcmBase64 } from './lib/vad';
 import { isApp } from './lib/backend';
@@ -51,9 +51,31 @@ interface VoiceStore {
   pending: number;
   heard: Heard | null;
   choice: Choice | null;
+  /** The last few words the app thinks it heard, shown as a strip while you talk. */
+  live: Live | null;
 }
 
-export const useVoice = create<VoiceStore>(() => ({ status: 'off', error: null, pending: 0, heard: null, choice: null }));
+/** `base` counts the words that scrolled off, so a word keeps its React key while the strip moves. */
+export interface Live {
+  words: string[];
+  base: number;
+  at: number;
+}
+
+export const LIVE_WORDS = 8;
+
+export const useVoice = create<VoiceStore>(() => ({ status: 'off', error: null, pending: 0, heard: null, choice: null, live: null }));
+
+/**
+ * Show what the recognizer thinks was said so far. Call it with the whole text of the current
+ * utterance every time it changes (a streaming partial or the final text). Only the last
+ * LIVE_WORDS words are kept.
+ */
+export function setLive(text: string) {
+  const all = text.trim().split(/\s+/).filter(Boolean);
+  if (!all.length) return useVoice.setState({ live: null });
+  useVoice.setState({ live: { words: lastWords(text, LIVE_WORDS), base: Math.max(0, all.length - LIVE_WORDS), at: Date.now() } });
+}
 
 /** How long a "which one?" waits for its answer. */
 const CHOICE_MS = 8000;
@@ -227,6 +249,7 @@ function recognize(pcm: Float32Array, cont = false): Promise<void> {
 let lastPick: string | null = null;
 
 function show(text: string, result: HeardResult, labels: Record<string, string>, t0: number) {
+  setLive(text);
   useVoice.setState({ heard: { id: ++heardId, text: text.trim(), result, labels, ms: Math.round(performance.now() - t0) } });
 }
 
@@ -289,7 +312,7 @@ async function recognizeNow(pcm: Float32Array, cont: boolean) {
 
   // A split: "half to groceries and half to rent". With a keyword, it starts with "split" or the keyword.
   const sp = parseSpokenSplit(r.text);
-  if (sp && (!wake || sp.before.includes('split') || findWake(r.text, wake))) {
+  if (sp && (!wake || sp.before.includes(SPLIT_WORD) || findWake(r.text, wake))) {
     if (cont && lastPick === 'split') return;
     lastPick = 'split';
     return splitByVoice(sp, r.text, targets, labels, t0, hear);

@@ -3347,10 +3347,111 @@ body.is-dragging .new-bin {
 
 /* ---------- Voice ---------- */
 .voice-box {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 4px;
+}
+.voice-help {
+  position: absolute;
+  top: -4px;
+  right: -10px;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid var(--line2);
+  background: rgba(21, 19, 31, 0.92);
+  color: var(--dim);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+.voice-help:hover,
+.voice-help.on {
+  color: var(--text);
+  border-color: var(--accent);
+}
+.voice-hints {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 12px);
+  z-index: 40;
+  width: 300px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(21, 19, 31, 0.97);
+  border: 1px solid var(--line2);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  font-size: 12.5px;
+  text-align: left;
+  transform: translateX(-30%);
+  animation: voice-pop 0.3s var(--spring) both;
+}
+.voice-hints dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 10px;
+  margin: 0 0 8px;
+}
+.voice-hints dt {
+  color: var(--dim);
+  font-size: 11px;
+  padding-top: 1px;
+}
+.voice-hints dd {
+  margin: 0;
+  grid-column: 2;
+}
+.voice-hints dt + dd {
+  grid-column: 2;
+}
+.vh-note {
+  display: block;
+  color: var(--dim);
+  font-size: 11px;
+}
+.vh-close {
+  display: block;
+  margin-left: auto;
+  padding: 3px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line2);
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+.voice-ticker {
+  position: absolute;
+  left: 50%;
+  top: -86px;
+  z-index: 29;
+  display: flex;
+  gap: 6px;
+  max-width: min(640px, 70vw);
+  padding: 4px 12px;
+  border-radius: 12px;
+  background: rgba(21, 19, 31, 0.7);
+  font-size: 13px;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+.vt-word {
+  animation: vt-in 0.25s ease-out both;
+}
+@keyframes vt-in {
+  from {
+    transform: translateY(4px);
+    opacity: 0;
+  }
 }
 .voice-toggle {
   --lvl: 0;

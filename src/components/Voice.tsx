@@ -4,7 +4,104 @@ import { useStore } from '../store';
 import { setSettings } from '../actions';
 import { chooseVoice, level, pushEnd, pushStart, startVoice, stopVoice, useVoice, voiceStatus } from '../voice';
 import { isTypingTarget, keyFromEvent, keyLabel } from '../lib/keys';
-import { commandOf } from '../lib/voice';
+import { SPLIT_WORD, commandOf } from '../lib/voice';
+
+/** How long the live words stay up after the last change. */
+const LIVE_HOLD_MS = 6000;
+
+/** The last few words the app thinks it heard, as a strip above the hand. Older words are dimmer. */
+export function VoiceTicker() {
+  const live = useVoice((s) => s.live);
+  const enabled = useStore((s) => s.state.settings.voice.enabled);
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (!live) return;
+    const t = window.setTimeout(() => tick((n) => n + 1), Math.max(0, live.at + LIVE_HOLD_MS - Date.now()) + 30);
+    return () => window.clearTimeout(t);
+  }, [live]);
+  if (!enabled || !live || Date.now() - live.at > LIVE_HOLD_MS) return null;
+  const n = live.words.length;
+  return (
+    <div className="voice-ticker" aria-hidden>
+      {live.words.map((w, i) => (
+        <span key={live.base + i} className="vt-word" style={{ opacity: 0.35 + (0.65 * (i + 1)) / n }}>
+          {w}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+let hintShown = false;
+
+/** "What do I say?" A ? by the mic opens a card with the words that work with the current settings. */
+function VoiceHints() {
+  const v = useStore((s) => s.state.settings.voice);
+  const bins = useStore((s) => s.state.bins);
+  const [open, setOpen] = useState(false);
+  const passive = v.mode === 'continuous';
+
+  // The first time listening all the time starts, show the card for a few seconds.
+  useEffect(() => {
+    if (!v.enabled || !passive || hintShown) return;
+    hintShown = true;
+    setOpen(true);
+    const t = window.setTimeout(() => setOpen(false), 9000);
+    return () => window.clearTimeout(t);
+  }, [v.enabled, passive]);
+
+  if (!v.enabled) return null;
+  const bin = bins.find((b) => !b.archived)?.name.toLowerCase() ?? 'groceries';
+  const other = bins.filter((b) => !b.archived)[1]?.name.toLowerCase() ?? 'rent';
+  const key = passive && v.wake ? v.wakePhrase.trim() : '';
+  const say = (rest: string) => `“${key ? `${key} ` : ''}${rest}”`;
+  const split = passive && v.wake ? `“${SPLIT_WORD} half to ${bin} and half to ${other}”` : `“half to ${bin} and half to ${other}”`;
+  return (
+    <>
+      <button className={`voice-help ${open ? 'on' : ''}`} onClick={() => setOpen((o) => !o)} aria-label="What can I say?" data-tip="What can I say?">
+        ?
+      </button>
+      {open && (
+        <div className="voice-hints" role="dialog">
+          <dl>
+            {passive && v.wake && (
+              <>
+                <dt>Keyword</dt>
+                <dd>
+                  <b>{key}</b> before the bin. It can come mid-sentence.
+                </dd>
+              </>
+            )}
+            <dt>Sort</dt>
+            <dd>{say(bin)}</dd>
+            <dt>Split</dt>
+            <dd>
+              {split}
+              {passive && v.wake && <span className="vh-note"> “{key}” works too</span>}
+            </dd>
+            <dd>
+              {say(`30 percent to ${bin} and the rest to ${other}`)}
+            </dd>
+            {v.commands && (
+              <>
+                <dt>Commands</dt>
+                <dd>
+                  {say('trash')} · “skip” · “undo”
+                  {passive && v.wake && <span className="vh-note"> skip and undo need no keyword</span>}
+                </dd>
+              </>
+            )}
+            <dt>Which one?</dt>
+            <dd>Say a word that tells the bins apart, within 8 seconds.</dd>
+          </dl>
+          <button className="vh-close" onClick={() => setOpen(false)}>
+            Got it
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
 
 /** Mic toggle in the bottom bar. While on, the microphone is open and the ring follows its level. */
 export function VoiceControl() {
@@ -94,6 +191,7 @@ export function VoiceControl() {
         <MicIcon />
       </button>
       {caption && <small className="voice-caption">{caption}</small>}
+      <VoiceHints />
     </div>
   );
 }

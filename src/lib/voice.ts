@@ -65,6 +65,12 @@ const COMMAND_WORDS: Record<VoiceCommand, string[]> = {
 };
 const BARE_COMMANDS = new Set<VoiceCommand>(['skip', 'undo']);
 
+/** Said before a split when the keyword is on: "split half to groceries and half to rent". */
+export const SPLIT_WORD = 'split';
+
+/** The last `n` words of a transcript, for the live strip. */
+export const lastWords = (text: string, n = 8): string[] => text.split(/\s+/).filter(Boolean).slice(-n);
+
 export const commandOf = (id: string): VoiceCommand | null => (id.startsWith('cmd:') ? (id.slice(4) as VoiceCommand) : null);
 
 /**

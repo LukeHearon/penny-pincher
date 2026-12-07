@@ -19,7 +19,7 @@ import { isTypingTarget, keyFromEvent } from '../lib/keys';
 import { addMonths, monthLabel } from '../lib/dates';
 import { openMenu } from './overlays';
 import { txnMenu } from './menus';
-import { VoiceBubble, VoiceControl } from './Voice';
+import { VoiceBubble, VoiceControl, VoiceTicker } from './Voice';
 import { onVoice, type VoiceAction } from '../voice';
 import { QuickSplit } from './QuickSplit';
 import { resolveSplit } from '../lib/quicksplit';
@@ -241,6 +241,7 @@ export function SortView() {
         {sport && <Fan />}
       </div>
       <div className="hand-area">
+        <VoiceTicker />
         <VoiceBubble colorOf={colorOf} />
         <div className="hand-side left">
           <SportToggle />
