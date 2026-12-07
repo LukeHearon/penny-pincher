@@ -79,6 +79,14 @@ function VoiceHints() {
       </button>
       {open && (
         <div className="voice-hints" role="dialog">
+          <div className="vh-mode" role="group" aria-label="Listening mode">
+            <button className={!passive ? 'on' : ''} onClick={() => setSettings({ voice: { ...v, mode: 'push' } })}>
+              Hold {keyLabel(v.pushKey)} to talk
+            </button>
+            <button className={passive ? 'on' : ''} onClick={() => setSettings({ voice: { ...v, mode: 'continuous' } })}>
+              Listen all the time
+            </button>
+          </div>
           <dl>
             {passive && v.wake && (
               <>
