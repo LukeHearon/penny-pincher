@@ -13,7 +13,8 @@
     "check": "tsc --noEmit && vitest run",
     "app": "tauri dev",
     "app:build": "tauri build",
-    "sound-levels": "node scripts/sound-levels.mjs"
+    "sound-levels": "node scripts/sound-levels.mjs",
+    "recorder": "node voice/recorder/server.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",

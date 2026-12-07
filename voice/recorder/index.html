@@ -1,0 +1,220 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Penny Pincher voice recorder</title>
+<style>
+  body { font: 16px/1.4 system-ui, sans-serif; background: #171326; color: #ecebf3; margin: 0; padding: 28px; max-width: 760px; margin-inline: auto; }
+  h1 { font-size: 18px; margin: 0 0 14px; }
+  textarea, input, button { font: inherit; }
+  textarea { width: 100%; height: 170px; background: #0f0d1a; color: inherit; border: 1px solid #322e43; border-radius: 8px; padding: 8px; box-sizing: border-box; }
+  button { background: #fb8761; color: #1a1020; border: 0; border-radius: 8px; padding: 8px 16px; font-weight: 650; cursor: pointer; }
+  button:disabled { opacity: .4; cursor: default; }
+  button.ghost { background: transparent; color: #8d88a2; border: 1px solid #322e43; font-weight: 500; }
+  .muted { color: #8d88a2; font-size: 13px; }
+  #cue { margin: 26px 0 8px; padding: 34px 20px; border-radius: 16px; background: #0f0d1a; border: 2px solid #322e43; text-align: center; }
+  #cue.rec { border-color: #de4968; }
+  #kind { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: #8d88a2; }
+  #text { font-size: 34px; margin: 10px 0; font-weight: 650; }
+  #hint { color: #fe9f6d; min-height: 1.4em; }
+  #bar { height: 8px; border-radius: 4px; background: #322e43; margin: 14px 0; overflow: hidden; }
+  #lvl { height: 100%; width: 0; background: #38bdf8; }
+  #prog { height: 4px; background: #322e43; border-radius: 2px; margin-top: 18px; }
+  #prog i { display: block; height: 100%; background: #fb8761; border-radius: 2px; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
+  kbd { background: #322e43; border-radius: 4px; padding: 1px 6px; font-size: 13px; }
+  .hidden { display: none; }
+</style>
+<h1>Voice recorder</h1>
+
+<div id="setup">
+  <p class="muted">Bin names, one per line, as you say them (nicknames and odd names too). The cues are built from these.</p>
+  <textarea id="bins">Rent
+Utilities
+Groceries
+Tithe
+Giving
+Generosity
+Retirement
+Wedding
+Fun Jane
+Fun John
+Gas</textarea>
+  <div class="row">
+    <label>Bins to cover in every phrase style <input id="n" type="number" min="1" max="30" value="6" style="width:60px" /></label>
+    <button id="start">Start</button>
+  </div>
+  <p class="muted">Sit where you normally would when using the app. Speak the way you would when sorting cards. The same microphone settings as the app are used.</p>
+</div>
+
+<div id="run" class="hidden">
+  <div id="cue"><div id="kind"></div><div id="text"></div><div id="hint"></div></div>
+  <div id="bar"><div id="lvl"></div></div>
+  <div class="row">
+    <button id="rec">Record (Space)</button>
+    <button id="back" class="ghost">Redo previous (Backspace)</button>
+    <button id="skip" class="ghost">Skip (S)</button>
+    <span class="muted" id="count"></span>
+  </div>
+  <div id="prog"><i></i></div>
+  <p class="muted">Press <kbd>Space</kbd> to start, say it, <kbd>Space</kbd> again to stop. The clip is saved and the next cue appears. Cues that say "stay quiet" or "make noise" record by themselves for a few seconds.</p>
+  <p class="muted" id="where"></p>
+</div>
+
+<script>
+const RATE = 16000;
+const $ = (id) => document.getElementById(id);
+
+function buildCues(bins, n) {
+  const some = bins.slice(0, n);
+  const cues = [];
+  const add = (kind, text, extra = {}) => cues.push({ kind, text, ...extra });
+  // Bare bin names (push to talk).
+  for (const b of bins) add('bin name', b, { expect: { type: 'sort', bin: b, keyword: false } });
+  // With the keyword.
+  for (const b of some) add('keyword + bin', `sort to ${b}`, { expect: { type: 'sort', bin: b, keyword: true } });
+  some.slice(0, 3).forEach((b) => add('keyword mid-sentence', `okay, so, sort to ${b}`, { expect: { type: 'sort', bin: b, keyword: true } }));
+  some.slice(0, 3).forEach((b) => add('keyword, pause, bin', `sort to … ${b}`, { hint: 'Say "sort to", pause for about a second, then the name.', expect: { type: 'sort', bin: b, keyword: true } }));
+  // Splits.
+  const [a, b, c] = [some[0], some[1] ?? some[0], some[2] ?? some[1] ?? some[0]];
+  add('split', `split half to ${a} and half to ${b}`, { expect: { type: 'split', bins: [a, b] } });
+  add('split', `split 30 percent to ${a} and the rest to ${b}`, { expect: { type: 'split', bins: [a, b] } });
+  add('split', `split 20 dollars in ${c} and the rest in ${a}`, { expect: { type: 'split', bins: [c, a] } });
+  add('split, no keyword', `half to ${a} and half to ${b}`, { expect: { type: 'split', bins: [a, b] } });
+  // Commands.
+  add('command', 'sort to trash', { expect: { type: 'command', command: 'trash', keyword: true } });
+  add('command', 'trash', { expect: { type: 'command', command: 'trash', keyword: false } });
+  add('command', 'skip', { expect: { type: 'command', command: 'skip', keyword: false } });
+  add('command', 'undo', { expect: { type: 'command', command: 'undo', keyword: false } });
+  // Talk that must do nothing.
+  const talk = [
+    'I need to pay the rent this week',
+    "what's for dinner tonight",
+    "I'm sort of tired today",
+    "that's short of what we need",
+    'did you see the game last night',
+    'can you pass me the remote',
+    `I think the ${some[0]} bill is due on Friday`,
+    `we should move some money to ${some[1] ?? some[0]} later`,
+    `to sort out the ${some[2] ?? some[0]} thing, call me`,
+    'okay, so, where was I',
+  ];
+  for (const t of talk) add('talk (should do nothing)', t, { expect: { type: 'nothing' } });
+  // Room sounds.
+  add('stay quiet', '(stay quiet for 5 seconds)', { seconds: 5, expect: { type: 'nothing' } });
+  add('make noise', '(type on the keyboard for 5 seconds)', { seconds: 5, expect: { type: 'nothing' } });
+  add('make noise', '(tap the desk and click a pen for 5 seconds)', { seconds: 5, expect: { type: 'nothing' } });
+  add('make noise', '(run water, clatter dishes, or play music for 5 seconds)', { seconds: 5, expect: { type: 'nothing' } });
+  return cues;
+}
+
+let cues = [], i = 0, session = '', ctx, node, stream, collecting = null, timer = null;
+const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'x';
+
+function wav(chunks) {
+  const len = chunks.reduce((a, c) => a + c.length, 0);
+  const buf = new ArrayBuffer(44 + len * 2);
+  const v = new DataView(buf);
+  const w = (o, s) => [...s].forEach((ch, k) => v.setUint8(o + k, ch.charCodeAt(0)));
+  w(0, 'RIFF'); v.setUint32(4, 36 + len * 2, true); w(8, 'WAVE'); w(12, 'fmt ');
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, RATE, true); v.setUint32(28, RATE * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  w(36, 'data'); v.setUint32(40, len * 2, true);
+  let o = 44;
+  for (const c of chunks) for (let k = 0; k < c.length; k++, o += 2) v.setInt16(o, Math.max(-1, Math.min(1, c[k])) * 32767, true);
+  return buf;
+}
+
+async function openMic() {
+  // The same settings as the app, so the clips sound like what the app hears.
+  stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  ctx = new AudioContext({ sampleRate: RATE });
+  const src = `class Tap extends AudioWorkletProcessor { process(i) { const c = i[0] && i[0][0]; if (c) this.port.postMessage(c.slice(0)); return true; } } registerProcessor('tap', Tap);`;
+  const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
+  await ctx.audioWorklet.addModule(url);
+  node = new AudioWorkletNode(ctx, 'tap');
+  node.port.onmessage = (e) => {
+    let s = 0;
+    for (const x of e.data) s += x * x;
+    $('lvl').style.width = Math.min(100, Math.sqrt(s / e.data.length) * 800) + '%';
+    if (collecting) collecting.push(e.data);
+  };
+  ctx.createMediaStreamSource(stream).connect(node);
+}
+
+function show() {
+  if (i >= cues.length) {
+    $('kind').textContent = 'done';
+    $('text').textContent = 'All recorded. Thank you!';
+    $('hint').textContent = '';
+    $('where').textContent = 'Clips are in voice/recordings/' + session + '/ (with manifest.json).';
+    $('rec').disabled = true;
+    $('prog').firstElementChild.style.width = '100%';
+    return;
+  }
+  const c = cues[i];
+  $('rec').disabled = false;
+  $('kind').textContent = c.kind;
+  $('text').textContent = c.text;
+  $('hint').textContent = c.hint || (c.seconds ? `Records by itself for ${c.seconds} seconds after you press Space.` : '');
+  $('count').textContent = `${i + 1} / ${cues.length}`;
+  $('prog').firstElementChild.style.width = (i / cues.length) * 100 + '%';
+  $('cue').classList.remove('rec');
+  $('rec').textContent = 'Record (Space)';
+}
+
+async function stopAndSave() {
+  clearTimeout(timer);
+  const chunks = collecting;
+  collecting = null;
+  const c = cues[i];
+  const file = `${String(i + 1).padStart(3, '0')}-${slug(c.kind)}-${slug(c.text)}.wav`;
+  $('rec').textContent = 'Saving…';
+  try {
+    const res = await fetch(`/save?session=${session}&file=${file}`, {
+      method: 'POST',
+      headers: { 'x-recorder': '1', 'x-meta': encodeURIComponent(JSON.stringify({ kind: c.kind, text: c.text, expect: c.expect })) },
+      body: wav(chunks),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    i++;
+    show();
+  } catch (e) {
+    $('hint').textContent = 'Could not save: ' + e.message;
+    $('cue').classList.remove('rec');
+    $('rec').textContent = 'Record (Space)';
+  }
+}
+
+function toggle() {
+  if (i >= cues.length) return;
+  if (collecting) return void stopAndSave();
+  collecting = [];
+  $('cue').classList.add('rec');
+  $('rec').textContent = 'Stop (Space)';
+  const c = cues[i];
+  if (c.seconds) timer = setTimeout(() => collecting && stopAndSave(), c.seconds * 1000);
+}
+
+$('start').onclick = async () => {
+  const bins = $('bins').value.split('\n').map((s) => s.trim()).filter(Boolean);
+  if (!bins.length) return;
+  try {
+    await openMic();
+  } catch (e) {
+    return alert('No microphone: ' + e.message);
+  }
+  cues = buildCues(bins, Math.max(1, Number($('n').value) || 6));
+  session = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  $('setup').classList.add('hidden');
+  $('run').classList.remove('hidden');
+  show();
+};
+$('rec').onclick = toggle;
+$('skip').onclick = () => { if (!collecting) { i = Math.min(cues.length, i + 1); show(); } };
+$('back').onclick = () => { if (!collecting) { i = Math.max(0, i - 1); show(); } };
+addEventListener('keydown', (e) => {
+  if ($('run').classList.contains('hidden') || e.target.tagName === 'TEXTAREA') return;
+  if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) toggle(); }
+  else if (e.key === 'Backspace') { e.preventDefault(); $('back').click(); }
+  else if (e.key === 's' || e.key === 'S') $('skip').click();
+});
+</script>
