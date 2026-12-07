@@ -123,6 +123,43 @@ class Tap extends AudioWorkletProcessor {
 registerProcessor('penny-tap', Tap);
 `;
 
+// ---------- Live words ----------
+
+/** A live transcript pass every so often, on the last few seconds only: the strip shows 8 words. */
+const PARTIAL_EVERY_MS = 600;
+const PARTIAL_TAIL_MS = 5000;
+let partialAt = 0;
+let partialBusy = false;
+/** Bumped when an utterance starts or ends, so a late reply for the old one is dropped. */
+let partialGen = 0;
+
+/**
+ * Transcribe the tail of the utterance in progress and show it. One request at a time, and only
+ * while no real command waits for the recognizer, so this never delays a sort. No bin names are
+ * scored: it is a transcript only.
+ */
+function maybePartial(tail: () => Float32Array | null) {
+  const now = performance.now();
+  if (partialBusy || now - partialAt < PARTIAL_EVERY_MS || useVoice.getState().pending) return;
+  const pcm = tail();
+  if (!pcm || pcm.length < RATE * 0.5) return;
+  partialAt = now;
+  partialBusy = true;
+  const gen = partialGen;
+  ask({ pcm: pcmBase64(pcm), phrases: [], textOnly: true, model: settings().model })
+    .then((r) => {
+      if (gen === partialGen && r.noSpeech < 0.6 && r.text.trim()) setLive(r.text);
+    })
+    .catch(() => {})
+    .finally(() => (partialBusy = false));
+}
+
+function newUtterance() {
+  partialGen++;
+  partialAt = 0;
+  useVoice.setState({ live: null });
+}
+
 function onFrame(f: Float32Array) {
   const s = settings();
   if (s.mode === 'push') {
@@ -131,6 +168,8 @@ function onFrame(f: Float32Array) {
     if (recording) {
       recording.push(f);
       if (recording.length > 500) pushEnd(); // 15 s is plenty
+      const rec = recording;
+      maybePartial(() => concat(rec.slice(-Math.round(PARTIAL_TAIL_MS / 30))));
     }
     let e = 0;
     for (let i = 0; i < f.length; i++) e += f[i] * f[i];
@@ -138,8 +177,12 @@ function onFrame(f: Float32Array) {
     return;
   }
   if (!seg) seg = new Segmenter();
+  const was = seg.speaking;
   const done = seg.push(f);
   setLevel(seg.level);
+  if (seg.speaking && !was) newUtterance();
+  if (seg.speaking) maybePartial(() => seg?.tail(PARTIAL_TAIL_MS) ?? null);
+  else if (was) partialGen++; // the utterance ended: its final text arrives from recognize()
   const st = useVoice.getState().status;
   const want = seg.speaking ? 'hearing' : useVoice.getState().pending ? 'thinking' : 'ready';
   if (st !== want && st !== 'error') useVoice.setState({ status: want });
@@ -209,6 +252,7 @@ export function stopVoice() {
 export function pushStart() {
   if (!ctx || recording) return;
   recording = [...pre];
+  newUtterance();
   useVoice.setState({ status: 'recording' });
 }
 
@@ -216,6 +260,7 @@ export function pushEnd() {
   if (!recording) return;
   const frames = recording;
   recording = null;
+  partialGen++;
   useVoice.setState({ status: useVoice.getState().pending ? 'thinking' : 'ready' });
   // Too short to be a word: a tap of the key.
   if (frames.length < 8) return;

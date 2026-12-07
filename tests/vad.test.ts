@@ -49,3 +49,16 @@ describe('Segmenter', () => {
     expect(lens.reduce((a, b) => a + b, 0)).toBeGreaterThan(12300 + 2 * 1900);
   });
 });
+
+describe('Segmenter.tail', () => {
+  it('gives the last part of the utterance in progress, and nothing between utterances', () => {
+    const seg = new Segmenter();
+    expect(seg.tail(1000)).toBeNull();
+    for (const f of audio([[900, false], [2000, true]])) seg.push(f);
+    expect(seg.speaking).toBe(true);
+    const t = seg.tail(1000)!;
+    expect(Math.round((t.length / RATE) * 1000)).toBeCloseTo(1000, -2);
+    for (const f of audio([[1000, false]])) seg.push(f);
+    expect(seg.tail(1000)).toBeNull();
+  });
+});

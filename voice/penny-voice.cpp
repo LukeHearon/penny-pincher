@@ -6,7 +6,8 @@
 //   request: {"id":1, "pcm":"<base64 16 kHz mono int16 LE>", "phrases":["Groceries","Fun Jane"],
 //             "audioCtx":0, "maxTokens":48}
 //   optional: "reuse":true scores against the last utterance again (no pcm), "lead":"words said
-//             before the phrase", "noEnd":true for a phrase that is followed by more speech.
+//             before the phrase", "noEnd":true for a phrase that is followed by more speech,
+//             "textOnly":true for the transcript alone (no scoring).
 //   reply:   {"id":1, "text":" Fun Becky.", "textLogprob":-3.1, "noSpeech":0.01,
 //             "scores":[-14.2, -2.7], "ms":{"full":120,"score":40}}
 //
@@ -225,6 +226,20 @@ int main(int argc, char ** argv) {
                 have_last = true;
             }
             const auto t1 = std::chrono::steady_clock::now();
+
+            // "textOnly": the live transcript while someone is still talking. No scoring.
+            if (req.value("textOnly", false)) {
+                rep["text"] = text;
+                rep["textLogprob"] = nullptr;
+                rep["noSpeech"] = no_speech;
+                rep["scores"] = json::array();
+                rep["decodes"] = 0;
+                rep["reused"] = reuse;
+                rep["ms"] = {{"full", std::chrono::duration_cast<std::chrono::milliseconds>(t1 - t0).count()}, {"score", 0}};
+                std::cout << rep.dump() << "\n";
+                std::cout.flush();
+                continue;
+            }
 
             // Score: the phrases plus the free transcript (last), all from the same forced prefix.
             const auto phrases = req.value("phrases", std::vector<std::string>());

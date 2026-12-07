@@ -119,6 +119,11 @@ export class Segmenter {
     return out;
   }
 
+  /** The last `ms` of the utterance in progress (for a live transcript), or null between utterances. */
+  tail(ms: number): Float32Array | null {
+    return this.cur ? concat(this.cur.slice(-frames(ms))) : null;
+  }
+
   private reset() {
     this.cur = null;
     this.pre = [];
