@@ -140,7 +140,7 @@ export function createApi({ projectDir, envDataDir }) {
     try {
       if (!LOCAL_HOST.test(req.headers.host || '') || req.headers['x-penny'] !== '1') return send(res, 403, { error: 'Forbidden' });
       const route = url.pathname.slice(5);
-      if (route === 'voice/status' && req.method === 'GET') return send(res, 200, await voice.status());
+      if (route === 'voice/status' && req.method === 'GET') return send(res, 200, await voice.status({ warm: url.searchParams.get('warm') === '1', model: url.searchParams.get('model') || undefined }));
       if (route === 'voice/recognize' && req.method === 'POST') {
         return send(res, 200, await voice.recognize(JSON.parse(await readBody(req))));
       }

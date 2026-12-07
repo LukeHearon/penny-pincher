@@ -1,65 +1,130 @@
-// Voice recognition for sorting by voice. Runs voice/build/penny-voice (built against a local
-// whisper.cpp checkout) as a long-lived child process, one per model, and passes requests to it.
-//   GET  /api/voice/status     is voice available, which models are there
-//   POST /api/voice/recognize  {pcm: base64 16 kHz int16, phrases, lead?, reuse?, noEnd?, textOnly?, model?}
-// whisper.cpp is found at $PENNY_WHISPER_DIR, else ../whisper.cpp next to this project.
+// Voice recognition for sorting by voice. Runs a helper as a long-lived child process and passes
+// requests to it. Two engines speak the same protocol (voice/penny-voice.cpp, voice/penny-cohere.cpp):
+//   cohere   Cohere Transcribe 2 through transcribe.cpp (voice/build/penny-cohere). Preferred.
+//   whisper  whisper.cpp (voice/build/penny-voice).
+//   GET  /api/voice/status[?warm=1]  is voice available, which models are there (warm: start the helper)
+//   POST /api/voice/recognize        {pcm: base64 16 kHz int16, phrases, lead?, reuse?, noEnd?, textOnly?, model?}
+// Folders: transcribe.cpp (with voice/transcribe-scoring.patch) is $PENNY_TRANSCRIBE_DIR, else ../transcribe.cpp
+// next to this project; its Cohere models are in $PENNY_COHERE_MODELS or its models/ folder. whisper.cpp is
+// $PENNY_WHISPER_DIR, else ../whisper.cpp. The model chosen decides the engine.
 import { spawn, execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const voiceDir = path.join(root, 'voice');
 const whisperDir = path.resolve(process.env.PENNY_WHISPER_DIR || path.join(root, '..', 'whisper.cpp'));
-const modelsDir = path.join(whisperDir, 'models');
-const source = path.join(root, 'voice', 'penny-voice.cpp');
-const binary = path.join(root, 'voice', 'build', 'penny-voice');
-const MODEL_FILE = /^ggml-[\w.-]+\.bin$/;
-/** Preferred models, best first: small.en is accurate and fast enough on a laptop. */
-const PREFERRED = ['ggml-small.en.bin', 'ggml-base.en.bin', 'ggml-small.bin', 'ggml-large-v3-turbo.bin', 'ggml-medium.en.bin'];
-const IDLE_MS = 15 * 60 * 1000;
+const whisperModels = path.join(whisperDir, 'models');
+const WHISPER_FILE = /^ggml-[\w.-]+\.bin$/;
+/** Preferred whisper models, best first: small.en is accurate and fast enough on a laptop. */
+const WHISPER_PREFERRED = ['ggml-small.en.bin', 'ggml-base.en.bin', 'ggml-small.bin', 'ggml-large-v3-turbo.bin', 'ggml-medium.en.bin'];
+/** Cohere Transcribe 2 (the older 03-2026 model is another architecture and can't score phrases). */
+const COHERE_FILE = /^cohere-transcribe-2[\w.-]*\.gguf$/;
 
 const mtime = (p) => fs.stat(p).then((s) => s.mtimeMs, () => 0);
+const readText = (p) => fs.readFile(p, 'utf8').catch(() => '');
 
-async function listModels() {
-  const names = await fs.readdir(modelsDir).catch(() => []);
+// ---------- Finding things ----------
+
+/** A transcribe.cpp checkout that has transcribe_score_phrases: the one named by the environment, else a neighbour folder. */
+async function findTranscribeDir() {
+  const candidates = process.env.PENNY_TRANSCRIBE_DIR ? [process.env.PENNY_TRANSCRIBE_DIR] : [path.join(root, '..', 'transcribe.cpp'), path.join(root, '..', 'transcribe.cpp-scoring')];
+  for (const c of candidates) {
+    const dir = path.resolve(c);
+    if ((await readText(path.join(dir, 'include', 'transcribe.h'))).includes('transcribe_score_phrases')) return dir;
+  }
+  return null;
+}
+
+/** Folders that may hold Cohere GGUF files, each directly or one folder deep. */
+async function cohereModelDirs(tdir) {
+  if (process.env.PENNY_COHERE_MODELS) return process.env.PENNY_COHERE_MODELS.split(path.delimiter).map((d) => path.resolve(d));
+  const dirs = [tdir && path.join(tdir, 'models')];
+  if (!process.env.PENNY_TRANSCRIBE_DIR) dirs.push(path.join(root, '..', 'transcribe.cpp', 'models'));
+  return [...new Set(dirs.filter(Boolean).map((d) => path.resolve(d)))];
+}
+
+async function listCohereModels(tdir) {
+  const out = new Map();
+  for (const dir of await cohereModelDirs(tdir)) {
+    for (const e of await fs.readdir(dir, { withFileTypes: true }).catch(() => [])) {
+      const entries = e.isDirectory() ? (await fs.readdir(path.join(dir, e.name)).catch(() => [])).map((f) => [`${e.name}/${f}`, f]) : [[e.name, e.name]];
+      for (const [rel, base] of entries) {
+        if (!COHERE_FILE.test(base) || out.has(rel)) continue;
+        const abs = path.join(dir, rel);
+        const st = await fs.stat(abs).catch(() => null);
+        if (st?.isFile() && st.size > 50e6) out.set(rel, { file: rel, path: abs, mb: Math.round(st.size / 1e6), engine: 'cohere' });
+      }
+    }
+  }
+  // Nano first (lightweight, and the best fit), then the smaller quantization.
+  const rank = (m) => (m.file.includes('nano') ? 0 : 1) * 1000 + m.mb;
+  return [...out.values()].sort((a, b) => rank(a) - rank(b));
+}
+
+async function listWhisperModels() {
   const out = [];
-  for (const name of names) {
-    if (!MODEL_FILE.test(name) || name.startsWith('ggml-for-tests') || name.includes('silero')) continue;
-    const st = await fs.stat(path.join(modelsDir, name)).catch(() => null);
+  for (const name of await fs.readdir(whisperModels).catch(() => [])) {
+    if (!WHISPER_FILE.test(name) || name.startsWith('ggml-for-tests') || name.includes('silero')) continue;
+    const st = await fs.stat(path.join(whisperModels, name)).catch(() => null);
     // Models under 10 MB are test stubs.
-    if (st && st.size > 10e6) out.push({ file: name, mb: Math.round(st.size / 1e6) });
+    if (st && st.size > 10e6) out.push({ file: name, path: path.join(whisperModels, name), mb: Math.round(st.size / 1e6), engine: 'whisper' });
   }
   const rank = (f) => {
-    const i = PREFERRED.indexOf(f);
-    return i < 0 ? PREFERRED.length : i;
+    const i = WHISPER_PREFERRED.indexOf(f);
+    return i < 0 ? WHISPER_PREFERRED.length : i;
   };
   return out.sort((a, b) => rank(a.file) - rank(b.file) || a.mb - b.mb);
 }
 
-let building = null;
-/** Builds the helper when it's missing or older than its source. */
-function ensureBinary() {
-  if (building) return building;
-  building = (async () => {
-    if ((await mtime(binary)) >= (await mtime(source))) return;
+// ---------- Engines ----------
+
+const ENGINES = {
+  whisper: {
+    binary: path.join(voiceDir, 'build', 'penny-voice'),
+    source: path.join(voiceDir, 'penny-voice.cpp'),
+    build: path.join(voiceDir, 'build.sh'),
+    args: (model) => [model.path, '4'],
+    idleMs: 15 * 60 * 1000,
+  },
+  cohere: {
+    binary: path.join(voiceDir, 'build', 'penny-cohere'),
+    source: path.join(voiceDir, 'penny-cohere.cpp'),
+    build: path.join(voiceDir, 'build-cohere.sh'),
+    args: (model) => [model.path],
+    // Loading takes several seconds, so keep it for a long quiet spell.
+    idleMs: 60 * 60 * 1000,
+  },
+};
+
+const building = {};
+/** Builds an engine's helper when it's missing or older than its source. */
+function ensureBinary(engine, env) {
+  const e = ENGINES[engine];
+  if (building[engine]) return building[engine];
+  building[engine] = (async () => {
+    if ((await mtime(e.binary)) >= (await mtime(e.source))) return;
     await new Promise((resolve, reject) =>
-      execFile('sh', [path.join(root, 'voice', 'build.sh')], { env: { ...process.env, PENNY_WHISPER_DIR: whisperDir } }, (err, _out, stderr) =>
+      execFile('sh', [e.build], { env: { ...process.env, ...env } }, (err, _out, stderr) =>
         err ? reject(new Error(`Couldn't build the voice helper: ${String(stderr || err.message).trim().split('\n').slice(-3).join(' ')}`)) : resolve(),
       ),
     );
   })().finally(() => {
-    building = null;
+    building[engine] = null;
   });
-  return building;
+  return building[engine];
 }
 
 /** One running helper: requests go to it one at a time. */
 function startHelper(model) {
-  const child = spawn(binary, [path.join(modelsDir, model), '4'], { stdio: ['pipe', 'pipe', 'pipe'] });
+  const e = ENGINES[model.engine];
+  const child = spawn(e.binary, e.args(model), { stdio: ['pipe', 'pipe', 'pipe'] });
   let buf = '';
   const waiting = [];
   let ready;
   const readyP = new Promise((resolve, reject) => (ready = { resolve, reject }));
+  readyP.catch(() => {});
   let gotReady = false;
   child.stdout.on('data', (d) => {
     buf += d;
@@ -81,16 +146,20 @@ function startHelper(model) {
     }
   });
   child.stderr.on('data', () => {});
-  const fail = (e) => {
-    if (!gotReady) ready.reject(e);
-    for (const w of waiting.splice(0)) w.reject(e);
+  const fail = (err) => {
+    if (!gotReady) ready.reject(err);
+    for (const w of waiting.splice(0)) w.reject(err);
   };
   child.on('exit', (code) => fail(new Error(`voice helper stopped (${code})`)));
   child.on('error', fail);
+  const startTimer = setTimeout(() => fail(new Error('voice helper did not start in time')), 180_000);
+  startTimer.unref?.();
+  readyP.finally(() => clearTimeout(startTimer)).catch(() => {});
   let chain = readyP;
-  const h = {
+  return {
     model,
     child,
+    ready: readyP,
     alive: () => child.exitCode === null && !child.killed,
     ask(req) {
       const run = chain.then(
@@ -104,46 +173,69 @@ function startHelper(model) {
       return run;
     },
   };
-  return h;
 }
 
 export function createVoiceApi() {
   let helper = null;
   let idle = null;
 
-  async function getHelper(model) {
-    if (helper && (helper.model !== model || !helper.alive())) {
+  /** Models that can run now, best first, and the reasons the others can't. */
+  async function inventory() {
+    const tdir = await findTranscribeDir();
+    const cohere = tdir ? await listCohereModels(tdir) : [];
+    const whisperBuilt = (await mtime(path.join(whisperDir, 'build', 'src', 'libwhisper.dylib'))) || (await mtime(path.join(whisperDir, 'build', 'src', 'libwhisper.so')));
+    const whisper = whisperBuilt ? await listWhisperModels() : [];
+    const reasons = [];
+    if (!cohere.length) reasons.push(tdir ? `no Cohere Transcribe 2 model (.gguf) in ${(await cohereModelDirs(tdir)).join(' or ')}` : 'no transcribe.cpp with scoring found (see voice/build-cohere.sh)');
+    if (!whisper.length) reasons.push(!(await mtime(whisperDir)) ? `whisper.cpp not found at ${whisperDir}` : `whisper.cpp in ${whisperDir} is not built or has no model`);
+    return { tdir, models: [...cohere, ...whisper], reasons };
+  }
+
+  async function getHelper(model, tdir) {
+    if (helper && (helper.model.file !== model.file || !helper.alive())) {
       helper.child.kill();
       helper = null;
     }
     if (!helper) {
-      await ensureBinary();
+      await ensureBinary(model.engine, model.engine === 'cohere' ? { PENNY_TRANSCRIBE_DIR: tdir } : { PENNY_WHISPER_DIR: whisperDir });
       helper = startHelper(model);
     }
     clearTimeout(idle);
     idle = setTimeout(() => {
       helper?.child.kill();
       helper = null;
-    }, IDLE_MS);
+    }, ENGINES[model.engine].idleMs);
     idle.unref?.();
     return helper;
   }
 
-  async function status() {
-    const models = await listModels();
-    const built = (await mtime(path.join(whisperDir, 'build', 'src', 'libwhisper.dylib'))) || (await mtime(path.join(whisperDir, 'build', 'src', 'libwhisper.so')));
-    let reason = null;
-    if (!(await mtime(whisperDir))) reason = `whisper.cpp not found at ${whisperDir} (set PENNY_WHISPER_DIR)`;
-    else if (!built) reason = `whisper.cpp in ${whisperDir} is not built`;
-    else if (!models.length) reason = `No models in ${modelsDir} (run models/download-ggml-model.sh small.en)`;
-    return { available: !reason, reason, models, whisperDir, running: helper?.alive() ? helper.model : null };
+  /** The model asked for if it exists, else the best one. */
+  function pick(models, wanted) {
+    return models.find((m) => m.file === wanted) ?? models[0];
+  }
+
+  async function status({ warm = false, model: wanted } = {}) {
+    const inv = await inventory();
+    const models = inv.models.map(({ file, mb, engine }) => ({ file, mb, engine }));
+    const chosen = pick(inv.models, wanted);
+    const reason = chosen ? null : `Voice needs a speech model: ${inv.reasons.join('; ')}`;
+    if (warm && chosen) void getHelper(chosen, inv.tdir).catch(() => {});
+    return {
+      available: !!chosen,
+      reason,
+      models,
+      engine: chosen?.engine ?? null,
+      whisperDir,
+      transcribeDir: inv.tdir,
+      running: helper?.alive() ? helper.model.file : null,
+    };
   }
 
   async function recognize(body) {
-    const models = await listModels();
-    const model = body.model && MODEL_FILE.test(body.model) && models.some((m) => m.file === body.model) ? body.model : models[0]?.file;
-    if (!model) throw Object.assign(new Error('No whisper model available'), { status: 503 });
-    const h = await getHelper(model);
+    const inv = await inventory();
+    const model = pick(inv.models, body.model);
+    if (!model) throw Object.assign(new Error('No speech model available'), { status: 503 });
+    const h = await getHelper(model, inv.tdir);
     const seconds = body.pcm ? (body.pcm.length * 3) / 4 / 32000 : 0;
     const req = {
       id: Date.now(),
@@ -154,14 +246,14 @@ export function createVoiceApi() {
       noEnd: !!body.noEnd,
       textOnly: !!body.textOnly,
       ...(typeof body.prune === 'number' ? { prune: body.prune } : {}),
-      // A short clip doesn't need whisper's whole 30 s window: ~7.7 s is faster and works better.
+      // Whisper only: a short clip doesn't need its whole 30 s window (~7.7 s is faster and works better),
+      // and a token cap stops its repetition loops on short clips.
       audioCtx: seconds <= 7 ? 384 : 0,
-      // Short clips can't hold many words; a cap stops whisper's repetition loops early.
       maxTokens: Math.min(64, Math.ceil(seconds * 6) + 8),
     };
     const res = await h.ask(req);
     if (res.error) throw new Error(res.error);
-    return { ...res, model };
+    return { ...res, model: model.file, engine: model.engine };
   }
 
   return { status, recognize };
