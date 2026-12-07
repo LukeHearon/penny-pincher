@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildPhrases, choiceTargets, decide, findWake, lastWords, matchTyped, phraseVariants, pickPart, similarity, spokenName, tagWords, voiceTargets, type VoiceTarget } from '../src/lib/voice';
+import { buildPhrases, choiceTargets, decide, findWake, lastWords, matchTyped, phraseVariants, pickPart, similarity, stripAnnotations, spokenName, tagWords, voiceTargets, type VoiceTarget } from '../src/lib/voice';
 import type { Bin } from '../src/lib/types';
 
 const bin = (id: string, name: string, voice?: string[]): Bin => ({ id, name, groupId: 'g', budget: 0, kind: 'spend', voice });
@@ -208,5 +208,17 @@ describe('tagWords', () => {
   it('has no keyword or split in push to talk, and no commands when they are off', () => {
     expect(tagWords(words('sort to split undo'), { ...keyed, mode: 'push' })).toEqual([null, null, null, 'undo']);
     expect(tagWords(words('undo skip'), { ...keyed, commands: false })).toEqual([null, null]);
+  });
+});
+
+describe('stripAnnotations', () => {
+  it('removes sound notes in [] and ()', () => {
+    expect(stripAnnotations(' [typing] sort to rent (keyboard clacking)')).toBe('sort to rent');
+    expect(stripAnnotations('[sounds of water]')).toBe('');
+    expect(stripAnnotations('a [x] b (y) c')).toBe('a b c');
+  });
+  it('removes a note still open at the end', () => {
+    expect(stripAnnotations('sort to [typ')).toBe('sort to');
+    expect(stripAnnotations('okay (key')).toBe('okay');
   });
 });

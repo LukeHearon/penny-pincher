@@ -303,8 +303,22 @@ export function partOf(heard: string, name: string): boolean {
   return h.every((w) => n.some((x) => similarity(w, x) >= 0.75));
 }
 
+/**
+ * Whisper writes non-speech sounds as notes: "[typing]", "(keyboard clacking)". They are not
+ * words, so they are removed. A note still open at the end ("[typ") is a live partial.
+ */
+export function stripAnnotations(text: string): string {
+  return text
+    .replace(/\[[^\]]*\]|\([^)]*\)/g, ' ')
+    .replace(/[[(][^\])]*$/, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export interface RecognizeResult {
   text: string;
+  /** Only sound notes were heard ("[typing]"): nothing to act on or show. */
+  silent?: boolean;
   /** Log probability of the free transcript; null when it was empty. */
   textLogprob: number | null;
   /** Probability that there was no speech at all. */

@@ -7,7 +7,7 @@
 import { create } from 'zustand';
 import { useStore } from './store';
 import { binLive } from './lib/budget';
-import { SPLIT_WORD, buildPhrases, choiceTargets, decide, findWake, lastWords, pickPart, voiceTargets, type RecognizeResult, type VoiceSettings, type VoiceTarget } from './lib/voice';
+import { SPLIT_WORD, buildPhrases, choiceTargets, decide, findWake, lastWords, pickPart, stripAnnotations, voiceTargets, type RecognizeResult, type VoiceSettings, type VoiceTarget } from './lib/voice';
 import { amountLabel, parseSpokenSplit, type SplitSpec } from './lib/quicksplit';
 import { FRAME, RATE, Segmenter, concat, pcmBase64 } from './lib/vad';
 import { isApp } from './lib/backend';
@@ -273,6 +273,9 @@ async function ask(body: object): Promise<RecognizeResult & { ms?: { full: numbe
   const res = await fetch('api/voice/recognize', { method: 'POST', headers: { 'content-type': 'application/json', 'x-penny': '1' }, body: JSON.stringify(body) });
   const json = await res.json();
   if (!res.ok || json.error) throw new Error(json.error || res.statusText);
+  const raw = String(json.text ?? '');
+  json.text = stripAnnotations(raw);
+  json.silent = !!raw.trim() && !json.text;
   return json;
 }
 
@@ -354,6 +357,7 @@ async function recognizeNow(pcm: Float32Array, cont: boolean) {
   const wake = s.mode === 'continuous' && s.wake && !armed ? s.wakePhrase.trim() || undefined : undefined;
   const set = buildPhrases(targets, wake);
   let r = await hear({ phrases: set.phrases });
+  if (r.silent) return; // "[typing]": no bubble, no action
 
   // A split: "half to groceries and half to rent". With a keyword, it starts with "split" or the keyword.
   const sp = parseSpokenSplit(r.text);
