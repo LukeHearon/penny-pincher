@@ -111,6 +111,7 @@ let pre: Float32Array[] = [];
 let recording: Float32Array[] | null = null;
 let armedUntil = 0;
 let heardId = 0;
+let keepAlive = 0;
 
 const WORKLET = `
 class Tap extends AudioWorkletProcessor {
@@ -191,11 +192,33 @@ function onFrame(f: Float32Array) {
 
 const NO_SERVER = 'Voice needs the local server (npm start).';
 
-/** The voice helper's status from the local server. The desktop app has no voice helper yet. */
-export async function voiceStatus(): Promise<{ available: boolean; reason?: string; models?: { file: string; mb: number }[]; whisperDir?: string }> {
+export interface VoiceModelInfo {
+  file: string;
+  mb: number;
+  engine: 'cohere' | 'whisper';
+}
+
+export interface VoiceStatusInfo {
+  available: boolean;
+  reason?: string | null;
+  models?: VoiceModelInfo[];
+  /** The engine the chosen (or automatic) model runs on. */
+  engine?: 'cohere' | 'whisper' | null;
+  whisperDir?: string;
+  transcribeDir?: string | null;
+}
+
+/**
+ * The voice helper's status from the local server. `warm` also starts the helper (loading the model
+ * takes a few seconds), and keeps it from stopping for being idle. The desktop app has no voice helper yet.
+ */
+export async function voiceStatus(warm = false): Promise<VoiceStatusInfo> {
   if (isApp()) return { available: false, reason: 'Voice works in the browser version (npm start), not in the desktop app yet.', models: [], whisperDir: '' };
   try {
-    const r = await fetch('api/voice/status', { cache: 'no-store', headers: { 'x-penny': '1' } });
+    const q = new URLSearchParams();
+    if (warm) q.set('warm', '1');
+    if (settings().model) q.set('model', settings().model);
+    const r = await fetch(`api/voice/status${q.size ? `?${q}` : ''}`, { cache: 'no-store', headers: { 'x-penny': '1' } });
     return r.ok ? await r.json() : { available: false, reason: NO_SERVER, models: [], whisperDir: '' };
   } catch {
     return { available: false, reason: NO_SERVER, models: [], whisperDir: '' };
@@ -206,7 +229,8 @@ export async function startVoice() {
   if (ctx) return;
   useVoice.setState({ status: 'starting', error: null });
   try {
-    const st = await voiceStatus();
+    // Starts the helper now, so the first utterance isn't slow.
+    const st = await voiceStatus(true);
     if (!st.available) throw new Error(st.reason || 'Voice is not available');
     stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     // The browser resamples the microphone to 16 kHz for us.
@@ -226,8 +250,8 @@ export async function startVoice() {
     ctx.createMediaStreamSource(stream).connect(node);
     seg = null;
     useVoice.setState({ status: 'ready' });
-    // Load the model now, so the first utterance isn't slow.
-    void fetch('api/voice/recognize', { method: 'POST', headers: { 'content-type': 'application/json', 'x-penny': '1' }, body: JSON.stringify({ pcm: '', phrases: [], model: settings().model }) }).catch(() => {});
+    // The server stops an idle helper; while the mic is on, keep it loaded so a command after a long quiet spell isn't slow.
+    keepAlive = window.setInterval(() => void voiceStatus(true), 4 * 60_000);
   } catch (e) {
     stopVoice();
     useVoice.setState({ status: 'error', error: (e as Error).message || String(e) });
@@ -235,6 +259,7 @@ export async function startVoice() {
 }
 
 export function stopVoice() {
+  window.clearInterval(keepAlive);
   node?.disconnect();
   stream?.getTracks().forEach((t) => t.stop());
   void ctx?.close().catch(() => {});

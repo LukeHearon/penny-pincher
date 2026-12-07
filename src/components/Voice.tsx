@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { HotkeyInput } from './BudgetView';
 import { useStore } from '../store';
 import { setSettings } from '../actions';
-import { chooseVoice, level, pushEnd, pushStart, startVoice, stopVoice, useVoice, voiceStatus } from '../voice';
+import { chooseVoice, level, pushEnd, pushStart, startVoice, stopVoice, useVoice, voiceStatus, type VoiceModelInfo, type VoiceStatusInfo } from '../voice';
 import { isTypingTarget, keyFromEvent, keyLabel } from '../lib/keys';
 import { commandOf, tagWords } from '../lib/voice';
 
@@ -263,11 +263,15 @@ export function VoiceBubble({ colorOf }: { colorOf: (id: string | null) => strin
   );
 }
 
-interface VoiceStatusInfo {
-  available: boolean;
-  reason: string | null;
-  models: { file: string; mb: number }[];
-  whisperDir: string;
+const ENGINE_NAMES = { cohere: 'Cohere Transcribe 2', whisper: 'whisper.cpp' };
+
+/** "Cohere nano · 528 MB", "whisper small.en · 488 MB". */
+function modelLabel(m: VoiceModelInfo) {
+  if (m.engine === 'cohere') {
+    const kind = m.file.includes('nano') ? 'Cohere nano' : 'Cohere 2B';
+    return `${kind} · ${m.file.match(/-(Q\d\w*)\.gguf$/)?.[1] ?? 'GGUF'} · ${m.mb} MB`;
+  }
+  return `whisper ${m.file.replace(/^ggml-|\.bin$/g, '')} · ${m.mb} MB`;
 }
 
 /** Voice section of the settings dialog. */
@@ -276,7 +280,7 @@ export function VoiceSettingsPanel() {
   const set = (patch: Partial<typeof v>) => setSettings({ voice: { ...v, ...patch } });
   const [info, setInfo] = useState<VoiceStatusInfo | null>(null);
   useEffect(() => {
-    void voiceStatus().then((st) => setInfo({ models: [], whisperDir: '', ...st } as VoiceStatusInfo));
+    void voiceStatus().then((st) => setInfo({ models: [], whisperDir: '', ...st }));
   }, []);
   const bad = info && !info.available;
   return (
@@ -286,7 +290,11 @@ export function VoiceSettingsPanel() {
         <input type="checkbox" checked={v.enabled} onChange={(e) => set({ enabled: e.target.checked })} />
         Sort the selected card by saying a bin's name (the mic button by the hand does the same)
       </label>
-      {info && <div className={`voice-status muted ${bad ? 'bad' : ''}`}>{bad ? info.reason : `Local whisper.cpp in ${info.whisperDir}. Audio never leaves this computer.`}</div>}
+      {info && (
+        <div className={`voice-status muted ${bad ? 'bad' : ''}`}>
+          {bad ? info.reason : `Local ${ENGINE_NAMES[info.engine ?? 'whisper']}, on this computer only. Audio never leaves it.`}
+        </div>
+      )}
       <div className="row-gap">
         <label>
           Listen{' '}
@@ -316,13 +324,13 @@ export function VoiceSettingsPanel() {
             <option value="transcript">Transcribed text</option>
           </select>
         </label>
-        <label data-tip="Bigger models hear better but take longer. small.en is a good balance.">
+        <label data-tip="Cohere hears bin names and rejects chatter better, and is faster. Bigger models take longer.">
           Model{' '}
           <select value={v.model} onChange={(e) => set({ model: e.target.value })}>
-            <option value="">Automatic{info?.models[0] ? ` (${info.models[0].file.replace(/^ggml-|\.bin$/g, '')})` : ''}</option>
-            {info?.models.map((m) => (
+            <option value="">Automatic{info?.models?.[0] ? ` (${modelLabel(info.models[0])})` : ''}</option>
+            {info?.models?.map((m) => (
               <option key={m.file} value={m.file}>
-                {m.file.replace(/^ggml-|\.bin$/g, '')} · {m.mb} MB
+                {modelLabel(m)}
               </option>
             ))}
           </select>
