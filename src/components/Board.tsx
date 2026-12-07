@@ -1,10 +1,9 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MutableRefObject, type RefObject } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { useMonthSummary, useDerived } from '../derived';
 import { useStore } from '../store';
 import { BIN_W, BinTile } from './BinTile';
 import { TrashCan } from './TrashCan';
 import { binLive } from '../lib/budget';
-import { monthLabel } from '../lib/dates';
 import { TRASH, type BinPos, type Month } from '../lib/types';
 import { bounds, fitCamera, freeSpot, makeGrid, placeAll, snapAll, type Box, type Camera, type Size } from '../lib/layout';
 import { setLayout, setSettings } from '../actions';
@@ -30,14 +29,15 @@ export interface BoardProps {
   onMenu: (binId: string, e: React.MouseEvent) => void;
   /** Open the trash can's list. */
   onTrash: (rect: DOMRect) => void;
-  /** Open the form for a new one-month bin. */
-  onNewBin: (rect: DOMRect) => void;
 }
 
-/** What the board's toolbar asks of the month in view. */
+/** What the wall's snap switch asks of the month in view. */
 interface BoardApi {
   setSnap(on: boolean): void;
 }
+
+/** The month in view's board, for the snap switch on the wall (Room.tsx). */
+export const boardApi: { current: BoardApi | null } = { current: null };
 
 /**
  * The bins. Until a bin is dragged they're clustered by category and zoomed to fit; after that
@@ -47,8 +47,6 @@ interface BoardApi {
 export function Board(props: BoardProps) {
   const month = useStore((s) => s.ui.month);
   const dir = useStore((s) => s.ui.monthDir);
-  const snap = useStore((s) => s.state.settings.snapGrid);
-  const api = useRef<BoardApi | null>(null);
   const keyRef = useRef(0);
   const [layers, setLayers] = useState<Layer[]>([{ month, phase: 'idle', dir, key: 0 }]);
 
@@ -69,25 +67,9 @@ export function Board(props: BoardProps) {
     <div className="board">
       {layers.map((l) => (
         <div key={l.key} className={`board-layer ${l.phase} ${l.dir > 0 ? 'fwd' : 'back'}`}>
-          <BoardMonth month={l.month} ghost={l.phase === 'out'} api={api} {...props} />
+          <BoardMonth month={l.month} ghost={l.phase === 'out'} api={boardApi} {...props} />
         </div>
       ))}
-      <div className="board-tools">
-        <button className="new-bin" onClick={(e) => props.onNewBin(e.currentTarget.getBoundingClientRect())} data-tip={`Add a bin for ${monthLabel(month)} only (a wedding, a move…)`}>
-          + Bin
-        </button>
-        <button
-          className={`snap-toggle ${snap ? 'on' : ''}`}
-          aria-pressed={snap}
-          onClick={() => api.current?.setSnap(!snap)}
-          data-tip={snap ? 'Snap to grid: on\nDrag a bin to move it' : 'Snap to grid: off\nDrag a bin to move it'}
-        >
-          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden>
-            {[1, 6, 11].flatMap((x) => [1, 6, 11].map((y) => <rect key={`${x},${y}`} x={x} y={y} width="4" height="4" rx="1" />))}
-          </svg>
-          Snap
-        </button>
-      </div>
     </div>
   );
 }
@@ -104,7 +86,7 @@ const BoardMonth = memo(function BoardMonth({
   onMenu,
   onTrash,
   api,
-}: BoardProps & { month: Month; ghost: boolean; api: MutableRefObject<BoardApi | null> }) {
+}: BoardProps & { month: Month; ghost: boolean; api: { current: BoardApi | null } }) {
   const summary = useMonthSummary(month);
   const { colors, state, txns } = useDerived();
   const stats = new Map(summary.stats.map((s) => [s.bin.id, s]));

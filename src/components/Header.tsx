@@ -58,7 +58,8 @@ export function Header() {
           </button>
         ))}
       </nav>
-      <MonthPicker month={month} />
+      {/* In the Sort view the month is the calendar on the wall. */}
+      {view !== 'sort' && <MonthPicker month={month} />}
       <div className="header-actions">
         <button className="btn" onClick={() => openModal({ kind: 'import' })} data-tip="Import statements (⌘O)">
           Import

@@ -1,0 +1,644 @@
+/*
+ * The Sort view's room (components/Room.tsx): a painted back wall with things on it, an oak
+ * floor the 3D bins stand on, and paper labels on the bins. The wall's foot is the top of the
+ * board: sport mode's balls bounce off it (Sport.tsx).
+ */
+.sort-view {
+  --wall-h: 150px;
+  --chalk: rgba(250, 250, 244, 0.9);
+  --chalk-dim: rgba(250, 250, 244, 0.5);
+  --chalk-font: 'Chalkboard SE', 'Chalkboard', 'Segoe Print', 'Comic Sans MS', cursive;
+  --hand-font: 'Marker Felt', 'Segoe Print', 'Chalkboard SE', cursive;
+  --label: #f6f1e5;
+  --ink: #2b2620;
+  --ink-dim: #7d7464;
+  position: relative;
+  grid-template-rows: var(--wall-h) minmax(0, 1fr) 300px;
+}
+
+/* ---------------------------------------------------------------- the room */
+.room {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.room-wall {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: var(--wall-h);
+  background:
+    var(--plaster),
+    /* Lit from the upper left, falling off toward the ceiling and the corners. */
+    radial-gradient(90% 160% at 30% 10%, rgba(255, 236, 205, 0.16), transparent 60%),
+    linear-gradient(to bottom, rgba(0, 0, 0, 0.28), transparent 35%, rgba(0, 0, 0, 0.12)),
+    #4e5a55;
+}
+.room-floor {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: var(--wall-h);
+  bottom: 0;
+  overflow: hidden;
+  background: #4a2c17;
+  perspective: 1700px;
+  perspective-origin: 50% -30%;
+}
+/* The boards, tilted back so they run away toward the wall. */
+.floor-boards {
+  position: absolute;
+  left: -70%;
+  right: -70%;
+  bottom: -2%;
+  height: 340%;
+  transform-origin: 50% 100%;
+  transform: rotateX(50deg);
+  background-image: var(--wood);
+  background-size: 380px auto;
+  background-position: 50% 100%;
+}
+.floor-light {
+  position: absolute;
+  inset: 0;
+  background:
+    /* The wall's shadow on the floor just in front of it. */
+    linear-gradient(to bottom, rgba(10, 5, 2, 0.5), transparent 46px),
+    /* A pool of lamplight, darker toward the edges and the bottom where the hand is. */
+    radial-gradient(75% 90% at 40% 18%, rgba(255, 214, 160, 0.14), transparent 70%),
+    radial-gradient(120% 120% at 50% 15%, transparent 45%, rgba(8, 4, 1, 0.55)),
+    linear-gradient(to bottom, transparent 55%, rgba(8, 4, 1, 0.55));
+}
+.room-baseboard {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(var(--wall-h) - 11px);
+  height: 11px;
+  background: linear-gradient(to bottom, #d9d3c4, #bfb7a6 40%, #a39b8a 85%, #6d665a);
+  box-shadow:
+    0 -1px 0 rgba(0, 0, 0, 0.25),
+    0 3px 6px rgba(0, 0, 0, 0.45);
+}
+
+/* --------------------------------------------------------------- the wall */
+.wall {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 24px;
+  padding: 6px 28px 18px;
+  min-width: 0;
+}
+.wall-side {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  min-width: 0;
+}
+.wall-side.right {
+  justify-content: flex-end;
+}
+
+/* The month's numbers, chalked on a board. */
+.wall .scoreboard {
+  position: relative;
+  padding: 8px 26px 24px;
+  gap: 16px;
+  border: 7px solid transparent;
+  border-radius: 4px;
+  background:
+    radial-gradient(40% 60% at 25% 40%, rgba(255, 255, 255, 0.05), transparent),
+    radial-gradient(30% 50% at 75% 70%, rgba(255, 255, 255, 0.04), transparent),
+    var(--plaster) padding-box,
+    linear-gradient(to bottom, #2c3a33, #23302a) padding-box,
+    linear-gradient(135deg, #a06a3c, #6e4524 45%, #85562e 70%, #5a361a) border-box;
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 0, 0, 0.45),
+    inset 0 2px 12px rgba(0, 0, 0, 0.55),
+    3px 7px 14px rgba(0, 0, 0, 0.45),
+    0 1px 2px rgba(0, 0, 0, 0.4);
+  font-family: var(--chalk-font);
+  color: var(--chalk);
+}
+/* The chalk tray along the bottom of the frame. */
+.wall .scoreboard::after {
+  content: '';
+  position: absolute;
+  left: 10%;
+  right: 10%;
+  bottom: -12px;
+  height: 6px;
+  border-radius: 0 0 3px 3px;
+  background: linear-gradient(to bottom, #8a5a31, #5a361a);
+  box-shadow: 0 3px 4px rgba(0, 0, 0, 0.4);
+}
+.wall .stat {
+  min-width: 84px;
+}
+.wall .stat label {
+  font-family: var(--chalk-font);
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0.08em;
+  color: var(--chalk-dim);
+}
+.wall .stat-value {
+  font-weight: 400;
+  font-size: 22px;
+  letter-spacing: 0;
+  text-shadow: 0 0 1px rgba(255, 255, 255, 0.45);
+}
+.wall .stat-value.big {
+  font-size: 28px;
+}
+.wall .stat.surplus.pos .stat-value {
+  color: #bdf0c6;
+}
+.wall .stat.surplus.neg .stat-value {
+  color: #ffb4b0;
+}
+.wall .stat-op {
+  color: var(--chalk-dim);
+  padding-top: 10px;
+}
+.wall .stat-chips {
+  top: calc(100% + 1px);
+}
+.wall .stat-chip {
+  font-family: var(--chalk-font);
+  font-weight: 400;
+  height: 18px;
+  border: 1px dashed rgba(189, 240, 198, 0.6);
+  background: none;
+  color: #bdf0c6;
+}
+.wall .stat-chip.neg {
+  border-color: rgba(255, 180, 176, 0.6);
+  color: #ffb4b0;
+}
+.wall .stat-chip.cash:hover {
+  color: #fff;
+  border-color: #fff;
+  border-style: solid;
+}
+.wall .gauge {
+  top: calc(100% + 6px);
+  height: 3px;
+  background: rgba(255, 255, 255, 0.1);
+}
+.wall .gauge span {
+  background: #bdf0c6;
+  opacity: 0.85;
+}
+.wall .stat.surplus.neg .gauge span {
+  background: #ffb4b0;
+}
+
+/* A nail, for things that hang. */
+.nail {
+  position: absolute;
+  left: 50%;
+  top: -5px;
+  width: 7px;
+  height: 7px;
+  margin-left: -3.5px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #e6e2da, #8a857c 60%, #4c4842);
+  box-shadow: 1px 2px 2px rgba(0, 0, 0, 0.5);
+  z-index: 2;
+}
+
+/* The wall calendar. */
+.calendar-wrap {
+  position: relative;
+  padding-top: 4px;
+}
+.calendar {
+  position: relative;
+  display: block;
+  width: 118px;
+  padding: 0;
+  border: none;
+  border-radius: 2px;
+  background: #fbfaf6;
+  color: var(--ink);
+  text-align: left;
+  transform: rotate(-1.5deg);
+  transform-origin: 50% 0;
+  box-shadow:
+    0 1px 0 #e3ddd0,
+    0 2px 0 #f4f1ea,
+    0 3px 0 #ddd6c8,
+    3px 8px 12px rgba(0, 0, 0, 0.45);
+  transition: transform 0.35s var(--spring), box-shadow 0.2s;
+}
+.calendar:hover {
+  transform: rotate(0.5deg) translateY(-1px);
+  box-shadow:
+    0 1px 0 #e3ddd0,
+    0 2px 0 #f4f1ea,
+    0 3px 0 #ddd6c8,
+    5px 12px 16px rgba(0, 0, 0, 0.45);
+}
+.calendar.open {
+  transform: rotate(0deg);
+}
+.cal-rings {
+  position: absolute;
+  top: -5px;
+  left: 12px;
+  right: 12px;
+  display: flex;
+  justify-content: space-between;
+  z-index: 2;
+}
+.cal-rings i {
+  width: 4px;
+  height: 11px;
+  border-radius: 2px;
+  background: linear-gradient(to right, #6c6a66, #d6d3cc 50%, #75726c);
+  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.4);
+}
+.cal-page {
+  display: block;
+  overflow: hidden;
+  border-radius: 2px;
+  transform-origin: 50% 0;
+}
+.cal-page.fwd {
+  animation: cal-flip 0.4s var(--snap);
+}
+.cal-page.back {
+  animation: cal-drop 0.4s var(--snap);
+}
+@keyframes cal-flip {
+  from {
+    transform: perspective(300px) rotateX(-70deg);
+    opacity: 0.3;
+  }
+}
+@keyframes cal-drop {
+  from {
+    transform: translateY(-8px);
+    opacity: 0;
+  }
+}
+.cal-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 9px 8px 4px;
+  background: linear-gradient(to bottom, #d8473c, #b8352c);
+  color: #fff;
+}
+.cal-head b {
+  font-size: 13px;
+  font-weight: 750;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cal-head small {
+  font-size: 10px;
+  font-weight: 600;
+  opacity: 0.85;
+}
+.cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 1px;
+  padding: 5px 6px 7px;
+  font-size: 7.5px;
+  font-weight: 600;
+  color: #5a554c;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.cal-grid i {
+  font-style: normal;
+  line-height: 9px;
+  height: 9px;
+}
+.cal-grid i.today {
+  color: #b8352c;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px #d8473c;
+}
+/* Page-turn tabs at the calendar's bottom corners. */
+.cal-tab {
+  position: absolute;
+  bottom: 4px;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: #f1ede4;
+  color: #5a554c;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  box-shadow: 1px 2px 4px rgba(0, 0, 0, 0.45), inset 0 -1px 0 rgba(0, 0, 0, 0.12);
+  transition: transform 0.2s var(--spring), background 0.15s, color 0.15s;
+}
+.cal-tab.prev {
+  left: -24px;
+}
+.cal-tab.next {
+  right: -24px;
+}
+.cal-tab:hover {
+  background: #fff;
+  color: #b8352c;
+  transform: scale(1.12);
+}
+.cal-tab:active {
+  transform: scale(0.92);
+}
+
+/* "+ Bin": a sticky note. */
+.sticky-note {
+  position: relative;
+  width: 78px;
+  height: 74px;
+  padding: 12px 6px 6px;
+  border: none;
+  border-radius: 1px 1px 2px 14px / 1px 1px 2px 6px;
+  background:
+    linear-gradient(160deg, rgba(255, 255, 255, 0.25), transparent 40%),
+    linear-gradient(to bottom, #ffe97a, #fbdc55);
+  color: #4a3d0c;
+  font-family: var(--hand-font);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  transform: rotate(3deg);
+  box-shadow:
+    2px 6px 8px rgba(0, 0, 0, 0.38),
+    inset 0 -6px 8px -6px rgba(140, 100, 0, 0.35);
+  transition: transform 0.35s var(--spring), box-shadow 0.25s;
+}
+.sticky-note:hover {
+  transform: rotate(0deg) translateY(-3px) scale(1.05);
+  box-shadow:
+    4px 12px 14px rgba(0, 0, 0, 0.38),
+    inset 0 -6px 8px -6px rgba(140, 100, 0, 0.35);
+}
+.sticky-note:active {
+  transform: rotate(0deg) scale(0.96);
+}
+.sn-tape {
+  position: absolute;
+  top: -6px;
+  left: 50%;
+  width: 34px;
+  height: 12px;
+  margin-left: -17px;
+  transform: rotate(-4deg);
+  background: rgba(255, 255, 255, 0.45);
+  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.12);
+}
+.sn-plus {
+  font-size: 22px;
+  line-height: 0.8;
+}
+.sn-text {
+  font-size: 19px;
+}
+.sn-sub {
+  margin-top: 3px;
+  font-size: 10px;
+  opacity: 0.7;
+}
+body.is-dragging .sticky-note {
+  pointer-events: none;
+}
+
+/* Snap to grid: a light switch. */
+.switch-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.wall-switch {
+  width: 40px;
+  height: 64px;
+  padding: 5px 0;
+  border: none;
+  border-radius: 5px;
+  background: linear-gradient(135deg, #fbf8f0, #e2dccd);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  box-shadow:
+    inset 0 1px 0 #fff,
+    inset 0 -2px 2px rgba(0, 0, 0, 0.12),
+    2px 5px 8px rgba(0, 0, 0, 0.42);
+  transition: transform 0.2s var(--spring);
+}
+.wall-switch:hover {
+  transform: translateY(-1px);
+}
+.ws-screw {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #d9d4c8, #9b958a);
+  box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.3);
+  position: relative;
+}
+.ws-screw::after {
+  content: '';
+  position: absolute;
+  left: 1px;
+  right: 1px;
+  top: 2.5px;
+  height: 1px;
+  background: rgba(0, 0, 0, 0.45);
+  transform: rotate(30deg);
+}
+.ws-slot {
+  position: relative;
+  width: 14px;
+  height: 26px;
+  border-radius: 3px;
+  background: #b9b2a2;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.45);
+}
+/* The paddle: tilted down (off) or up (on). */
+.ws-toggle {
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  top: 12px;
+  height: 12px;
+  border-radius: 2px;
+  background: linear-gradient(to bottom, #e9e4d8, #fffdf7);
+  box-shadow: 0 -2px 2px rgba(0, 0, 0, 0.2), 0 1px 0 rgba(0, 0, 0, 0.15);
+  transition: top 0.18s var(--spring), background 0.18s, box-shadow 0.18s;
+}
+.wall-switch.on .ws-toggle {
+  top: 2px;
+  background: linear-gradient(to bottom, #fffdf7, #e9e4d8);
+  box-shadow: 0 2px 2px rgba(0, 0, 0, 0.25), 0 -1px 0 rgba(0, 0, 0, 0.1);
+}
+
+/* Label-maker tape: raised white letters on a coloured strip. */
+.label-tape,
+.sort-view .cluster-name {
+  display: inline-block;
+  width: max-content;
+  padding: 2px 7px 2px;
+  border-radius: 2px;
+  background: linear-gradient(to bottom, rgba(255, 255, 255, 0.14), transparent 45%, rgba(0, 0, 0, 0.18)),
+    color-mix(in srgb, var(--g, #2a2a2e) 72%, #000);
+  color: #fff;
+  font: 750 10px/1.3 'Helvetica Neue', Arial, sans-serif;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  text-shadow:
+    0 -1px 0 rgba(0, 0, 0, 0.35),
+    0 1px 0 rgba(255, 255, 255, 0.25);
+  box-shadow: 1px 2px 3px rgba(0, 0, 0, 0.45);
+  opacity: 1;
+}
+.label-tape.small {
+  font-size: 8.5px;
+  padding: 1px 5px;
+}
+.sort-view .cluster-name {
+  transform: rotate(-1deg);
+}
+
+/* ------------------------------------------------------ labels on the bins */
+.sort-view .bin-inner {
+  margin: 0 6px -3px;
+  padding: 5px 8px 4px;
+  border-radius: 3px;
+  background:
+    linear-gradient(to bottom, var(--c), var(--c)) top / 100% 3px no-repeat,
+    linear-gradient(to bottom, #fbf8f0, #ece5d5);
+  color: var(--ink);
+  text-shadow: none;
+  box-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.15),
+    1px 3px 5px rgba(0, 0, 0, 0.4);
+  transition: box-shadow 0.2s;
+}
+.sort-view .bin:hover .bin-inner {
+  box-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.15),
+    2px 6px 9px rgba(0, 0, 0, 0.45);
+}
+.sort-view .bin.targeted .bin-inner {
+  box-shadow:
+    0 0 0 2px var(--c),
+    2px 6px 12px rgba(0, 0, 0, 0.5);
+}
+.sort-view .bin-name {
+  color: var(--ink);
+}
+.sort-view .bin-fixed {
+  color: var(--ink-dim);
+}
+.sort-view .bin-amount small,
+.sort-view .bin-sub,
+.sort-view .bin-balance small {
+  color: var(--ink-dim);
+}
+.sort-view .bin.over .bin-amount,
+.sort-view .bin.short .bin-amount {
+  color: #c4322b;
+}
+.sort-view .bin.reached .bin-amount {
+  color: #2d8346;
+}
+.sort-view .bin-balance {
+  color: color-mix(in srgb, var(--c) 55%, #000);
+}
+.sort-view .bin-count {
+  background: rgba(60, 45, 20, 0.1);
+  color: var(--ink);
+}
+.sort-view .bin-key {
+  top: 4px;
+  right: 8px;
+  background: #fff;
+  border-color: rgba(0, 0, 0, 0.2);
+  color: var(--ink);
+}
+.sort-view .bin-add {
+  top: -9px;
+  right: -3px;
+  border: none;
+  background: var(--label);
+  color: var(--ink);
+  box-shadow: 1px 2px 4px rgba(0, 0, 0, 0.45);
+}
+.sort-view .bin-add:hover {
+  background: var(--c);
+  color: var(--on-c);
+}
+.sort-view .bin.learning {
+  outline-color: #fff;
+}
+.sort-view .bin-meter {
+  background: rgba(0, 0, 0, 0.3);
+  box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.35), 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+.sort-view .can-top {
+  margin: 0 22px -3px;
+  padding: 3px 8px;
+  border-radius: 3px;
+  background: linear-gradient(to bottom, #fbf8f0, #ece5d5);
+  color: var(--ink);
+  text-shadow: none;
+  box-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.15),
+    1px 3px 5px rgba(0, 0, 0, 0.4);
+}
+.sort-view .can-top .bin-name {
+  color: var(--ink);
+}
+.sort-view .pop {
+  top: 50px;
+  color: #fff;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9), 0 0 10px rgba(0, 0, 0, 0.6);
+}
+.sort-view .pop.credit {
+  color: #9ff0b3;
+}
+
+/* ------------------------------------------------------------ on the floor */
+.sort-view .hand-area {
+  border-top: none;
+  background: none;
+}
+.sort-view .unsorted-stat label,
+.sort-view .us-sub,
+.sort-view .rollover-toggle {
+  color: rgba(255, 240, 220, 0.6);
+}
+.sort-view .us-value {
+  color: rgba(255, 245, 230, 0.85);
+}
+.sort-view .hand-side {
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
+}
+.sort-view .done-title,
+.sort-view .welcome-title {
+  color: rgba(255, 245, 230, 0.8);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
+}

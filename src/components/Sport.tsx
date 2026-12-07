@@ -7,6 +7,7 @@ import { markLanding } from '../pile';
 import { TRASH } from '../lib/types';
 import { setSettings } from '../actions';
 import { useStore } from '../store';
+import { sound } from '../lib/sound';
 
 const G = 2300; // gravity, px/s²
 const WIND = 950; // full-strength fan push, px/s²
@@ -68,6 +69,9 @@ function FlyingBall({ shot }: { shot: Shot }) {
     const born = last;
     let raf = 0;
     let landed: { hit: boolean; label: string; x: number; y: number } | null = null;
+    // The back wall of the room stands along the top of the board: the ball bounces off it.
+    const wallY = document.querySelector('.sort-view .board-area')?.getBoundingClientRect().top ?? null;
+    let wallHit = 0;
     let completed = false;
 
     /** The ball came down: file it (on a hit) right away. */
@@ -97,7 +101,9 @@ function FlyingBall({ shot }: { shot: Shot }) {
 
     const draw = (scale: number, opacity: number) => {
       const lift = Math.max(0, z);
-      ball.style.transform = `translate(${x - BALL / 2}px, ${y - lift - BALL / 2}px) scale(${scale * (1 + lift / 420)}) rotate(${spin}deg)`;
+      // A brief squash where it met the wall.
+      const sq = wallHit ? Math.max(0, 1 - (performance.now() - wallHit) / 90) * 0.18 : 0;
+      ball.style.transform = `translate(${x - BALL / 2}px, ${y - lift - BALL / 2}px) scale(${scale * (1 + lift / 420) * (1 + sq)}, ${scale * (1 + lift / 420) * (1 - sq)}) rotate(${spin}deg)`;
       ball.style.opacity = String(opacity);
       const sh = Math.max(0.25, 1 - lift / 500);
       shadow.style.transform = `translate(${x - BALL / 2}px, ${y - BALL * 0.1}px) scale(${sh * scale}, ${sh * 0.35 * scale})`;
@@ -144,6 +150,15 @@ function FlyingBall({ shot }: { shot: Shot }) {
       vz -= G * dt;
       z += vz * dt;
       spin += spinRate * dt * (z > 0 ? 1 : 0.5);
+      if (wallY !== null && y < wallY && vy < 0) {
+        // Off the wall: it loses most of its speed into the wall and some along it.
+        const hit = -vy;
+        y = wallY + (wallY - y) * 0.4;
+        vy = hit * 0.42;
+        vx *= 0.75;
+        wallHit = now;
+        if (hit > 90) sound.bounce(Math.min(1, hit / 1400), shot.txn.amount);
+      }
       if (z <= 0 && vz < 0) {
         z = 0;
         const bin = landedIn(x, y);

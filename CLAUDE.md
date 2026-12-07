@@ -52,6 +52,11 @@ and don't mix unrelated changes in one commit. You can commit to the current bra
   (`src/scene/view.ts`). A thrown ball switches from the 2D paper canvas to the 3D pile at a point above the rim
   (`planDrop`). It only redraws when something changed. Change bin sizes or the camera angle in `view.ts`; `tests/view.test.ts`
   checks the fit.
+- **The room.** The Sort view is a room (`src/components/Room.tsx`, `src/styles/room.css`): a wall row
+  (`--wall-h`) with the chalkboard scoreboard, wall calendar, + Bin sticky note and snap switch, and an
+  oak floor behind the board. Textures are drawn once in `src/lib/roomTextures.ts`. The floor is CSS
+  behind the transparent WebGL canvas, so the 3D scenes add only the bins' shadows. In sport mode the
+  top of `.board-area` is the wall: balls bounce off it (`Sport.tsx`).
 - **Bin layout.** Until a bin is dragged, `Board.tsx` lays bins out by category with CSS zoom (`useFitZoom`). Once
   `state.layout` has positions, it switches to absolute positions under a camera transform (`fitCamera` in `src/lib/layout.ts`).
   Moving a bin jolts its balls (`src/spill.ts` → `shove` in `pile.ts`); balls that fly out are 2D sprites until they drop back in.

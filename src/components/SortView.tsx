@@ -8,6 +8,7 @@ import { useSport } from '../sport';
 import { Board } from './Board';
 import { Hand } from './Hand';
 import { SceneLayer } from './SceneLayer';
+import { RoomBackdrop, SnapSwitch, StickyNote, WallCalendar } from './Room';
 import { BinPeek, NewBinPopover, NotePopover, QuickAdd } from './BinPeek';
 import { binEls, throwTxn, throwMany, cardEl, splitAndThrow } from '../fx';
 import { DECK, deckEl, useDrag } from '../drag';
@@ -212,7 +213,17 @@ export function SortView() {
 
   return (
     <div className="sort-view">
-      <Scoreboard onCash={(rect, mode) => setPop(mode === 'add' ? { kind: 'add', binId: CASH, rect } : { kind: 'peek', binId: CASH, rect })} />
+      <RoomBackdrop />
+      <div className="wall">
+        <div className="wall-side left">
+          <WallCalendar month={month} />
+        </div>
+        <Scoreboard onCash={(rect, mode) => setPop(mode === 'add' ? { kind: 'add', binId: CASH, rect } : { kind: 'peek', binId: CASH, rect })} />
+        <div className="wall-side right">
+          <StickyNote month={month} label={monthLabel(month)} onClick={onNewBin} />
+          <SnapSwitch />
+        </div>
+      </div>
       <div className="board-area" onWheel={onWheel}>
         <SceneLayer />
         <div className="board-main">
@@ -225,7 +236,6 @@ export function SortView() {
           onAdd={onAdd}
           onMenu={onBinMenu}
           onTrash={onTrash}
-          onNewBin={onNewBin}
         />
         </div>
         {sport && <Fan />}

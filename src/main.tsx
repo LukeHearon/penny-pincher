@@ -1,6 +1,8 @@
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import './styles.css';
+// After styles.css: the Sort view's room restyles some of its parts.
+import './styles/room.css';
 import { boot } from './budgets';
 import { useStore } from './store';
 import { listenForTicks, setSoundEnabled, setSoundVolume } from './lib/sound';

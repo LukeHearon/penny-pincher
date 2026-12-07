@@ -62,6 +62,8 @@ function makeRenderer(c: HTMLCanvasElement) {
     return;
   }
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.0;
   renderer.autoClear = false;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -88,11 +90,11 @@ export function attachCanvas(c: HTMLCanvasElement | null) {
 function buildScene(model: Model): { scene: THREE.Scene; parts: BinParts; light: THREE.DirectionalLight } {
   const scene = new THREE.Scene();
   scene.environment = env;
-  scene.environmentIntensity = 0.55;
+  scene.environmentIntensity = 0.5;
   const parts = model.shape === 'round' ? buildCan(model) : buildTote(model);
   scene.add(parts.group);
   // Light from the upper left, a little in front, like the rest of the UI.
-  const light = new THREE.DirectionalLight('#fff6ee', 2.1);
+  const light = new THREE.DirectionalLight('#fff3e2', 2.3);
   light.position.set(-140, 300, 170);
   light.castShadow = true;
   const size = Math.max(model.topW, model.topD, model.rim) * 1.1;
@@ -101,14 +103,45 @@ function buildScene(model: Model): { scene: THREE.Scene; parts: BinParts; light:
   light.shadow.bias = -0.0008;
   light.shadow.normalBias = 0.6;
   light.shadow.radius = 4;
-  scene.add(light, new THREE.HemisphereLight('#c9c3ff', '#120f1a', 0.5));
-  // The board under the bin: invisible except for the bin's shadow on it.
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), new THREE.ShadowMaterial({ opacity: 0.5 }));
+  // Warm room light, with the oak floor bouncing a little brown light up into the bins.
+  scene.add(light, new THREE.HemisphereLight('#fff1dc', '#5a3a22', 0.65));
+  // The floor under the bin (drawn by the page behind the canvas): invisible except for the
+  // bin's shadow on it, and a soft dark patch where it stands, which no light reaches.
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), new THREE.ShadowMaterial({ opacity: 0.42 }));
   ground.rotation.x = -Math.PI / 2;
   ground.position.y = -0.5;
   ground.receiveShadow = true;
-  scene.add(ground);
+  scene.add(ground, contactShadow(model));
   return { scene, parts, light };
+}
+
+let blob: THREE.Texture | null = null;
+
+/** A soft shadow right under the bin, where it meets the floor (ambient occlusion, faked). */
+function contactShadow(m: Model): THREE.Mesh {
+  if (!blob) {
+    const c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const g = c.getContext('2d')!;
+    const grd = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    grd.addColorStop(0, 'rgba(0,0,0,1)');
+    grd.addColorStop(0.55, 'rgba(0,0,0,0.75)');
+    grd.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = grd;
+    g.fillRect(0, 0, 128, 128);
+    blob = new THREE.CanvasTexture(c);
+  }
+  const round = m.shape === 'round';
+  const w = (round ? m.floorW : m.floorW + m.wall * 2) * (round ? 1.5 : 1.35);
+  const d = (round ? m.floorW : m.floorD + m.wall * 2) * (round ? 1.5 : 1.45);
+  const mesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(w, d),
+    new THREE.MeshBasicMaterial({ map: blob, color: '#000', transparent: true, opacity: 0.55, depthWrite: false }),
+  );
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.y = -0.3;
+  mesh.renderOrder = -1;
+  return mesh;
 }
 
 export function addSlot(o: { key: string; binId: string; el: HTMLElement; model: Model; color: string; live: boolean }): Slot {

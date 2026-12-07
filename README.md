@@ -119,6 +119,10 @@ Windows warns once about an unknown publisher on the first install (*More info â
   *Extra cash* in the dialog's bin list.
   Unsorted cards don't count until filed; their total is shown at the bottom right.
 
+- **The room**: sorting happens in a room. The bins stand on an oak floor in front of a wall. On
+  the wall: the month's numbers on a chalkboard, a calendar for the month (click it to browse
+  months, or use its â€¹ â€º tabs), a sticky note to add a one-month bin, and a light switch for snap
+  to grid. In the other tabs the month picker is in the header.
 - **Receipts**: every transaction is a thermal-printed receipt. Picked up, it crumples into a ball
   (and smooths out again if you drop it back on nothing). The bins are 3D plastic totes
   (and a metal garbage can) seen from above. Balls fall into them under gravity and pile up
@@ -144,11 +148,11 @@ Windows warns once about an unknown publisher on the first install (*More info â
 - **Roll over**: the switch at the bottom right sends the month's leftover (or overspend) into
   next month. It is off by default, so a month keeps its leftover. Switch it off again to take the
   money back. It works for any month, also one before the budget's first month.
-- **One-month bins**: **+ Bin** at the top right of the board adds a bin for the month in view only (a
+- **One-month bins**: The **+ Bin** sticky note on the wall adds a bin for the month in view only (a
   wedding, a move). It shows and counts only in that month. Right-click it to delete it.
 - **Move bins**: drag a bin (or the trash can) anywhere on the board. From then on each bin
   stays where you put it, and the view zooms to fit them all; drag one past the edge and the view
-  pulls back to make room. **Snap** at the top right puts bins on a grid (turning it on moves every
+  pulls back to make room. The **Snap** light switch on the wall puts bins on a grid (turning it on moves every
   bin to the nearest free cell). The balls inside feel the move: shake a full bin and some fly out,
   land on the board, and fly back in once you put the bin down. Right-click a bin â†’ *Arrange bins
   by category* goes back to the automatic layout. Positions are saved in the state file (`layout`)

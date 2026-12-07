@@ -10,6 +10,22 @@ import type { Model } from './view';
 
 const DARK = new THREE.Color('#121019');
 
+/**
+ * The bin's category colour as dyed plastic. The UI's colours are light and bright for a dark
+ * screen; real totes are a deeper, slightly richer shade of the same hue.
+ */
+export function plasticColor(color: string, out = new THREE.Color()): THREE.Color {
+  const hsl = { h: 0, s: 0, l: 0 };
+  out.set(color).getHSL(hsl);
+  const l = Math.min(hsl.l, 0.2 + hsl.l * 0.3);
+  const s = hsl.s < 0.12 ? hsl.s : Math.min(0.9, hsl.s * 1.05);
+  return out.setHSL(hsl.h, s, l);
+}
+
+function sheenOf(m: THREE.MeshPhysicalMaterial, base: THREE.Color) {
+  m.sheenColor.copy(base).lerp(new THREE.Color('#ffffff'), 0.6);
+}
+
 /** Points around a rounded rectangle in the XZ plane, starting at the back left. */
 function roundRect(w: number, d: number, r: number, seg = 6): THREE.Vector2[] {
   const pts: THREE.Vector2[] = [];
@@ -101,11 +117,13 @@ export interface BinParts {
 
 export function buildTote(m: Model): BinParts {
   const group = new THREE.Group();
-  const rimMat = new THREE.MeshPhysicalMaterial({ roughness: 0.32, clearcoat: 0.7, clearcoatRoughness: 0.25 });
-  const outMat = new THREE.MeshStandardMaterial({ roughness: 0.55, side: THREE.DoubleSide });
-  const inMat = new THREE.MeshStandardMaterial({ roughness: 0.75, side: THREE.DoubleSide });
-  const floorMat = new THREE.MeshStandardMaterial({ roughness: 0.85 });
-  const panelMat = new THREE.MeshStandardMaterial({ roughness: 0.9 });
+  // Moulded polypropylene: one colour throughout, a soft satin sheen, glossier on the rolled rim.
+  const plastic = { roughness: 0.42, clearcoat: 0.35, clearcoatRoughness: 0.4, sheen: 0.12, sheenRoughness: 0.6 };
+  const rimMat = new THREE.MeshPhysicalMaterial({ ...plastic, roughness: 0.3, clearcoat: 0.6, clearcoatRoughness: 0.25 });
+  const outMat = new THREE.MeshPhysicalMaterial({ ...plastic, side: THREE.DoubleSide });
+  const inMat = new THREE.MeshPhysicalMaterial({ ...plastic, roughness: 0.55, side: THREE.DoubleSide });
+  const floorMat = new THREE.MeshStandardMaterial({ roughness: 0.7 });
+  const panelMat = new THREE.MeshStandardMaterial({ roughness: 0.8 });
 
   const R = 12;
   const inTop = roundRect(m.topW, m.topD, R);
@@ -167,16 +185,20 @@ export function buildTote(m: Model): BinParts {
   return {
     group,
     setColor(color) {
-      base.set(color);
+      plasticColor(color, base);
       rimMat.color.copy(base);
-      outMat.color.copy(base).lerp(DARK, 0.45);
-      inMat.color.copy(base).lerp(DARK, 0.62);
-      floorMat.color.copy(base).lerp(DARK, 0.7);
-      panelMat.color.copy(base).lerp(DARK, 0.76);
+      outMat.color.copy(base);
+      // The inside gets less light than the lighting alone shows (no ambient occlusion here).
+      inMat.color.copy(base).lerp(DARK, 0.18);
+      floorMat.color.copy(base).lerp(DARK, 0.32);
+      panelMat.color.copy(base).lerp(DARK, 0.4);
+      sheenOf(outMat, base);
+      sheenOf(rimMat, base);
+      sheenOf(inMat, base);
     },
     setGlow(k) {
-      rimMat.emissive.copy(base).multiplyScalar(k * 0.45);
-      inMat.emissive.copy(base).multiplyScalar(k * 0.12);
+      rimMat.emissive.copy(base).multiplyScalar(k * 0.4);
+      inMat.emissive.copy(base).multiplyScalar(k * 0.1);
     },
   };
 }
