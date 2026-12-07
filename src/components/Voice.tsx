@@ -295,6 +295,7 @@ export function VoiceSettingsPanel() {
           {bad ? info.reason : `Local ${ENGINE_NAMES[info.engine ?? 'whisper']}, on this computer only. Audio never leaves it.`}
         </div>
       )}
+      {info?.cohereNote && <div className="voice-status muted">{info.cohereNote}</div>}
       <div className="row-gap">
         <label>
           Listen{' '}

@@ -181,10 +181,19 @@ const RETRY_MS = 5 * 60 * 1000;
 export function createVoiceApi() {
   let helper = null;
   let idle = null;
-  const failedUntil = new Map();
+  /** model file -> { until, message }: a model that failed to run is left alone for a while. */
+  const failed = new Map();
+  let cached = null;
 
-  /** Models that can run now, best first, and the reasons the others can't. */
+  /** Models that can run now, best first, and the reasons the others can't. Looked up at most every 5 s. */
   async function inventory() {
+    if (cached && Date.now() - cached.at < 5000) return cached.value;
+    const value = await scan();
+    cached = { at: Date.now(), value };
+    return value;
+  }
+
+  async function scan() {
     const tdir = await findTranscribeDir();
     const cohere = tdir ? await listCohereModels(tdir) : [];
     const whisperBuilt = (await mtime(path.join(whisperDir, 'build', 'src', 'libwhisper.dylib'))) || (await mtime(path.join(whisperDir, 'build', 'src', 'libwhisper.so')));
@@ -192,7 +201,7 @@ export function createVoiceApi() {
     const reasons = [];
     if (!cohere.length) reasons.push(tdir ? `no Cohere Transcribe 2 model (.gguf) in ${(await cohereModelDirs(tdir)).join(' or ')}` : 'no transcribe.cpp with scoring found (see voice/build-cohere.sh)');
     if (!whisper.length) reasons.push(!(await mtime(whisperDir)) ? `whisper.cpp not found at ${whisperDir}` : `whisper.cpp in ${whisperDir} is not built or has no model`);
-    return { tdir, models: [...cohere, ...whisper], reasons };
+    return { tdir, models: [...cohere, ...whisper], reasons, cohereMissing: cohere.length ? null : reasons[0] };
   }
 
   async function getHelper(model, tdir) {
@@ -232,6 +241,8 @@ export function createVoiceApi() {
       whisperDir,
       transcribeDir: inv.tdir,
       running: helper?.alive() ? helper.model.file : null,
+      // Why Cohere isn't being used, for the settings panel: not set up, or a model that failed to run.
+      cohereNote: [...failed].filter(([, f]) => f.until > Date.now()).map(([file, f]) => `${file}: ${f.message}`)[0] ?? (inv.models.some((m) => m.engine === 'cohere') ? null : `Cohere isn't set up: ${inv.cohereMissing} (see the README, Voice)`),
     };
   }
 
@@ -239,7 +250,7 @@ export function createVoiceApi() {
     const inv = await inventory();
     const asked = body.model && inv.models.some((m) => m.file === body.model);
     // Models that just failed to run wait a while, unless one was asked for by name.
-    const usable = asked ? inv.models : inv.models.filter((m) => (failedUntil.get(m.file) ?? 0) < Date.now());
+    const usable = asked ? inv.models : inv.models.filter((m) => (failed.get(m.file)?.until ?? 0) < Date.now());
     const model = pick(usable.length ? usable : inv.models, body.model);
     if (!model) throw Object.assign(new Error('No speech model available'), { status: 503 });
     const seconds = body.pcm ? (body.pcm.length * 3) / 4 / 32000 : 0;
@@ -267,7 +278,7 @@ export function createVoiceApi() {
         res = await (await getHelper(m, inv.tdir)).ask(req);
       } catch (e) {
         failure = e;
-        failedUntil.set(m.file, Date.now() + RETRY_MS);
+        failed.set(m.file, { until: Date.now() + RETRY_MS, message: String(e.message || e).slice(0, 200) });
         helper?.child.kill();
         helper = null;
         continue;

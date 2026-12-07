@@ -208,6 +208,8 @@ export interface VoiceStatusInfo {
   engine?: 'cohere' | 'whisper' | null;
   whisperDir?: string;
   transcribeDir?: string | null;
+  /** Why Cohere isn't in use (not set up, or a model that failed to run), when it isn't. */
+  cohereNote?: string | null;
 }
 
 /**

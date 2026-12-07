@@ -48,6 +48,7 @@ describe('voice status', () => {
     expect(st.engine).toBeNull();
     expect(st.reason).toMatch(/transcribe\.cpp/);
     expect(st.reason).toMatch(/whisper\.cpp/);
+    expect(st.cohereNote).toMatch(/isn't set up/);
   });
 
   it('lists Cohere Transcribe 2 models, nano first, and runs on Cohere', async () => {
@@ -67,6 +68,7 @@ describe('voice status', () => {
     ]);
     expect(st.models[0]).toMatchObject({ engine: 'cohere', mb: 520 });
     expect(st.models[0].path).toBeUndefined(); // paths stay on the server
+    expect(st.cohereNote).toBeNull();
   });
 
   it('ignores a transcribe.cpp without the scoring patch', async () => {
