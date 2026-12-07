@@ -79,14 +79,6 @@ function VoiceHints() {
       </button>
       {open && (
         <div className="voice-hints" role="dialog">
-          <div className="vh-mode" role="group" aria-label="Listening mode">
-            <button className={!passive ? 'on' : ''} onClick={() => setSettings({ voice: { ...v, mode: 'push' } })}>
-              Hold {keyLabel(v.pushKey)} to talk
-            </button>
-            <button className={passive ? 'on' : ''} onClick={() => setSettings({ voice: { ...v, mode: 'continuous' } })}>
-              Listen all the time
-            </button>
-          </div>
           <dl>
             {passive && v.wake && (
               <>
@@ -215,6 +207,16 @@ export function VoiceControl() {
         <MicIcon />
       </button>
       {caption && <small className="voice-caption">{caption}</small>}
+      {v.enabled && (
+        <button
+          className={`voice-mode ${v.mode === 'continuous' ? 'on' : ''}`}
+          role="switch"
+          aria-checked={v.mode === 'continuous'}
+          aria-label="Listen all the time"
+          data-tip={v.mode === 'continuous' ? `Listening all the time. Click to hold ${keyLabel(v.pushKey)} to talk instead` : `Hold ${keyLabel(v.pushKey)} to talk. Click to listen all the time`}
+          onClick={() => setSettings({ voice: { ...v, mode: v.mode === 'continuous' ? 'push' : 'continuous' } })}
+        />
+      )}
       <VoiceHints />
     </div>
   );
