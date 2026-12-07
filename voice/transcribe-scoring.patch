@@ -1,0 +1,663 @@
+From eac7bea4c60262f53f559aea210b82d74d03452c Mon Sep 17 00:00:00 2001
+From: john <john@localhost>
+Date: Mon, 7 Dec 2026 18:14:04 -0500
+Subject: [PATCH] Add transcribe_score_phrases: score candidate phrases against
+ audio (Cohere Transcribe 2)
+
+Teacher-forced log probability of each phrase plus the chance the utterance ends there. All
+phrases share a few packed decoder passes. Optional greedy free transcript and its score.
+---
+ examples/CMakeLists.txt        |   1 +
+ examples/score/CMakeLists.txt  |  13 ++
+ examples/score/batch.c         |  70 +++++++++
+ examples/score/main.c          |  49 +++++++
+ include/transcribe.h           |  46 ++++++
+ src/arch/cohere_v2/decoder.cpp |  31 ++++
+ src/arch/cohere_v2/decoder.h   |  11 ++
+ src/arch/cohere_v2/model.cpp   | 259 +++++++++++++++++++++++++++++++++
+ src/transcribe-arch.h          |  16 ++
+ src/transcribe-asr.cpp         |  34 +++++
+ 10 files changed, 530 insertions(+)
+ create mode 100644 examples/score/CMakeLists.txt
+ create mode 100644 examples/score/batch.c
+ create mode 100644 examples/score/main.c
+
+diff --git a/examples/CMakeLists.txt b/examples/CMakeLists.txt
+index edacceb..5a2b01e 100644
+--- a/examples/CMakeLists.txt
++++ b/examples/CMakeLists.txt
+@@ -9,3 +9,4 @@ add_subdirectory(bench)
+ add_subdirectory(hello)
+ add_subdirectory(hello_stream)
+ add_subdirectory(turn_live)
++add_subdirectory(score)
+diff --git a/examples/score/CMakeLists.txt b/examples/score/CMakeLists.txt
+new file mode 100644
+index 0000000..2d9608f
+--- /dev/null
++++ b/examples/score/CMakeLists.txt
+@@ -0,0 +1,13 @@
++add_executable(transcribe-score main.c)
++target_link_libraries(transcribe-score PRIVATE transcribe)
++target_include_directories(transcribe-score PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../common)
++if(CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
++    set_source_files_properties(main.c PROPERTIES COMPILE_OPTIONS "-Wno-sign-compare;-Wno-unused-function")
++endif()
++
++add_executable(transcribe-score-batch batch.c)
++target_link_libraries(transcribe-score-batch PRIVATE transcribe)
++target_include_directories(transcribe-score-batch PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../common)
++if(CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
++    set_source_files_properties(batch.c PROPERTIES COMPILE_OPTIONS "-Wno-sign-compare;-Wno-unused-function")
++endif()
+diff --git a/examples/score/batch.c b/examples/score/batch.c
+new file mode 100644
+index 0000000..20657fc
+--- /dev/null
++++ b/examples/score/batch.c
+@@ -0,0 +1,70 @@
++// score-batch: load a model once, then score many clips. Reads lines on stdin:
++//   wav-path TAB phrase TAB phrase ...
++// and writes one line per clip:
++//   wav-path TAB free-transcript TAB free-logp TAB logp-of-phrase-1 TAB logp-of-phrase-2 ...
++//   transcribe-score-batch model.gguf < requests.tsv
++#include "transcribe.h"
++
++#define DR_WAV_IMPLEMENTATION
++#include "dr_wav.h"
++
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++
++int main(int argc, char ** argv) {
++    if (argc != 2) {
++        fprintf(stderr, "usage: %s model.gguf < requests.tsv\n", argv[0]);
++        return 2;
++    }
++    struct transcribe_session * s  = NULL;
++    transcribe_status           st = transcribe_open(argv[1], NULL, NULL, &s);
++    if (st != TRANSCRIBE_OK) {
++        fprintf(stderr, "open: %s\n", transcribe_status_string(st));
++        return 1;
++    }
++    struct transcribe_run_params rp;
++    transcribe_run_params_init(&rp);
++    rp.language = "en";
++
++    char * line = NULL;
++    size_t cap  = 0;
++    while (getline(&line, &cap, stdin) > 0) {
++        size_t n = strlen(line);
++        while (n && (line[n - 1] == '\n' || line[n - 1] == '\r')) line[--n] = 0;
++        if (!n) continue;
++        const char * phrases[4096];
++        int          np   = 0;
++        char *       wav  = line;
++        char *       tab  = strchr(line, '\t');
++        while (tab) {
++            *tab = 0;
++            char * next = tab + 1;
++            tab         = strchr(next, '\t');
++            if (np < 4096) phrases[np++] = next;
++        }
++        unsigned int ch = 0, rate = 0;
++        drwav_uint64 frames = 0;
++        float *      pcm    = drwav_open_file_and_read_pcm_frames_f32(wav, &ch, &rate, &frames, NULL);
++        if (pcm == NULL || ch != 1 || rate != 16000) {
++            printf("%s\tERROR bad wav\n", wav);
++            continue;
++        }
++        float * lp = (float *) malloc(sizeof(float) * (np ? np : 1));
++        char    text[2048];
++        float   tlp = 0;
++        st          = transcribe_score_phrases(s, pcm, (int) frames, &rp, phrases, np, 0, lp, NULL, text, sizeof(text), &tlp);
++        if (st != TRANSCRIBE_OK) {
++            printf("%s\tERROR %s\n", wav, transcribe_status_string(st));
++        } else {
++            printf("%s\t%s\t%.4f", wav, text, tlp);
++            for (int i = 0; i < np; ++i) printf("\t%.4f", lp[i]);
++            printf("\n");
++        }
++        fflush(stdout);
++        free(lp);
++        drwav_free(pcm, NULL);
++    }
++    transcribe_close(s);
++    return 0;
++}
+diff --git a/examples/score/main.c b/examples/score/main.c
+new file mode 100644
+index 0000000..099d964
+--- /dev/null
++++ b/examples/score/main.c
+@@ -0,0 +1,49 @@
++// score: rate candidate phrases against one WAV with transcribe_score_phrases.
++//   transcribe-score model.gguf audio.wav "phrase one" "phrase two" ...
++#include "transcribe.h"
++
++#define DR_WAV_IMPLEMENTATION
++#include "dr_wav.h"
++
++#include <stdio.h>
++#include <stdlib.h>
++
++int main(int argc, char ** argv) {
++    if (argc < 4) {
++        fprintf(stderr, "usage: %s model.gguf audio.wav phrase...\n", argv[0]);
++        return 2;
++    }
++    unsigned int ch = 0, rate = 0;
++    drwav_uint64 frames = 0;
++    float *      pcm    = drwav_open_file_and_read_pcm_frames_f32(argv[2], &ch, &rate, &frames, NULL);
++    if (pcm == NULL || ch != 1 || rate != 16000) {
++        fprintf(stderr, "need a 16 kHz mono WAV\n");
++        return 1;
++    }
++    struct transcribe_session * s = NULL;
++    transcribe_status           st = transcribe_open(argv[1], NULL, NULL, &s);
++    if (st != TRANSCRIBE_OK) {
++        fprintf(stderr, "open: %s\n", transcribe_status_string(st));
++        return 1;
++    }
++    struct transcribe_run_params rp;
++    transcribe_run_params_init(&rp);
++    rp.language = "en";
++    int          n   = argc - 3;
++    const char * *ph = (const char **) &argv[3];
++    float *      lp  = (float *) malloc(sizeof(float) * n);
++    int *        nt  = (int *) malloc(sizeof(int) * n);
++    char         text[1024];
++    float        tlp = 0;
++    st               = transcribe_score_phrases(s, pcm, (int) frames, &rp, ph, n, 0, lp, nt, text, sizeof(text), &tlp);
++    if (st != TRANSCRIBE_OK) {
++        fprintf(stderr, "score: %s\n", transcribe_status_string(st));
++        return 1;
++    }
++    printf("free transcript: \"%s\"  logp=%.3f\n", text, tlp);
++    for (int i = 0; i < n; ++i) {
++        printf("%-24s logp=%9.3f  tokens=%d  per-token=%.3f\n", ph[i], lp[i], nt[i], nt[i] ? lp[i] / nt[i] : 0.0f);
++    }
++    transcribe_close(s);
++    return 0;
++}
+diff --git a/include/transcribe.h b/include/transcribe.h
+index f9e3e92..fb23984 100644
+--- a/include/transcribe.h
++++ b/include/transcribe.h
+@@ -1875,6 +1875,52 @@ TRANSCRIBE_API transcribe_status transcribe_run_batch(struct transcribe_session
+                                                       int                                  n,
+                                                       const struct transcribe_run_params * params);
+ 
++#define TRANSCRIBE_SCORE_NO_END 1u
++
++/*
++ * Score candidate phrases against one utterance (teacher forcing).
++ *
++ * Encodes `pcm` once. For each phrase, adds up log P(token | audio, earlier
++ * tokens) over the phrase tokens, then adds log P(the utterance ends there):
++ * the probability of end-of-text or of closing punctuation (. ! ?) as the next
++ * token. All phrases are scored together in a few decoder passes (each one
++ * sees only the prompt and itself), so hundreds of phrases are cheap. Scores
++ * are natural logs (<= 0); higher means the audio is more likely to be that
++ * phrase. They compare candidates for the SAME audio and the SAME params only.
++ * The phrase is tokenized as written, so the casing of the phrase changes the
++ * score (the closing punctuation does not).
++ *
++ *   phrases, n_phrases   candidate texts (UTF-8). n_phrases may be 0.
++ *   flags                TRANSCRIBE_SCORE_NO_END: leave out the "utterance
++ *                        ends" term (the phrase is followed by more speech).
++ *   out_logprob          float[n_phrases]. -INFINITY for an empty phrase or
++ *                        one too long for the sequence cap.
++ *   out_n_tokens         int[n_phrases], or NULL. Tokens scored per phrase,
++ *                        end-of-text included, so a caller can normalize.
++ *   out_text             optional. When not NULL, also greedy-decodes the
++ *                        free transcript into out_text (NUL-terminated,
++ *                        cut to out_text_cap bytes) and its score into
++ *                        *out_text_logprob (may be NULL). Use this as the
++ *                        "something else" hypothesis.
++ *
++ * Does not touch the result read by transcribe_full_text and friends.
++ * Single-pass audio only (not long-form). Returns
++ * TRANSCRIBE_ERR_NOT_IMPLEMENTED for families without scoring (today only
++ * cohere_v2 has it). Same threading rules as transcribe_run.
++ */
++TRANSCRIBE_API transcribe_status transcribe_score_phrases(struct transcribe_session *          session,
++                                                          const float *                        pcm,
++                                                          int                                  n_samples,
++                                                          const struct transcribe_run_params * params,
++                                                          const char * const *                 phrases,
++                                                          int                                  n_phrases,
++                                                          unsigned                             flags,
++                                                          float *                              out_logprob,
++                                                          int *                                out_n_tokens,
++                                                          char *                               out_text,
++                                                          size_t                               out_text_cap,
++                                                          float *                              out_text_logprob);
++
+ /* ----------------------------------------------------------------------- */
+ /* Cancellation                                                            */
+ /* ----------------------------------------------------------------------- */
+diff --git a/src/arch/cohere_v2/decoder.cpp b/src/arch/cohere_v2/decoder.cpp
+index 4091bcf..81013d6 100644
+--- a/src/arch/cohere_v2/decoder.cpp
++++ b/src/arch/cohere_v2/decoder.cpp
+@@ -367,6 +367,37 @@ void fill_decode_inputs(const DecodeGraph &            dg,
+     }
+ }
+ 
++void fill_packed_inputs(const DecodeGraph &          dg,
++                        const HParams &              hp,
++                        const std::vector<int32_t> & tokens,
++                        const std::vector<int32_t> & pos,
++                        const std::vector<int32_t> & start,
++                        int                          P) {
++    const int n  = static_cast<int>(tokens.size());
++    const int hd = hp.dec_head_dim;
++    ggml_backend_tensor_set(dg.tokens, tokens.data(), 0, tokens.size() * sizeof(int32_t));
++    std::vector<float> cs(static_cast<size_t>(hd) * n), sn(cs.size());
++    std::vector<float> c1, s1;
++    for (int i = 0; i < n; ++i) {
++        rope_tables(hp.dec_rope_theta, hd, pos[static_cast<size_t>(i)], 1, c1, s1);
++        std::copy(c1.begin(), c1.end(), cs.begin() + static_cast<size_t>(i) * hd);
++        std::copy(s1.begin(), s1.end(), sn.begin() + static_cast<size_t>(i) * hd);
++    }
++    ggml_backend_tensor_set(dg.rope_cos, cs.data(), 0, cs.size() * sizeof(float));
++    ggml_backend_tensor_set(dg.rope_sin, sn.data(), 0, sn.size() * sizeof(float));
++    if (dg.causal_mask != nullptr) {
++        std::vector<float> m(static_cast<size_t>(n) * n);
++        for (int q = 0; q < n; ++q) {
++            const int s0 = start[static_cast<size_t>(q)];
++            for (int k = 0; k < n; ++k) {
++                const bool ok = k <= q && (k < P || k >= s0);
++                m[static_cast<size_t>(q) * n + k] = ok ? 0.0f : -INFINITY;
++            }
++        }
++        ggml_backend_tensor_set(dg.causal_mask, m.data(), 0, m.size() * sizeof(float));
++    }
++}
++
+ void fill_static_step_inputs(const DecodeGraph &            dg,
+                              const HParams &                hp,
+                              const std::vector<DecStream> & streams,
+diff --git a/src/arch/cohere_v2/decoder.h b/src/arch/cohere_v2/decoder.h
+index fc4ac3f..1ea2c0c 100644
+--- a/src/arch/cohere_v2/decoder.h
++++ b/src/arch/cohere_v2/decoder.h
+@@ -100,6 +100,17 @@ DecodeGraph build_decode_graph(ggml_context *                 ctx,
+ 
+ // Uploads tokens (stream-major, n_tok per stream), RoPE rows for each
+ // stream's positions n_past .. n_past + n_tok - 1, and the causal mask.
++// Packed scoring pass (one stream, n_past = 0): `tokens` is a prompt of P tokens followed by several
++// continuations of it. pos[i] is the RoPE position of token i. Token i sees the prompt and the
++// tokens of its own continuation up to itself: start[i] is the index of its continuation's first
++// token (0 for prompt tokens). One forward pass then scores every continuation at once.
++void fill_packed_inputs(const DecodeGraph &          dg,
++                        const HParams &              hp,
++                        const std::vector<int32_t> & tokens,
++                        const std::vector<int32_t> & pos,
++                        const std::vector<int32_t> & start,
++                        int                          P);
++
+ void fill_decode_inputs(const DecodeGraph &            dg,
+                         const HParams &                hp,
+                         const std::vector<DecStream> & streams,
+diff --git a/src/arch/cohere_v2/model.cpp b/src/arch/cohere_v2/model.cpp
+index c4386b3..1cecff0 100644
+--- a/src/arch/cohere_v2/model.cpp
++++ b/src/arch/cohere_v2/model.cpp
+@@ -36,6 +36,7 @@
+ #include <fstream>
+ #include <functional>
+ #include <initializer_list>
++#include <limits>
+ #include <memory>
+ #include <string>
+ #include <type_traits>
+@@ -1561,6 +1562,258 @@ transcribe_status run_batch(transcribe_session *          session,
+     return TRANSCRIBE_OK;
+ }
+ 
++
++// ---------------------------------------------------------------------------
++// Phrase scoring (teacher forcing)
++// ---------------------------------------------------------------------------
++
++// Cross K/V of the encoder output into stream cache 0 (as decode_streams does).
++KvCache * prepare_cross_kv(CohereV2Session * s,
++                           CohereV2Model *   m,
++                           const Encoded &   enc,
++                           const RunConfig & rc,
++                           transcribe_status & st) {
++    const HParams & hp = m->hparams;
++    st                 = ensure_sched(s, m);
++    if (st != TRANSCRIBE_OK) {
++        return nullptr;
++    }
++    KvCache * c = ensure_cache(s, m, 0, rc.cap, enc.T_valid, rc.kv_type);
++    if (c == nullptr) {
++        log_msg(TRANSCRIBE_LOG_LEVEL_ERROR, "%s: KV cache allocation failed (out of memory)", kTag);
++        st = TRANSCRIBE_ERR_OOM;
++        return nullptr;
++    }
++    st = new_compute_ctx(s, 4096, 1024);
++    if (st != TRANSCRIBE_OK) {
++        return nullptr;
++    }
++    CrossKvGraph cg = build_cross_kv_graph(s->compute_ctx, m->weights, hp, *c);
++    st              = alloc_and_compute(
++        s, cg.graph,
++        [&]() { ggml_backend_tensor_set(cg.enc_in, enc.enc_dec.data(), 0, enc.enc_dec.size() * sizeof(float)); },
++        "cross-kv");
++    return st == TRANSCRIBE_OK ? c : nullptr;
++}
++
++// The closing punctuation tokens ("." "!" "?"), as they follow a word.
++std::vector<int32_t> punctuation_ids(CohereV2Model * m) {
++    std::vector<int32_t> ids;
++    for (const char * p : { "a.", "a!", "a?" }) {
++        const auto t = m->text.encode(p);
++        if (t.size() >= 2) {
++            ids.push_back(t.back());
++        }
++    }
++    std::sort(ids.begin(), ids.end());
++    ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
++    return ids;
++}
++
++// Scores every candidate (a token list) as a continuation of the prompt:
++//   log P(tokens | audio, prompt) + (with_end) log P(the utterance ends after them),
++// where "ends" is the end-of-text token or closing punctuation. Several candidates share one
++// forward pass (a prompt followed by the continuations, each masked to see only the prompt and itself),
++// so scoring hundreds of phrases takes a few passes. Candidates that are empty or too long get -inf.
++transcribe_status score_packed(CohereV2Session *                        s,
++                               CohereV2Model *                          m,
++                               KvCache *                                cache,
++                               const std::vector<int32_t> &             prompt,
++                               const std::vector<std::vector<int32_t>> & cands,
++                               const std::vector<int32_t> &             enders,
++                               bool                                     with_end,
++                               int                                      cap,
++                               std::vector<double> &                    out) {
++    const HParams & hp        = m->hparams;
++    const int       P         = static_cast<int>(prompt.size());
++    const size_t    max_total = static_cast<size_t>(std::min(cap, 512));
++    out.assign(cands.size(), -std::numeric_limits<double>::infinity());
++    size_t next = 0;
++    while (next < cands.size()) {
++        std::vector<int32_t> tokens = prompt, pos(static_cast<size_t>(P)), start(static_cast<size_t>(P), 0);
++        for (int i = 0; i < P; ++i) {
++            pos[static_cast<size_t>(i)] = i;
++        }
++        struct Item {
++            size_t idx;
++            int    row0;
++            int    len;
++        };
++        std::vector<Item> items;
++        size_t            k = next;
++        for (; k < cands.size(); ++k) {
++            const auto & c = cands[k];
++            if (c.empty() || static_cast<size_t>(P) + c.size() > max_total) {
++                continue;  // stays -inf
++            }
++            if (tokens.size() + c.size() > max_total && !items.empty()) {
++                break;  // the next pass starts here
++            }
++            const int row0 = static_cast<int>(tokens.size());
++            for (size_t j = 0; j < c.size(); ++j) {
++                tokens.push_back(c[j]);
++                pos.push_back(P + static_cast<int32_t>(j));
++                start.push_back(row0);
++            }
++            items.push_back({ k, row0, static_cast<int>(c.size()) });
++        }
++        next = k;
++        if (items.empty()) {
++            continue;
++        }
++        std::vector<DecStream> one{
++            DecStream{ cache, 0 }
++        };
++        DecodeOptions opt;
++        opt.n_tok = static_cast<int>(tokens.size());
++        if (const auto st = new_compute_ctx(s, 65536, 16384); st != TRANSCRIBE_OK) {
++            return st;
++        }
++        DecodeGraph dg = build_decode_graph(s->compute_ctx, m->weights, hp, one, opt);
++        if (const auto st = alloc_and_compute(
++                s, dg.graph, [&]() { fill_packed_inputs(dg, hp, tokens, pos, start, P); }, "score");
++            st != TRANSCRIBE_OK) {
++            return st;
++        }
++        const size_t       V = static_cast<size_t>(dg.logits->ne[0]);
++        std::vector<float> lg(V * tokens.size());
++        ggml_backend_tensor_get(dg.logits, lg.data(), 0, lg.size() * sizeof(float));
++        auto row = [&](int r) { return lg.data() + static_cast<size_t>(r) * V; };
++        auto lse = [&](int r) {
++            const float * x  = row(r);
++            float         mx = x[0];
++            for (size_t j = 1; j < V; ++j) {
++                mx = std::max(mx, x[j]);
++            }
++            double sum = 0.0;
++            for (size_t j = 0; j < V; ++j) {
++                sum += std::exp(static_cast<double>(x[j] - mx));
++            }
++            return static_cast<double>(mx) + std::log(sum);
++        };
++        const double first_lse = lse(P - 1);
++        for (const Item & it : items) {
++            const auto & c     = cands[it.idx];
++            double       total = static_cast<double>(row(P - 1)[c[0]]) - first_lse;
++            for (int j = 0; j + 1 < it.len; ++j) {
++                total += static_cast<double>(row(it.row0 + j)[c[static_cast<size_t>(j) + 1]]) - lse(it.row0 + j);
++            }
++            if (with_end) {
++                const int     r  = it.row0 + it.len - 1;
++                const double  l  = lse(r);
++                double        ps = 0.0;
++                for (const int32_t e : enders) {
++                    ps += std::exp(static_cast<double>(row(r)[e]) - l);
++                }
++                total += std::log(std::max(ps, 1e-30));
++            }
++            out[it.idx] = total;
++        }
++    }
++    return TRANSCRIBE_OK;
++}
++
++transcribe_status score_phrases(transcribe_session *          session,
++                                const float *                 pcm,
++                                int                           n_samples,
++                                const transcribe_run_params * params,
++                                const char * const *          phrases,
++                                int                           n_phrases,
++                                unsigned                      flags,
++                                float *                       out_logprob,
++                                int *                         out_n_tokens,
++                                char *                        out_text,
++                                size_t                        out_text_cap,
++                                float *                       out_text_logprob) {
++    auto * s = static_cast<CohereV2Session *>(session);
++    auto * m = static_cast<CohereV2Model *>(s->model);
++    if (m == nullptr || m->plan.scheduler_list.empty() || !m->mel.has_value()) {
++        return TRANSCRIBE_ERR_INVALID_ARG;
++    }
++    const HParams & hp = m->hparams;
++    transcribe::debug::init();
++    RunConfig rc;
++    if (const auto st = make_run_config(s, m, params, rc); st != TRANSCRIBE_OK) {
++        return st;
++    }
++    ChunkerParams cp;
++    cp.sample_rate      = hp.fe_sample_rate;
++    cp.max_audio_clip_s = hp.chunk_max_audio_clip_s;
++    cp.overlap_s        = hp.chunk_overlap_s;
++    cp.energy_window    = hp.chunk_energy_window;
++    if (!fits_single_pass(static_cast<size_t>(n_samples), cp)) {
++        log_msg(TRANSCRIBE_LOG_LEVEL_ERROR, "%s: score_phrases takes single-pass audio only (got %d samples)", kTag,
++                n_samples);
++        return TRANSCRIBE_ERR_INVALID_ARG;
++    }
++    Encoded       enc;
++    EncodeOptions eo;
++    if (const auto st = encode_piece(s, m, pcm, static_cast<size_t>(n_samples), eo, enc); st != TRANSCRIBE_OK) {
++        return st;
++    }
++    const std::vector<int32_t> punct   = punctuation_ids(m);
++    const bool                 want_lp = out_text_logprob != nullptr;
++
++    // Optional free transcript: greedy decode (its text, and below its score like any phrase).
++    std::vector<int32_t> free_cand;
++    if (out_text != nullptr) {
++        DecodeRequest dr;
++        dr.prompt  = &rc.prompt;
++        dr.cap     = rc.cap;
++        dr.kv_type = rc.kv_type;
++        std::vector<StreamOut> outs;
++        if (const auto st = decode_streams(s, m, { &enc }, dr, outs); st != TRANSCRIBE_OK) {
++            return st;
++        }
++        const std::string text = m->text.decode(outs[0].generated.data(), outs[0].generated.size());
++        const size_t      n    = std::min(text.size(), out_text_cap - 1);
++        std::memcpy(out_text, text.data(), n);
++        out_text[n] = '\0';
++        free_cand   = outs[0].generated;
++        // The closing punctuation is covered by the "utterance ends" term, as for any phrase.
++        while (!free_cand.empty() && std::find(punct.begin(), punct.end(), free_cand.back()) != punct.end()) {
++            free_cand.pop_back();
++        }
++    }
++    if (n_phrases == 0 && !(out_text != nullptr && want_lp)) {
++        return TRANSCRIBE_OK;
++    }
++
++    transcribe_status st = TRANSCRIBE_OK;
++    KvCache *         c  = prepare_cross_kv(s, m, enc, rc, st);
++    if (c == nullptr) {
++        return st;
++    }
++    std::vector<std::vector<int32_t>> cands;
++    cands.reserve(static_cast<size_t>(n_phrases) + 1);
++    for (int i = 0; i < n_phrases; ++i) {
++        cands.push_back(phrases[i] != nullptr ? m->text.encode(phrases[i]) : std::vector<int32_t>{});
++    }
++    const bool with_free = out_text != nullptr && want_lp;
++    if (with_free) {
++        cands.push_back(free_cand);
++    }
++    std::vector<int32_t> enders = punct;
++    enders.push_back(hp.eos_id);
++    std::vector<double> scores;
++    st = score_packed(s, m, c, rc.prompt, cands, enders, (flags & TRANSCRIBE_SCORE_NO_END) == 0, rc.cap, scores);
++    if (st != TRANSCRIBE_OK) {
++        return st;
++    }
++    for (int i = 0; i < n_phrases; ++i) {
++        const bool ok  = std::isfinite(scores[static_cast<size_t>(i)]);
++        out_logprob[i] = ok ? static_cast<float>(scores[static_cast<size_t>(i)]) : -std::numeric_limits<float>::infinity();
++        if (out_n_tokens != nullptr) {
++            out_n_tokens[i] = ok ? static_cast<int>(cands[static_cast<size_t>(i)].size()) : 0;
++        }
++    }
++    if (with_free) {
++        const double v    = scores.back();
++        *out_text_logprob = std::isfinite(v) ? static_cast<float>(v) : -std::numeric_limits<float>::infinity();
++    }
++    return TRANSCRIBE_OK;
++}
++
+ }  // namespace
+ 
+ extern const Arch arch = {
+@@ -1576,6 +1829,12 @@ extern const Arch arch = {
+     /* .stream_finalize  = */ nullptr,
+     /* .stream_reset     = */ nullptr,
+     /* .accepts_ext_kind = */ nullptr,
++    /* .run_validate     = */ nullptr,
++    /* .diarize          = */ nullptr,
++    /* .langid           = */ nullptr,
++    /* .vad              = */ nullptr,
++    /* .turn             = */ nullptr,
++    /* .score_phrases    = */ score_phrases,
+ };
+ 
+ }  // namespace transcribe::cohere_v2
+diff --git a/src/transcribe-arch.h b/src/transcribe-arch.h
+index 0bab375..e6f14eb 100644
+--- a/src/transcribe-arch.h
++++ b/src/transcribe-arch.h
+@@ -145,6 +145,22 @@ struct Arch {
+     const LangidOps *  langid;
+     const VadOps *     vad;
+     const TurnOps *    turn;
++
++    // Optional: score candidate phrases against one utterance by teacher
++    // forcing (see transcribe_score_phrases in transcribe.h). NULL = the
++    // dispatcher returns TRANSCRIBE_ERR_NOT_IMPLEMENTED.
++    transcribe_status (*score_phrases)(struct transcribe_session *   ctx,
++                                       const float *                 pcm,
++                                       int                           n_samples,
++                                       const transcribe_run_params * params,
++                                       const char * const *          phrases,
++                                       int                           n_phrases,
++                                       unsigned                      flags,
++                                       float *                       out_logprob,
++                                       int *                         out_n_tokens,
++                                       char *                        out_text,
++                                       size_t                        out_text_cap,
++                                       float *                       out_text_logprob);
+ };
+ 
+ // Look up an architecture by name. Returns nullptr if no registered
+diff --git a/src/transcribe-asr.cpp b/src/transcribe-asr.cpp
+index 179914d..9348048 100644
+--- a/src/transcribe-asr.cpp
++++ b/src/transcribe-asr.cpp
+@@ -2372,6 +2372,40 @@ extern "C" transcribe_status transcribe_run_batch(struct transcribe_session *
+                             [&] { return transcribe_run_batch_impl(session, pcm, n_samples, n, params); });
+ }
+ 
++extern "C" transcribe_status transcribe_score_phrases(struct transcribe_session *          session,
++                                                      const float *                        pcm,
++                                                      int                                  n_samples,
++                                                      const struct transcribe_run_params * params,
++                                                      const char * const *                 phrases,
++                                                      int                                  n_phrases,
++                                                      unsigned                             flags,
++                                                      float *                              out_logprob,
++                                                      int *                                out_n_tokens,
++                                                      char *                               out_text,
++                                                      size_t                               out_text_cap,
++                                                      float *                              out_text_logprob) {
++    return api_guard_status("transcribe_score_phrases", [&]() -> transcribe_status {
++        if (session == nullptr || pcm == nullptr || n_samples <= 0 || n_phrases < 0) {
++            return TRANSCRIBE_ERR_INVALID_ARG;
++        }
++        if (n_phrases > 0 && (phrases == nullptr || out_logprob == nullptr)) {
++            return TRANSCRIBE_ERR_INVALID_ARG;
++        }
++        if (out_text != nullptr && out_text_cap == 0) {
++            return TRANSCRIBE_ERR_INVALID_ARG;
++        }
++        if (!pcm_is_finite(pcm, n_samples)) {
++            return TRANSCRIBE_ERR_INVALID_ARG;
++        }
++        if (session->model == nullptr || session->model->arch == nullptr ||
++            session->model->arch->score_phrases == nullptr) {
++            return TRANSCRIBE_ERR_NOT_IMPLEMENTED;
++        }
++        return session->model->arch->score_phrases(session, pcm, n_samples, params, phrases, n_phrases, flags, out_logprob,
++                                                   out_n_tokens, out_text, out_text_cap, out_text_logprob);
++    });
++}
++
+ extern "C" transcribe_status transcribe_stream_begin(struct transcribe_session *             session,
+                                                      const struct transcribe_run_params *    run_params,
+                                                      const struct transcribe_stream_params * stream_params) {
+-- 
+2.50.1 (Apple Git-155)
+
