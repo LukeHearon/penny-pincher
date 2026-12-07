@@ -3,9 +3,12 @@ import { App } from './App';
 import './styles.css';
 import { boot } from './budgets';
 import { useStore } from './store';
-import { listenForTicks, setSoundEnabled } from './lib/sound';
+import { listenForTicks, setSoundEnabled, setSoundVolume } from './lib/sound';
 
 createRoot(document.getElementById('root')!).render(<App />);
 listenForTicks();
-useStore.subscribe((s) => setSoundEnabled(s.state.settings.sounds));
+useStore.subscribe((s) => {
+  setSoundEnabled(s.state.settings.sounds);
+  setSoundVolume(s.state.settings.soundVolume);
+});
 void boot();

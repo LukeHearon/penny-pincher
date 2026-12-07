@@ -22,6 +22,7 @@ import { DataFolderPanel, UpdatePanel } from './Sharing';
 import { normalizeState } from '../lib/defaults';
 import { binLabel } from '../lib/rules';
 import { VoiceSettingsPanel } from './Voice';
+import { sound } from '../lib/sound';
 
 export function ModalHost() {
   const modal = useStore((s) => s.ui.modal);
@@ -343,10 +344,27 @@ function DataModal() {
           <input type="checkbox" checked={settings.autoIgnorePayments} onChange={(e) => setSettings({ autoIgnorePayments: e.target.checked })} />
           Send card payments straight to the trash when importing
         </label>
-        <label className="check">
-          <input type="checkbox" checked={settings.sounds} onChange={(e) => setSettings({ sounds: e.target.checked })} />
-          Quiet sounds for throws, switches and undo
-        </label>
+        <div className="row-gap">
+          <label className="check">
+            <input type="checkbox" checked={settings.sounds} onChange={(e) => setSettings({ sounds: e.target.checked })} />
+            Sounds for throws, switches and undo
+          </label>
+          <label data-tip="Plays a sample as you drag">
+            Volume {Math.round(settings.soundVolume * 100)}%{' '}
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={settings.soundVolume}
+              disabled={!settings.sounds}
+              onChange={(e) => {
+                setSettings({ soundVolume: Number(e.target.value) });
+                sound.land(2500, 0.3);
+              }}
+            />
+          </label>
+        </div>
         <label className="check">
           <input type="checkbox" checked={settings.queueOrder === 'newest'} onChange={(e) => setSettings({ queueOrder: e.target.checked ? 'newest' : 'oldest' })} />
           Newest transactions first in the queue

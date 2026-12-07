@@ -225,8 +225,10 @@ export interface Settings {
   sportMode: boolean;
   /** Bins dragged on the board land on a grid. */
   snapGrid: boolean;
-  /** Quiet feedback sounds (src/lib/sound.ts). */
+  /** Feedback sounds (src/lib/sound.ts). */
   sounds: boolean;
+  /** Their volume, 0..1 (perceptual: see setSoundVolume). */
+  soundVolume: number;
   /** Sort the active card by saying a bin's name. */
   voice: VoiceSettings;
 }
