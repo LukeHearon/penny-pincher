@@ -112,6 +112,8 @@ let recording: Float32Array[] | null = null;
 let armedUntil = 0;
 let heardId = 0;
 let keepAlive = 0;
+/** The engine the helper runs on, from the last status. */
+let engine: 'cohere' | 'whisper' | null = null;
 
 const WORKLET = `
 class Tap extends AudioWorkletProcessor {
@@ -126,8 +128,8 @@ registerProcessor('penny-tap', Tap);
 
 // ---------- Live words ----------
 
-/** A live transcript pass every so often, on the last few seconds only: the strip shows 8 words. */
-const PARTIAL_EVERY_MS = 600;
+/** A live transcript pass every so often, on the last few seconds only: the strip shows 8 words. Cohere takes ~60 ms a pass, whisper ~220 ms. */
+const partialEvery = () => (engine === 'cohere' ? 350 : 600);
 const PARTIAL_TAIL_MS = 5000;
 let partialAt = 0;
 let partialBusy = false;
@@ -141,7 +143,7 @@ let partialGen = 0;
  */
 function maybePartial(tail: () => Float32Array | null) {
   const now = performance.now();
-  if (partialBusy || now - partialAt < PARTIAL_EVERY_MS || useVoice.getState().pending) return;
+  if (partialBusy || now - partialAt < partialEvery() || useVoice.getState().pending) return;
   const pcm = tail();
   if (!pcm || pcm.length < RATE * 0.5) return;
   partialAt = now;
@@ -232,6 +234,7 @@ export async function startVoice() {
     // Starts the helper now, so the first utterance isn't slow.
     const st = await voiceStatus(true);
     if (!st.available) throw new Error(st.reason || 'Voice is not available');
+    engine = st.engine ?? null;
     stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     // The browser resamples the microphone to 16 kHz for us.
     ctx = new AudioContext({ sampleRate: RATE });
