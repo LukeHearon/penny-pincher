@@ -3534,7 +3534,7 @@ body.is-dragging .new-bin {
   animation: voice-pop 0.45s var(--spring) both, voice-fade 0.6s ease-in 3.4s forwards;
 }
 .voice-bubble.listening {
-  animation: voice-pop 0.45s var(--spring) both;
+  /* Dimmed while you talk again, but it still fades on schedule: room noise keeps the mic "hearing". */
   opacity: 0.55;
 }
 .voice-bubble.live {

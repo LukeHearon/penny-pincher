@@ -219,7 +219,7 @@ export function VoiceBubble({ colorOf }: { colorOf: (id: string | null) => strin
       <>
         <span className="vb-arrow">→</span>
         {chip(r.id)}
-        <span className="vb-conf" data-tip={r.via === 'text' ? 'Matched the transcript' : 'Likelihood of the bin name given the audio'}>
+        <span className="vb-conf" data-tip={(r.via === 'text' ? 'Matched the transcript' : 'Likelihood of the bin name given the audio') + ` · ${heard.ms} ms to recognize`}>
           {Math.round(r.confidence * 100)}%
         </span>
       </>

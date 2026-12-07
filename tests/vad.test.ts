@@ -62,3 +62,14 @@ describe('Segmenter.tail', () => {
     expect(seg.tail(1000)).toBeNull();
   });
 });
+
+describe('Segmenter.tail trim', () => {
+  it('leaves out the silence at the end when asked', () => {
+    const seg = new Segmenter();
+    for (const f of audio([[900, false], [1500, true], [450, false]])) seg.push(f);
+    expect(seg.speaking).toBe(true);
+    const full = seg.tail(5000)!;
+    const trimmed = seg.tail(5000, true)!;
+    expect(trimmed.length).toBeLessThan(full.length - RATE * 0.2);
+  });
+});

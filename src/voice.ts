@@ -154,10 +154,10 @@ function maybePartial(tail: () => Float32Array | null) {
     .finally(() => (partialBusy = false));
 }
 
+/** The old words stay until the first words of this utterance replace them, so a click or a cough doesn't blank the strip. */
 function newUtterance() {
   partialGen++;
   partialAt = 0;
-  useVoice.setState({ live: null });
 }
 
 function onFrame(f: Float32Array) {
@@ -181,7 +181,7 @@ function onFrame(f: Float32Array) {
   const done = seg.push(f);
   setLevel(seg.level);
   if (seg.speaking && !was) newUtterance();
-  if (seg.speaking) maybePartial(() => seg?.tail(PARTIAL_TAIL_MS) ?? null);
+  if (seg.speaking) maybePartial(() => seg?.tail(PARTIAL_TAIL_MS, true) ?? null);
   else if (was) partialGen++; // the utterance ended: its final text arrives from recognize()
   const st = useVoice.getState().status;
   const want = seg.speaking ? 'hearing' : useVoice.getState().pending ? 'thinking' : 'ready';

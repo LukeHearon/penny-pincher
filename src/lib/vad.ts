@@ -23,7 +23,7 @@ export interface SegmenterOptions {
 
 export const DEFAULT_SEGMENTER: SegmenterOptions = {
   preRollMs: 300,
-  hangMs: 650,
+  hangMs: 500,
   minMs: 250,
   maxMs: 7000,
   overlapMs: 2000,
@@ -119,9 +119,14 @@ export class Segmenter {
     return out;
   }
 
-  /** The last `ms` of the utterance in progress (for a live transcript), or null between utterances. */
-  tail(ms: number): Float32Array | null {
-    return this.cur ? concat(this.cur.slice(-frames(ms))) : null;
+  /**
+   * The last `ms` of the utterance in progress (for a live transcript), or null between utterances.
+   * `trim` leaves out the silence that has built up at the end: whisper invents words from it.
+   */
+  tail(ms: number, trim = false): Float32Array | null {
+    if (!this.cur) return null;
+    const end = trim ? this.cur.length - Math.max(0, this.quiet - frames(150)) : this.cur.length;
+    return concat(this.cur.slice(Math.max(0, end - frames(ms)), end));
   }
 
   private reset() {
