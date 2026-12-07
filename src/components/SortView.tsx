@@ -19,7 +19,7 @@ import { isTypingTarget, keyFromEvent } from '../lib/keys';
 import { addMonths, monthLabel } from '../lib/dates';
 import { openMenu } from './overlays';
 import { txnMenu } from './menus';
-import { VoiceBubble, VoiceControl, VoiceTicker } from './Voice';
+import { VoiceBubble, VoiceControl, VoiceSign, VoiceTicker } from './Voice';
 import { onVoice, type VoiceAction } from '../voice';
 import { QuickSplit } from './QuickSplit';
 import { resolveSplit } from '../lib/quicksplit';
@@ -217,6 +217,7 @@ export function SortView() {
       <div className="wall">
         <div className="wall-side left">
           <WallCalendar month={month} />
+          <VoiceSign />
         </div>
         <Scoreboard onCash={(rect, mode) => setPop(mode === 'add' ? { kind: 'add', binId: CASH, rect } : { kind: 'peek', binId: CASH, rect })} />
         <div className="wall-side right">

@@ -4,7 +4,7 @@ import { useStore } from '../store';
 import { setSettings } from '../actions';
 import { chooseVoice, level, pushEnd, pushStart, startVoice, stopVoice, useVoice, voiceStatus } from '../voice';
 import { isTypingTarget, keyFromEvent, keyLabel } from '../lib/keys';
-import { SPLIT_WORD, commandOf, tagWords } from '../lib/voice';
+import { commandOf, tagWords } from '../lib/voice';
 
 /** How long the live words stay up after the last change. */
 const LIVE_HOLD_MS = 6000;
@@ -48,74 +48,30 @@ export function VoiceTicker() {
   );
 }
 
-let hintShown = false;
-
-/** "What do I say?" A ? by the mic opens a card with the words that work with the current settings. */
-function VoiceHints() {
+/**
+ * What to say, chalked on a small board on the wall while the mic is on. It follows the settings:
+ * the keyword (listening all the time), the commands, and the colors of the live strip.
+ */
+export function VoiceSign() {
   const v = useStore((s) => s.state.settings.voice);
-  const bins = useStore((s) => s.state.bins);
-  const [open, setOpen] = useState(false);
-  const passive = v.mode === 'continuous';
-
-  // The first time listening all the time starts, show the card for a few seconds.
-  useEffect(() => {
-    if (!v.enabled || !passive || hintShown) return;
-    hintShown = true;
-    setOpen(true);
-    const t = window.setTimeout(() => setOpen(false), 9000);
-    return () => window.clearTimeout(t);
-  }, [v.enabled, passive]);
-
-  if (!v.enabled) return null;
-  const bin = bins.find((b) => !b.archived)?.name.toLowerCase() ?? 'groceries';
-  const other = bins.filter((b) => !b.archived)[1]?.name.toLowerCase() ?? 'rent';
-  const key = passive && v.wake ? v.wakePhrase.trim() : '';
-  const say = (rest: string) => `“${key ? `${key} ` : ''}${rest}”`;
-  const split = passive && v.wake ? `“${SPLIT_WORD} half to ${bin} and half to ${other}”` : `“half to ${bin} and half to ${other}”`;
+  const status = useVoice((s) => s.status);
+  if (!v.enabled || status === 'error') return null;
+  const key = v.mode === 'continuous' && v.wake ? v.wakePhrase.trim() : '';
   return (
-    <>
-      <button className={`voice-help ${open ? 'on' : ''}`} onClick={() => setOpen((o) => !o)} aria-label="What can I say?" data-tip="What can I say?">
-        ?
-      </button>
-      {open && (
-        <div className="voice-hints" role="dialog">
-          <dl>
-            {passive && v.wake && (
-              <>
-                <dt>Keyword</dt>
-                <dd>
-                  <b>{key}</b> before the bin. It can come mid-sentence.
-                </dd>
-              </>
-            )}
-            <dt>Sort</dt>
-            <dd>{say(bin)}</dd>
-            <dt>Split</dt>
-            <dd>
-              {split}
-              {passive && v.wake && <span className="vh-note"> “{key}” works too</span>}
-            </dd>
-            <dd>
-              {say(`30 percent to ${bin} and the rest to ${other}`)}
-            </dd>
-            {v.commands && (
-              <>
-                <dt>Commands</dt>
-                <dd>
-                  {say('trash')} · “skip” · “undo”
-                  {passive && v.wake && <span className="vh-note"> skip and undo need no keyword</span>}
-                </dd>
-              </>
-            )}
-            <dt>Which one?</dt>
-            <dd>Say a word that tells the bins apart, within 8 seconds.</dd>
-          </dl>
-          <button className="vh-close" onClick={() => setOpen(false)}>
-            Got it
-          </button>
+    <div className="voice-sign" aria-label="What to say">
+      <div className="vs-line">
+        {key && <span className="kw-wake">{key} </span>}
+        <em>&lt;bin&gt;</em>
+      </div>
+      {v.commands && (
+        <div className="vs-line">
+          <span className="kw-skip">skip</span>
+          <span className="vs-dot">·</span>
+          <span className="kw-undo">undo</span>
         </div>
       )}
-    </>
+      {v.mode === 'push' && <div className="vs-note">hold {keyLabel(v.pushKey)}</div>}
+    </div>
   );
 }
 
@@ -173,7 +129,7 @@ export function VoiceControl() {
         : v.wake
           ? `Listening for “${v.wakePhrase} …”`
           : 'Listening for bin names';
-  const caption = !v.enabled ? null : status === 'error' ? 'error' : status === 'starting' ? '…' : v.mode === 'push' ? `hold ${keyLabel(v.pushKey)}` : v.wake ? `“${v.wakePhrase}…”` : 'listening';
+  const caption = status === 'error' ? 'error' : status === 'starting' ? '…' : null;
 
   return (
     <div className="voice-box">
@@ -206,7 +162,6 @@ export function VoiceControl() {
       >
         <MicIcon />
       </button>
-      {caption && <small className="voice-caption">{caption}</small>}
       {v.enabled && (
         <button
           className={`voice-mode ${v.mode === 'continuous' ? 'on' : ''}`}
@@ -217,7 +172,7 @@ export function VoiceControl() {
           onClick={() => setSettings({ voice: { ...v, mode: v.mode === 'continuous' ? 'push' : 'continuous' } })}
         />
       )}
-      <VoiceHints />
+      {v.enabled && caption && <small className="voice-caption">{caption}</small>}
     </div>
   );
 }
