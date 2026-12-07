@@ -16,6 +16,14 @@
 // audio directly, even when the free transcript would spell it "Becky". The free transcript is scored
 // the same way, so the caller can compare a phrase with the best thing the model could hear.
 // Cohere has no no-speech probability: noSpeech is 1 when the transcript is empty and 0 otherwise.
+//
+// Calibration. The app decides by comparing a phrase's score with the free transcript's score (the
+// "something else" hypothesis). Cohere is far more confident than whisper: when it mishears a name it
+// still gives the wrong transcript a log probability near 0, so the right bin (a few nats lower) loses
+// even though it is by far the best bin. So the log probabilities are divided by a temperature
+// (PENNY_COHERE_TEMP, default 3) and phrase scores get a small bonus (PENNY_COHERE_BIAS, default 1).
+// Tuned on 45 recorded clips (bin names, keyword phrases, commands, conversation, room noise): at these
+// values Cohere sorts 27 of 29 and never sorts conversation or noise; with no calibration it sorts 20.
 
 #include "transcribe.h"
 #include "third_party/json.hpp"
@@ -83,6 +91,11 @@ int main(int argc, char ** argv) {
     const char * lang = getenv("PENNY_VOICE_LANG");
     rp.language       = lang && *lang ? lang : "en";
 
+    const char * te   = getenv("PENNY_COHERE_TEMP");
+    const char * be   = getenv("PENNY_COHERE_BIAS");
+    const double temp = te && atof(te) > 0 ? atof(te) : 3.0;
+    const double bias = be ? atof(be) : 1.0;
+
     printf("{\"ready\":true,\"engine\":\"cohere\"}\n");
     fflush(stdout);
 
@@ -126,10 +139,10 @@ int main(int argc, char ** argv) {
             if (text_only || t.empty()) {
                 rep["textLogprob"] = nullptr;
             } else {
-                rep["textLogprob"] = std::isfinite(tlp) ? json(tlp) : json(nullptr);
+                rep["textLogprob"] = std::isfinite(tlp) ? json(tlp / temp) : json(nullptr);
             }
             json scores = json::array();
-            for (size_t i = 0; i < phrases.size(); i++) scores.push_back(std::isfinite(lp[i]) ? lp[i] : -1e9f);
+            for (size_t i = 0; i < phrases.size(); i++) scores.push_back(std::isfinite(lp[i]) ? lp[i] / temp + bias : -1e9);
             rep["scores"]  = scores;
             rep["decodes"] = 0;
             const auto ms  = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
