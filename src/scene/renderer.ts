@@ -372,7 +372,9 @@ function draw(r: THREE.WebGLRenderer, c: HTMLCanvasElement) {
     const t = slot.rect;
     if (!t.width) continue;
     const v = viewRect(t);
-    // Clip to the board, so a month sliding out doesn't draw over its neighbours.
+    // Clip to the board's sides, so a month sliding out doesn't draw over its neighbours.
+    // Not its bottom: the tub hangs below its HTML slot, and the bottom row's slots end at
+    // the board's edge, which would cut their tubs off flat.
     const clipEl = slot.el.closest('.board') ?? slot.el.closest('.board-area');
     let x0 = v.left, y0 = v.top, x1 = v.left + v.width, y1 = v.top + v.height;
     if (clipEl && slot.model.shape === 'box') {
@@ -380,7 +382,6 @@ function draw(r: THREE.WebGLRenderer, c: HTMLCanvasElement) {
       x0 = Math.max(x0, b.left);
       y0 = Math.max(y0, b.top - t.width * 0.4);
       x1 = Math.min(x1, b.right);
-      y1 = Math.min(y1, b.bottom);
     }
     x0 = Math.max(x0, cr.left);
     y0 = Math.max(y0, cr.top);
