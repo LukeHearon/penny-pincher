@@ -18,7 +18,7 @@ import {
 } from '../actions';
 import { downloadFile } from '../lib/backend';
 import { ask, tell } from '../lib/dialogs';
-import { DataFolderPanel, UpdatePanel } from './Sharing';
+import { SyncPanel, UpdatePanel } from './Sharing';
 import { normalizeState } from '../lib/defaults';
 import { binLabel } from '../lib/rules';
 import { VoiceSettingsPanel } from './Voice';
@@ -371,7 +371,7 @@ function DataModal() {
         </label>
       </section>
       <VoiceSettingsPanel />
-      <DataFolderPanel />
+      <SyncPanel />
       <UpdatePanel />
       <section>
         <h3>Backup</h3>

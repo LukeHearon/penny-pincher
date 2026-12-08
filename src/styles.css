@@ -3724,6 +3724,36 @@ body.is-dragging .new-bin {
   background: #3a1d24;
   border-bottom-color: #de4968;
 }
+.pairing-code {
+  width: 100%;
+  box-sizing: border-box;
+  margin: 6px 0;
+  padding: 8px;
+  resize: none;
+  font-size: 12px;
+  word-break: break-all;
+  color: var(--text);
+  background: var(--panel2);
+  border: 1px solid var(--line2);
+  border-radius: 6px;
+  animation: pairing-in 0.28s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+@keyframes pairing-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+}
+.setup-join {
+  margin-top: 28px;
+  padding: 14px 16px;
+  max-width: 620px;
+  border: 1px dashed var(--line2);
+  border-radius: 10px;
+}
+.setup-join p {
+  margin: 4px 0 10px;
+}
 .data-path {
   padding: 6px 8px;
   margin: 6px 0;

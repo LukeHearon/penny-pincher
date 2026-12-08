@@ -8,6 +8,8 @@ export interface LocalConfig {
   /** This installation's id: its state file is state.<device>.json. */
   device?: string;
   lastOpened?: string;
+  /** The pairing code of the sync server this computer uses (see syncer.ts). */
+  sync?: { code: string } | null;
 }
 
 /**

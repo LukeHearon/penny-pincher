@@ -70,14 +70,37 @@ back to storing everything in the browser's IndexedDB.
 
 ## Sharing a budget between computers
 
-Budgets are shared through a small sync server (see below). Every computer keeps its own full copy
-of the data folder and works from it; the server only passes encrypted copies of the files between them.
+Budgets are shared through a small sync server: one PHP file on any web host that runs PHP (most
+shared hosting does). Every computer keeps its own full copy of the data folder and works from it,
+offline too; the app syncs in the background every 30 seconds while its window is visible, a few seconds
+after a change, and when the window gets focus. Only the budget files travel: `budget.json`, the state
+files and the statements. Backups stay on each computer.
+
+The server never sees a budget. A **pairing code** holds the server's address, a token that lets a
+computer in, and a key. The app encrypts each file with that key (AES-GCM) before upload and names it
+with a keyed hash of its path, so the server holds only unreadable files with meaningless names. The
+key never leaves the computers; the server keeps only a hash of the token. Anyone with the pairing code
+can read and change the budget, so send it privately.
+
+### Setting up a server
+
+1. `npm run sync-setup -- https://your.site/penny/sync.php` makes a pairing code and prints it.
+   It also writes `sync-server/private/config.php` (gitignored), which lets that code in.
+2. Upload `sync-server/sync.php` to that address (here `public_html/penny/sync.php`), and
+   `config.php` to `~/penny-sync/config.php`, outside `public_html`. The vault files go in
+   `~/penny-sync/vaults/`, where no web address reaches them. For another layout, change `CONFIG` at the top of `sync.php`.
+3. On each computer: Settings → **Sync** → paste the code → **Join**. A new install can paste it on its
+   first screen instead of making a budget. Settings → Sync → **Add a computer…** shows the code again.
+
+The server keeps the last 20 versions of each file in `vaults/<vault>/old/`. To lock a code out, delete
+its line in `config.php`. `sync-server/test.sh` runs the PHP in a container (Docker) and tests it.
 
 Each computer writes only its own `state.<computer>.json`, so two computers never write
 the same file. The app reads every computer's file and keeps, item by item, the
 newest version: one bin, one transaction's bin, one month's budget for one bin, and so on. Edits to
-different items always combine; if two people change the same item, the later change wins. The app
-checks the folder every few seconds, so changes from the other computer appear without a reload.
+different items always combine; if two people change the same item, the later change wins. Changes
+from the other computer appear without a reload. If a statement file is changed on two computers at
+once, both versions are kept, the second under a new name.
 Settings like sport mode and voice stay per computer. Details: `src/lib/sync.ts`.
 
 If a computer finds a file written by a newer version of the app, it stops saving and asks to update

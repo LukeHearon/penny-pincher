@@ -23,9 +23,11 @@ const LOCAL_HOST = /^(localhost|127\.0\.0\.1|\[::1\]|[\w-]+\.localhost)(:\d+)?$/
 /**
  * @param {{ projectDir: string, envDataDir?: string }} opts
  *   envDataDir (PENNY_DATA_DIR) is the data folder; otherwise it's data/ in the project.
+ *   With PENNY_DATA_DIR, this computer's settings live in that folder too, so a test folder
+ *   gets its own device id and sync settings and never touches the real ones.
  */
 export function createApi({ projectDir, envDataDir }) {
-  const configFile = path.join(projectDir, '.penny-local.json');
+  const configFile = envDataDir ? path.join(path.resolve(envDataDir), '.penny-local.json') : path.join(projectDir, '.penny-local.json');
   const voice = createVoiceApi();
 
   async function readConfig() {
@@ -36,6 +38,7 @@ export function createApi({ projectDir, envDataDir }) {
     }
   }
   async function writeConfig(config) {
+    await fs.mkdir(path.dirname(configFile), { recursive: true });
     await fs.writeFile(configFile, JSON.stringify(config, null, 1));
   }
   const dataDir = envDataDir ? path.resolve(envDataDir) : path.join(projectDir, 'data');

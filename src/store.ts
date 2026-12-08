@@ -67,6 +67,17 @@ export interface Store {
   /** Computers with a copy of the open budget (device ids). */
   devices: string[];
   platform: { kind: 'app' | 'server' | 'browser'; dataDir: string; device: string } | null;
+  sync: SyncStatus;
+}
+
+export interface SyncStatus {
+  /** off: no sync server set up. */
+  status: 'off' | 'syncing' | 'ok' | 'error';
+  /** The server's host name, for display. */
+  server: string | null;
+  /** When the last run finished without an error (ms). */
+  at: number;
+  error: string | null;
 }
 
 const viewFromHash = (): View => {
@@ -86,6 +97,7 @@ export const useStore = create<Store>(() => ({
   readOnly: null,
   devices: [],
   platform: null,
+  sync: { status: 'off', server: null, at: 0, error: null },
   ui: {
     month: currentMonth(),
     monthDir: 1,

@@ -3,6 +3,9 @@ import { connectPlatform, isApp, type Platform } from './lib/backend';
 import { DataFolder, newDeviceId, type BudgetFolder } from './lib/storage';
 import { applyDiff, diff, newestTime, stamp, type Replica } from './lib/sync';
 import { watchForUpdates } from './lib/updates';
+import { HttpRemote } from './lib/remote';
+import { Syncer, MANIFEST } from './lib/syncer';
+import { Vault, parsePairing, sha256Hex } from './lib/vault';
 import { getTxns } from './derived';
 import { currentMonth, monthOf } from './lib/dates';
 import type { AppState, Month } from './lib/types';
@@ -41,6 +44,7 @@ async function writeNow() {
   try {
     await target.save(s, stamped.clock);
     if (!pending) setUI({ save: 'saved' });
+    syncSoon();
   } catch (e) {
     console.error(e);
     setUI({ save: 'error' });
@@ -135,6 +139,126 @@ function startPulling() {
 }
 
 // ---------------------------------------------------------------------------
+// The sync server (lib/syncer.ts). A run copies changes both ways between the data folder and the
+// server; then pull() above takes in what arrived, as if another computer had saved to the folder.
+// ---------------------------------------------------------------------------
+
+let syncer: Syncer | null = null;
+let syncing: Promise<void> | null = null;
+let again = false;
+let soon: ReturnType<typeof setTimeout> | null = null;
+
+async function makeSyncer(code: string): Promise<Syncer> {
+  const p = parsePairing(code);
+  const vaultId = (await sha256Hex(`${p.url}\n${p.token}`)).slice(0, 16);
+  return new Syncer(platform.files, new HttpRemote(p.url, p.token), await Vault.open(p.key), platform.config.device!, vaultId);
+}
+
+const setSync = (patch: Partial<ReturnType<typeof useStore.getState>['sync']>) => useStore.setState((s) => ({ sync: { ...s.sync, ...patch } }));
+
+async function startSync() {
+  const code = platform.config.sync?.code;
+  if (!code) return;
+  try {
+    syncer = await makeSyncer(code);
+    setSync({ status: 'ok', server: new URL(parsePairing(code).url).host });
+  } catch (e) {
+    setSync({ status: 'error', error: (e as Error).message });
+    return;
+  }
+  syncTimers();
+}
+
+let timersOn = false;
+function syncTimers() {
+  if (timersOn) return;
+  timersOn = true;
+  setInterval(() => {
+    if (document.visibilityState === 'visible') void syncNow();
+  }, 30_000);
+  window.addEventListener('focus', () => void syncNow());
+}
+
+/** Syncs a few seconds after a save, so a burst of edits goes up as one. */
+function syncSoon() {
+  if (!syncer) return;
+  if (soon) clearTimeout(soon);
+  soon = setTimeout(() => void syncNow(), 3000);
+}
+
+/** Runs a sync now (or right after the one already running). */
+export function syncNow(): Promise<void> {
+  if (!syncer) return Promise.resolve();
+  if (syncing) {
+    again = true;
+    return syncing;
+  }
+  syncing = (async () => {
+    do {
+      again = false;
+      await runSync();
+    } while (again);
+  })().finally(() => {
+    syncing = null;
+  });
+  return syncing;
+}
+
+async function runSync() {
+  const run = syncer;
+  if (!run) return;
+  setSync({ status: 'syncing' });
+  try {
+    await flush();
+    const r = await run.run();
+    if (run !== syncer) return;
+    const before = useStore.getState().sync.status;
+    setSync({ status: 'ok', at: Date.now(), error: null });
+    if (before === 'error') toast({ tone: 'success', message: 'Syncing again', timeout: 2000 });
+    for (const name of r.conflicts) toast({ tone: 'warn', message: `${name} was changed on two computers. Both versions are kept; remove the one you don't want.`, timeout: 8000 });
+    if (r.downloaded) await arrived();
+  } catch (e) {
+    if (run !== syncer) return;
+    console.warn('Sync failed', e);
+    const was = useStore.getState().sync;
+    setSync({ status: 'error', error: (e as Error).message });
+    if (was.status !== 'error') toast({ tone: 'warn', message: `Sync stopped: ${(e as Error).message}. Your changes are saved on this computer.`, timeout: 6000 });
+  }
+}
+
+/** Files came down from the server: new budgets, or changes to the open one. */
+async function arrived() {
+  await refreshBudgetList();
+  const s = useStore.getState();
+  if (!s.budgetId && s.budgets.length) {
+    await openBudget(s.budgets[0].id);
+    toast({ tone: 'success', message: `Opened ${s.budgets[0].name} from the sync server`, timeout: 3000 });
+  } else await pull();
+}
+
+/** Starts syncing with the server in a pairing code. Checks the code first; throws with a message if it's no good. */
+export async function joinSync(code: string): Promise<void> {
+  const next = await makeSyncer(code.trim());
+  await flush();
+  await next.run(); // proves the server, the token and the key before anything is kept
+  await platform.setConfig({ sync: { code: code.trim() } });
+  syncer = next;
+  setSync({ status: 'ok', server: new URL(parsePairing(code).url).host, at: Date.now(), error: null });
+  syncTimers();
+  await arrived();
+}
+
+/** Stops syncing. This computer keeps all its files. */
+export async function leaveSync(): Promise<void> {
+  syncer = null;
+  await platform.setConfig({ sync: null });
+  await platform.files.remove(MANIFEST);
+  setSync({ status: 'off', server: null, at: 0, error: null });
+}
+
+export const pairingCode = (): string | null => platform.config.sync?.code ?? null;
+
+// ---------------------------------------------------------------------------
 // Budgets
 // ---------------------------------------------------------------------------
 
@@ -206,12 +330,14 @@ export async function boot() {
   useStore.setState({ budgets: await folder.listBudgets(), platform: { kind: platform.kind, dataDir: platform.dataDir, device: platform.config.device! } });
   startSaving();
   startPulling();
+  await startSync();
   watchForUpdates();
   const budgets = useStore.getState().budgets;
   const lastOpened = platform.config.lastOpened;
   const id = lastOpened && budgets.some((b) => b.id === lastOpened) ? lastOpened : budgets[0]?.id;
   if (id) await openBudget(id);
   else useStore.setState({ loaded: true, setup: true });
+  void syncNow();
 }
 
 export function budgetDir(): string {

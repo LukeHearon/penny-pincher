@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useStore } from '../store';
+import { JoinSync } from './Sharing';
 import { Logo } from './Logo';
 import { Tween } from './Scoreboard';
 import { createBudget, showSetup } from '../budgets';
@@ -82,6 +83,13 @@ export function Setup() {
             <input type="month" value={draft.startMonth} onChange={(e) => e.target.value && patch({ startMonth: e.target.value })} />
             <small className="muted">Leftovers start rolling over from here. Import statements from this month on.</small>
           </label>
+          {first && (
+            <div className="setup-join">
+              <strong>Joining someone else’s budget?</strong>
+              <p className="muted">Paste the pairing code from Settings → Sync on their computer.</p>
+              <JoinSync />
+            </div>
+          )}
         </>
       );
       break;

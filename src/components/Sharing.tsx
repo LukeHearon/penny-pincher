@@ -1,26 +1,128 @@
+import { useEffect, useState } from 'react';
 import { useStore } from '../store';
-import { flush, APP_VERSION } from '../budgets';
+import { flush, joinSync, leaveSync, pairingCode, syncNow, APP_VERSION } from '../budgets';
 import { checkForUpdate, installUpdate, useUpdate } from '../lib/updates';
+import { ask } from '../lib/dialogs';
 
-/** Settings: where the data lives, and which computers share it. */
-export function DataFolderPanel() {
+/** Pasting a pairing code to start syncing: in Settings, and on the first-run screen. */
+export function JoinSync({ onJoined }: { onJoined?: () => void }) {
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const join = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await joinSync(code);
+      setCode('');
+      onJoined?.();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <div className="row-gap">
+        <input className="grow mono" placeholder="penny-sync:…" value={code} onChange={(e) => setCode(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && code.trim() && void join()} />
+        <button className="btn primary" disabled={busy || !code.trim()} onClick={() => void join()}>
+          {busy ? 'Connecting…' : 'Join'}
+        </button>
+      </div>
+      {error && <p className="bad">{error}</p>}
+    </>
+  );
+}
+
+function ago(ms: number, now: number): string {
+  const s = Math.round((now - ms) / 1000);
+  if (s < 10) return 'just now';
+  if (s < 60) return `${s} s ago`;
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  return new Date(ms).toLocaleString();
+}
+
+/** Settings: sharing budgets with other computers through the sync server. */
+export function SyncPanel() {
   const platform = useStore((s) => s.platform);
   const devices = useStore((s) => s.devices);
-  if (!platform || platform.kind === 'browser') return null;
+  const sync = useStore((s) => s.sync);
+  const [shown, setShown] = useState(false);
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 5000);
+    return () => clearInterval(t);
+  }, []);
+  if (!platform) return null;
   const others = devices.filter((d) => d !== platform.device);
+
+  const leave = async () => {
+    if (!(await ask('Stop syncing on this computer? Its budgets stay here, and the other computers keep their copies. You can join again with the pairing code.'))) return;
+    await leaveSync();
+    setShown(false);
+  };
+
   return (
     <section>
-      <h3>Data folder</h3>
-      <div className="mono data-path">{platform.dataDir}</div>
-      <p className="muted">
-        This computer: <span className="mono">{platform.device}</span>
-        {others.length ? (
-          <>
-            {' '}
-            · Also saving here: <span className="mono">{others.join(', ')}</span>
-          </>
-        ) : null}
-      </p>
+      <h3>Sync</h3>
+      {sync.status === 'off' ? (
+        <>
+          <p className="muted">
+            To share budgets with another computer, paste the pairing code for your sync server. Every computer keeps its own copy and
+            works offline; the server only passes encrypted copies between them. README.md says how to set up a server.
+          </p>
+          <JoinSync />
+        </>
+      ) : (
+        <>
+          <p>
+            {sync.status === 'error' ? (
+              <span className="bad">Not syncing: {sync.error}</span>
+            ) : sync.status === 'syncing' ? (
+              'Syncing…'
+            ) : (
+              <>Synced {sync.at ? ago(sync.at, now) : 'not yet'}</>
+            )}
+            <span className="muted"> · {sync.server}</span>
+          </p>
+          <p className="muted">
+            This computer: <span className="mono">{platform.device}</span>
+            {others.length ? (
+              <>
+                {' '}
+                · Also in this budget: <span className="mono">{others.join(', ')}</span>
+              </>
+            ) : null}
+          </p>
+          <div className="row-gap">
+            <button className="btn" disabled={sync.status === 'syncing'} onClick={() => void syncNow()}>
+              Sync now
+            </button>
+            <button className="btn" onClick={() => setShown((v) => !v)}>
+              {shown ? 'Hide pairing code' : 'Add a computer…'}
+            </button>
+            <button className="btn" onClick={() => void leave()}>
+              Stop syncing
+            </button>
+          </div>
+          {shown && (
+            <>
+              <p className="muted">
+                Paste this code into Settings → Sync on the other computer (or on its first screen). Anyone with it can read and change your
+                budgets, so send it only through a private channel.
+              </p>
+              <textarea className="mono pairing-code" readOnly rows={3} value={pairingCode() ?? ''} onFocus={(e) => e.target.select()} />
+              <div className="row-gap">
+                <button className="btn" onClick={() => void navigator.clipboard.writeText(pairingCode() ?? '')}>
+                  Copy
+                </button>
+              </div>
+            </>
+          )}
+        </>
+      )}
+      {platform.kind !== 'browser' && <div className="mono data-path muted">{platform.dataDir}</div>}
     </section>
   );
 }

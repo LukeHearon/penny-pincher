@@ -42,6 +42,12 @@ and don't mix unrelated changes in one commit. You can commit to the current bra
   and merges other computers' files. A new top-level field of `AppState` must be added to the lists at the top of `sync.ts`,
   or it merges as one whole value. `settings` are per computer and never merged. A file with a `version` above
   `FORMAT_VERSION` makes the app read-only until it updates.
+- **Sync.** Sharing goes only through the sync server: `sync-server/sync.php` (plain PHP for shared hosting) stores
+  opaque files with etag checks. `src/lib/vault.ts` (pairing code, AES-GCM, keyed-hash file names), `src/lib/remote.ts`
+  (HTTP client) and `src/lib/syncer.ts` (two-way copy between the data folder and the server, with
+  `sync-manifest.json`) do the work; `budgets.ts` runs it. Only `budget.json`, state files and statements sync.
+  `npm run sync-setup` makes a pairing code; `sync-server/test.sh` tests the PHP in Docker (Colima: `colima start`).
+  With `PENNY_DATA_DIR`, the Node server keeps `.penny-local.json` inside that folder, so tests never touch the real config.
 - **The visuals are canvas-heavy.** Receipt cards are drawn to a canvas (`src/lib/receiptTexture.ts`). A mesh crumples them
   into balls (`src/lib/crumple.ts`, `src/paper.ts`). Dragging is in `src/drag.ts`, throwing and aim assist in `src/fx.ts`,
   and sport-mode physics in `src/sport.ts`; a ball in the hand or in flight is drawn in 2D on the paper canvas.
