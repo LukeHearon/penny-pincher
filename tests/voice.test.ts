@@ -153,6 +153,25 @@ describe('partOf', () => {
     expect(d.id).toBeNull();
     expect(d.ambiguous.sort()).toEqual(['fb', 'fl']);
   });
+
+  it('takes part of exactly one name as that bin, and asks when it is part of several', () => {
+    const t = voiceTargets(BINS, true);
+    const set = buildPhrases(t, 'sort to');
+    const run = (w: string, lp: Record<string, number>) => {
+      const scores = set.phrases.map((_, j) => lp[t[set.owner[j]].id] ?? -25);
+      return decide({ text: ` sort to ${w}.`, textLogprob: -1.5, noSpeech: 0, scores }, t, set, { method: 'hybrid', minConfidence: 0.6, prior: 2, words: `${w}.` });
+    };
+    expect(run('gas', { gas: -6 }).id).toBe('gas');
+    expect(run('insurance', { ins: -6 }).id).toBe('ins');
+    const car = run('car', { gas: -6, ins: -6 });
+    expect(car.id).toBeNull();
+    expect(car.ambiguous.sort()).toEqual(['gas', 'ins']);
+    const fun = run('fun', { fl: -6, fb: -6 });
+    expect(fun.id).toBeNull();
+    expect(fun.ambiguous.sort()).toEqual(['fb', 'fl']);
+    // Words that are part of no name stay a miss.
+    expect(run('lunch', {}).id).toBeNull();
+  });
 });
 
 describe('pickPart', () => {

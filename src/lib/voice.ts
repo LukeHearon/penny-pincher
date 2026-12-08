@@ -420,17 +420,27 @@ export function decide(
   }
   if (opts.method === 'transcript' && !textClear) confidence = Math.min(confidence, opts.minConfidence - 0.01);
   if (!text || r.noSpeech > 0.8) confidence = 0;
-  const best = targets[pick]?.id ?? null;
-  const id = confidence >= opts.minConfidence ? best : null;
+  let best = targets[pick]?.id ?? null;
+  let id = confidence >= opts.minConfidence ? best : null;
   // Rejected, and the top targets are close to each other: say which ones were confused.
   let ambiguous: string[] = [];
-  if (!id && text) {
+  if (!id && text && r.noSpeech <= 0.8) {
     const top = sims[textBest] ?? 0;
     // Looser than NEAR: "fun money" is only part of "Jane fun money", but clearly about it.
     const byText = top >= 0.6 ? targets.filter((_, i) => sims[i] >= 0.6 && top - sims[i] < TEXT_MARGIN).map((t) => t.id) : [];
     const byScore = ranking.filter((x) => x.id !== 'other' && x.p >= 0.2).map((x) => x.id);
-    const byPart = targets.filter((t, i) => !t.id.startsWith('cmd:') && t.names.some((n) => partOf(said(i), n))).map((t) => t.id);
+    const partIdx = targets.flatMap((t, i) => (!t.id.startsWith('cmd:') && t.names.some((n) => partOf(said(i), n)) ? [i] : []));
+    const byPart = partIdx.map((i) => targets[i].id);
     ambiguous = (byText.length > 1 ? byText : byScore.length > 1 ? byScore : byPart.length > 1 ? byPart : []).slice(0, 3);
+    // Part of exactly one bin's name ("gas" for "Car gas"): that bin, unless the scores favor
+    // another one. The full phrase scores low because it wasn't said, so "something else" wins
+    // the scores; the words themselves are clear.
+    const only = partIdx.length === 1 ? partIdx[0] : -1;
+    if (!ambiguous.length && only >= 0 && post.every((p, i) => i === only || p < post[only])) {
+      id = best = targets[only].id;
+      confidence = Math.max(post[only], sims[only]);
+      via = 'text';
+    }
   }
   return { id, best, confidence, via, text, ranking, ambiguous };
 }
