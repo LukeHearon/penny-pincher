@@ -6,7 +6,7 @@ import { TrashCan } from './TrashCan';
 import { binLive } from '../lib/budget';
 import { TRASH, type BinPos, type Month } from '../lib/types';
 import { bounds, fitCamera, freeSpot, makeGrid, placeAll, snapAll, type Box, type Camera, type Size } from '../lib/layout';
-import { setLayout, setSettings } from '../actions';
+import { resetLayout, setLayout, setSettings } from '../actions';
 import { beginMove, endMove, moveBy } from '../spill';
 import { CAN, TOTE, fitOf } from '../scene/view';
 
@@ -34,6 +34,8 @@ export interface BoardProps {
 /** What the wall's snap switch asks of the month in view. */
 interface BoardApi {
   setSnap(on: boolean): void;
+  /** Put every bin back in its category row. */
+  reset(): void;
 }
 
 /** The month in view's board, for the snap switch on the wall (Room.tsx). */
@@ -243,6 +245,7 @@ const BoardMonth = memo(function BoardMonth({
   useEffect(() => {
     if (ghost) return;
     const mine: BoardApi = {
+      reset: resetLayout,
       setSnap(on) {
         setSettings({ snapGrid: on });
         if (!on) return;
@@ -288,6 +291,10 @@ const BoardMonth = memo(function BoardMonth({
   const start = (key: string, sx: number, sy: number): Drag => {
     let { pos, sz } = here();
     const c = cam.current!;
+    // While dragging, the view may zoom out by one row of bins at most.
+    const layerH = (freeRef.current ?? ref.current)!.parentElement!.clientHeight;
+    const rowH = Math.max(...Object.values(sz).map((z) => z.h)) + 26;
+    const minZoom = layerH / (layerH / c.s + rowH);
     if (snap && !placed) {
       // The grid starts at the top-left bin: move the camera with the shift so nothing jumps.
       const next = snapped(pos, sz);
@@ -309,6 +316,7 @@ const BoardMonth = memo(function BoardMonth({
       size: sz[key],
       all: pos,
       sizes: sz,
+      minZoom,
       last: null,
       t: performance.now(),
       raf: 0,
@@ -339,7 +347,7 @@ const BoardMonth = memo(function BoardMonth({
       const m = 10 / cc.s;
       const B = { ...d.pos, ...d.size };
       if (B.x < view.x + m || B.y < view.y + m * 2 || B.x + B.w > view.x + view.w - m || B.y + B.h > view.y + view.h - m) {
-        goal.current = fitCamera(bounds([view, B])!, W, H, Infinity, { top: 22, right: 14, bottom: 14, left: 14 });
+        goal.current = fitCamera(bounds([view, B])!, W, H, Infinity, { top: 22, right: 14, bottom: 14, left: 14 }, d.minZoom);
         runCam();
       }
       // The balls feel the bin move.
@@ -463,6 +471,8 @@ interface Drag {
   /** Where everything stood when the drag began. */
   all: Record<string, BinPos>;
   sizes: Record<string, Size>;
+  /** The smallest zoom the camera may reach during this drag. */
+  minZoom: number;
   /** The item's screen spot last frame, for its speed. */
   last: { x: number; y: number } | null;
   t: number;

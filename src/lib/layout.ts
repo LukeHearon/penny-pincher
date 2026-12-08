@@ -174,10 +174,10 @@ export interface Camera {
 export const FRAME = { top: 34, right: 30, bottom: 12, left: 30 };
 
 /** The camera that shows `b` (plus the frame) as large as fits in W × H, centred, up to maxZoom. */
-export function fitCamera(b: Box, W: number, H: number, maxZoom = Infinity, frame = FRAME): Camera {
+export function fitCamera(b: Box, W: number, H: number, maxZoom = Infinity, frame = FRAME, minZoom = 0.05): Camera {
   const w = b.w + frame.left + frame.right;
   const h = b.h + frame.top + frame.bottom;
-  const s = Math.max(0.05, Math.min(W / w, H / h, maxZoom));
+  const s = Math.max(0.05, minZoom, Math.min(W / w, H / h, maxZoom));
   return {
     s,
     tx: (W - w * s) / 2 - (b.x - frame.left) * s,

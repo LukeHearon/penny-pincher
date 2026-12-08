@@ -498,6 +498,54 @@ body.is-dragging .sticky-note {
   box-shadow: 0 2px 2px rgba(0, 0, 0, 0.25), 0 -1px 0 rgba(0, 0, 0, 0.1);
 }
 
+/* GFCI reset button under the switch: puts the bins back in rows. */
+.gfci {
+  width: 40px;
+  height: 36px;
+  padding: 4px 0;
+  border: none;
+  border-radius: 5px;
+  background: linear-gradient(135deg, #fbf8f0, #e2dccd);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  align-items: center;
+  box-shadow: inset 0 1px 0 #fff, inset 0 -2px 2px rgba(0, 0, 0, 0.12), 2px 5px 8px rgba(0, 0, 0, 0.42);
+}
+.gfci span {
+  display: block;
+  width: 26px;
+  height: 11px;
+  border-radius: 2px;
+  font: 800 6px/11px 'Helvetica Neue', Arial, sans-serif;
+  letter-spacing: 0.1em;
+  text-align: center;
+  color: #fff;
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.35), 0 1px 2px rgba(0, 0, 0, 0.4);
+  transition: transform 0.1s;
+}
+.gfci-test {
+  background: #3a3a3e;
+}
+.gfci-test::after {
+  content: 'TEST';
+}
+.gfci-reset {
+  background: #c9382f;
+}
+.gfci-reset::after {
+  content: 'RESET';
+}
+.gfci:not(:disabled):hover .gfci-reset {
+  background: #e0453a;
+}
+.gfci:not(:disabled):active .gfci-reset {
+  transform: translateY(1px);
+}
+.gfci:disabled {
+  opacity: 0.55;
+}
+
 /* Label-maker tape: raised white letters on a coloured strip. */
 .label-tape,
 .sort-view .cluster-name {

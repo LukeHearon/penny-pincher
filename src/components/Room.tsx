@@ -100,6 +100,7 @@ export function StickyNote({ month, label, onClick }: { month: string; label: st
 /** Snap to grid, as a light switch on the wall. */
 export function SnapSwitch() {
   const snap = useStore((s) => s.state.settings.snapGrid);
+  const moved = useStore((s) => Object.keys(s.state.layout).length > 0);
   return (
     <div className="switch-wrap">
       <button
@@ -114,6 +115,16 @@ export function SnapSwitch() {
           <span className="ws-toggle" />
         </span>
         <span className="ws-screw" />
+      </button>
+      <button
+        className="gfci"
+        disabled={!moved}
+        onClick={() => boardApi.current?.reset()}
+        data-tip="Reset\nPut every bin back in its category row"
+        aria-label="Reset bin layout"
+      >
+        <span className="gfci-test" />
+        <span className="gfci-reset" />
       </button>
       <span className="label-tape small">Snap {snap ? 'on' : 'off'}</span>
     </div>
