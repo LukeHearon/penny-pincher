@@ -60,7 +60,7 @@ and don't mix unrelated changes in one commit. You can commit to the current bra
 - **Bin layout.** Until a bin is dragged, `Board.tsx` lays bins out by category with CSS zoom (`useFitZoom`). Once
   `state.layout` has positions, it switches to absolute positions under a camera transform (`fitCamera` in `src/lib/layout.ts`).
   Moving a bin jolts its balls (`src/spill.ts` → `shove` in `pile.ts`); balls that fly out are 2D sprites until they drop back in.
-- **Data is real.** `data/` (or the folder in `.penny-local.json`, possibly a shared Google Drive folder) holds the user's
+- **Data is real.** `data/` holds the user's
   real budgets. Never use it for experiments. Use `PENNY_DATA_DIR=/some/tmp npm run dev` instead. The desktop app keeps its
   settings in `~/Library/Application Support/com.lukehearon.pennypincher/config.json`.
 - **Voice.** Two C++ helpers speak the same JSON-lines protocol over stdin/stdout, and `server/voice.mjs` builds

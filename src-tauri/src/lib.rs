@@ -34,15 +34,8 @@ fn read_config(app: &AppHandle) -> Map<String, Value> {
         .unwrap_or_default()
 }
 
-fn default_data_dir(app: &AppHandle) -> Res<PathBuf> {
-    Ok(app.path().app_data_dir().map_err(err)?.join("data"))
-}
-
 fn data_dir(app: &AppHandle) -> Res<PathBuf> {
-    match read_config(app).get("dataDir").and_then(|v| v.as_str()) {
-        Some(d) if Path::new(d).is_absolute() => Ok(PathBuf::from(d)),
-        _ => default_data_dir(app),
-    }
+    Ok(app.path().app_data_dir().map_err(err)?.join("data"))
 }
 
 #[derive(Serialize)]
@@ -70,19 +63,13 @@ fn app_info(app: AppHandle) -> Res<AppInfo> {
 #[tauri::command]
 fn local_set(app: AppHandle, patch: Map<String, Value>) -> Res<Map<String, Value>> {
     let mut config = read_config(&app);
-    for key in ["device", "lastOpened", "dataDir"] {
+    for key in ["device", "lastOpened", "sync"] {
         match patch.get(key) {
             Some(Value::Null) => {
                 config.remove(key);
             }
-            Some(Value::String(s)) => {
-                if key == "dataDir" {
-                    if !Path::new(s).is_absolute() {
-                        return Err("The folder must be a full path".into());
-                    }
-                    fs::create_dir_all(s).map_err(err)?;
-                }
-                config.insert(key.into(), Value::String(s.clone()));
+            Some(v @ (Value::String(_) | Value::Object(_))) => {
+                config.insert(key.into(), v.clone());
             }
             _ => {}
         }
@@ -94,16 +81,12 @@ fn local_set(app: AppHandle, patch: Map<String, Value>) -> Res<Map<String, Value
 }
 
 // ---------------------------------------------------------------------------
-// Files in the data folder (or another folder given as `root`, to copy data there).
+// Files in the data folder.
 // ---------------------------------------------------------------------------
 
-/// A path inside the root, or an error for anything that would leave it.
-fn inside(app: &AppHandle, root: &Option<String>, rel: &str) -> Res<PathBuf> {
-    let base = match root {
-        Some(r) if Path::new(r).is_absolute() => PathBuf::from(r),
-        Some(_) => return Err("root must be an absolute path".into()),
-        None => data_dir(app)?,
-    };
+/// A path inside the data folder, or an error for anything that would leave it.
+fn inside(app: &AppHandle, rel: &str) -> Res<PathBuf> {
+    let base = data_dir(app)?;
     let rel = rel.replace('\\', "/");
     let rel_path = Path::new(&rel);
     if rel_path.components().any(|c| !matches!(c, Component::Normal(_) | Component::CurDir)) {
@@ -130,8 +113,8 @@ struct Entry {
 }
 
 #[tauri::command]
-async fn fs_list(app: AppHandle, root: Option<String>, path: String) -> Res<Vec<Entry>> {
-    let dir = inside(&app, &root, &path)?;
+async fn fs_list(app: AppHandle, path: String) -> Res<Vec<Entry>> {
+    let dir = inside(&app, &path)?;
     let Ok(read) = fs::read_dir(&dir) else { return Ok(vec![]) };
     let mut out = vec![];
     for e in read.flatten() {
@@ -152,8 +135,8 @@ async fn fs_list(app: AppHandle, root: Option<String>, path: String) -> Res<Vec<
 }
 
 #[tauri::command]
-async fn fs_read(app: AppHandle, root: Option<String>, path: String) -> Res<Option<String>> {
-    let p = inside(&app, &root, &path)?;
+async fn fs_read(app: AppHandle, path: String) -> Res<Option<String>> {
+    let p = inside(&app, &path)?;
     match fs::read_to_string(&p) {
         Ok(t) => Ok(Some(t)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound || p.is_dir() => Ok(None),
@@ -162,22 +145,22 @@ async fn fs_read(app: AppHandle, root: Option<String>, path: String) -> Res<Opti
 }
 
 #[tauri::command]
-async fn fs_write(app: AppHandle, root: Option<String>, path: String, text: String) -> Res<()> {
-    write_atomic(&inside(&app, &root, &path)?, &text)
+async fn fs_write(app: AppHandle, path: String, text: String) -> Res<()> {
+    write_atomic(&inside(&app, &path)?, &text)
 }
 
 #[tauri::command]
-async fn fs_move(app: AppHandle, root: Option<String>, from: String, to: String) -> Res<()> {
-    let to = inside(&app, &root, &to)?;
+async fn fs_move(app: AppHandle, from: String, to: String) -> Res<()> {
+    let to = inside(&app, &to)?;
     if let Some(dir) = to.parent() {
         fs::create_dir_all(dir).map_err(err)?;
     }
-    fs::rename(inside(&app, &root, &from)?, to).map_err(err)
+    fs::rename(inside(&app, &from)?, to).map_err(err)
 }
 
 #[tauri::command]
-async fn fs_remove(app: AppHandle, root: Option<String>, path: String) -> Res<()> {
-    match fs::remove_file(inside(&app, &root, &path)?) {
+async fn fs_remove(app: AppHandle, path: String) -> Res<()> {
+    match fs::remove_file(inside(&app, &path)?) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(err(e)),
         _ => Ok(()),
     }
@@ -186,11 +169,6 @@ async fn fs_remove(app: AppHandle, root: Option<String>, path: String) -> Res<()
 // ---------------------------------------------------------------------------
 // Dialogs. Async commands run off the main thread, so the blocking dialog calls are safe here.
 // ---------------------------------------------------------------------------
-
-#[tauri::command]
-async fn pick_folder(app: AppHandle) -> Option<String> {
-    app.dialog().file().set_title("Choose the data folder").blocking_pick_folder().map(|p| p.to_string())
-}
 
 #[tauri::command]
 async fn ask_dialog(app: AppHandle, message: String) -> bool {
@@ -256,7 +234,6 @@ pub fn run() {
             fs_write,
             fs_move,
             fs_remove,
-            pick_folder,
             ask_dialog,
             message_dialog,
             save_file,

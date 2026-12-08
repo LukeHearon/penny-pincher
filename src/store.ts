@@ -66,7 +66,7 @@ export interface Store {
   readOnly: string | null;
   /** Computers with a copy of the open budget (device ids). */
   devices: string[];
-  platform: { kind: 'app' | 'server' | 'browser'; dataDir: string; canMoveData: boolean; device: string } | null;
+  platform: { kind: 'app' | 'server' | 'browser'; dataDir: string; device: string } | null;
 }
 
 const viewFromHash = (): View => {

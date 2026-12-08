@@ -3,13 +3,12 @@
 // and out of the data folder, plus the voice helper and a few settings for this computer.
 //
 //   GET    /api/local                  this computer's settings, its name, the data folder
-//   PUT    /api/local                  change settings (dataDir switches the data folder)
+//   PUT    /api/local                  change settings
 //   GET    /api/fs/list?path=          entries of a folder in the data folder
 //   GET    /api/fs/read?path=          a file's text (404 if missing)
 //   PUT    /api/fs/write?path=         write a file (body = text)
 //   POST   /api/fs/move?from=&to=      move a file
 //   DELETE /api/fs/remove?path=        delete a file
-// Each fs call can take `root=<absolute folder>` to work in another folder (copying data there).
 //
 // The server only listens on localhost. On top of that every request must carry `x-penny: 1` and a
 // localhost Host header, so a web page from another site can't read or write the files.
@@ -23,12 +22,10 @@ const LOCAL_HOST = /^(localhost|127\.0\.0\.1|\[::1\]|[\w-]+\.localhost)(:\d+)?$/
 
 /**
  * @param {{ projectDir: string, envDataDir?: string }} opts
- *   envDataDir (PENNY_DATA_DIR) fixes the data folder; otherwise it's the one chosen in the app,
- *   or data/ in the project.
+ *   envDataDir (PENNY_DATA_DIR) is the data folder; otherwise it's data/ in the project.
  */
 export function createApi({ projectDir, envDataDir }) {
   const configFile = path.join(projectDir, '.penny-local.json');
-  const defaultDir = path.join(projectDir, 'data');
   const voice = createVoiceApi();
 
   async function readConfig() {
@@ -41,13 +38,9 @@ export function createApi({ projectDir, envDataDir }) {
   async function writeConfig(config) {
     await fs.writeFile(configFile, JSON.stringify(config, null, 1));
   }
-  async function dataDir() {
-    if (envDataDir) return path.resolve(envDataDir);
-    const { dataDir } = await readConfig();
-    return typeof dataDir === 'string' && path.isAbsolute(dataDir) ? dataDir : defaultDir;
-  }
+  const dataDir = envDataDir ? path.resolve(envDataDir) : path.join(projectDir, 'data');
   async function info() {
-    return { config: await readConfig(), host: os.hostname(), dataDir: await dataDir(), fixed: !!envDataDir };
+    return { config: await readConfig(), host: os.hostname(), dataDir };
   }
 
   /** An absolute path inside the root folder, or an error. */
@@ -89,10 +82,7 @@ export function createApi({ projectDir, envDataDir }) {
   }
 
   async function fsRoute(op, url, req, res) {
-    const rootParam = url.searchParams.get('root');
-    if (rootParam && !path.isAbsolute(rootParam)) return send(res, 400, { error: 'root must be an absolute path' });
-    const root = path.resolve(rootParam || (await dataDir()));
-    const q = (k) => inside(root, url.searchParams.get(k));
+    const q = (k) => inside(dataDir, url.searchParams.get(k));
     if (op === 'list' && req.method === 'GET') {
       const dir = q('path');
       const entries = await fs.readdir(dir, { withFileTypes: true }).catch((e) => {
@@ -148,13 +138,11 @@ export function createApi({ projectDir, envDataDir }) {
       if (route === 'local' && req.method === 'PUT') {
         const patch = JSON.parse(await readBody(req));
         const config = { ...(await readConfig()) };
-        for (const k of ['device', 'lastOpened', 'dataDir']) {
+        for (const k of ['device', 'lastOpened', 'sync']) {
           if (!(k in patch)) continue;
           if (patch[k] === null) delete config[k];
-          else if (typeof patch[k] === 'string') config[k] = patch[k];
+          else if (typeof patch[k] === 'string' || (typeof patch[k] === 'object' && !Array.isArray(patch[k]))) config[k] = patch[k];
         }
-        if (config.dataDir && !path.isAbsolute(config.dataDir)) return send(res, 400, { error: 'The folder must be a full path' });
-        if ('dataDir' in patch && config.dataDir) await fs.mkdir(config.dataDir, { recursive: true });
         await writeConfig(config);
         return send(res, 200, await info());
       }

@@ -58,20 +58,3 @@ export class MemoryFiles implements FileStore {
     this.files.delete(path);
   }
 }
-
-/** Copies every file under `dir` from one store to another (used to move the data folder). */
-export async function copyTree(from: FileStore, to: FileStore, dir = ''): Promise<number> {
-  let n = 0;
-  for (const e of await from.list(dir)) {
-    const p = dir ? `${dir}/${e.name}` : e.name;
-    if (e.dir) n += await copyTree(from, to, p);
-    else {
-      const text = await from.read(p);
-      if (text !== null) {
-        await to.write(p, text);
-        n++;
-      }
-    }
-  }
-  return n;
-}

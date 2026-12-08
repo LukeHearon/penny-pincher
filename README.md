@@ -40,9 +40,8 @@ before the first launch.
 ## Where your data lives
 
 Everything is stored in one data folder. By default that's `data/` inside the project (for
-`npm start`) or the app's own folder (for the desktop app). Settings (gear icon) → **Data folder**
-moves it, for example into a synced folder to share budgets (see below). `PENNY_DATA_DIR=/some/path npm start`
-fixes it for one run.
+`npm start`) or the app's own folder (for the desktop app). `PENNY_DATA_DIR=/some/path npm start`
+uses another folder for one run.
 
 | Path | What |
 | --- | --- |
@@ -71,16 +70,11 @@ back to storing everything in the browser's IndexedDB.
 
 ## Sharing a budget between computers
 
-Put the data folder in a folder that both computers sync, such as a shared Google Drive folder:
+Budgets are shared through a small sync server (see below). Every computer keeps its own full copy
+of the data folder and works from it; the server only passes encrypted copies of the files between them.
 
-1. Install Google Drive for desktop on both computers. On the computer that didn't create the shared
-   folder, add it to My Drive (drive.google.com → right-click → *Organize → Add shortcut*).
-2. In Finder (or File Explorer), right-click the folder → *Make available offline*.
-3. In Penny Pincher, Settings → **Data folder** → choose that folder. If it's empty, your budgets
-   are copied into it. If it already has budgets, the app opens them.
-
-Each computer writes only its own `state.<computer>.json`, so the sync service never sees two
-computers writing one file. The app reads every computer's file and keeps, item by item, the
+Each computer writes only its own `state.<computer>.json`, so two computers never write
+the same file. The app reads every computer's file and keeps, item by item, the
 newest version: one bin, one transaction's bin, one month's budget for one bin, and so on. Edits to
 different items always combine; if two people change the same item, the later change wins. The app
 checks the folder every few seconds, so changes from the other computer appear without a reload.

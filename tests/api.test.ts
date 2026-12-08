@@ -31,8 +31,8 @@ afterAll(() => {
 
 describe('server file API', () => {
   it('two computers share a budget through it', async () => {
-    const mine = new DataFolder(new HttpFiles(null), 'mac-1');
-    const hers = new DataFolder(new HttpFiles(null), 'pc-2');
+    const mine = new DataFolder(new HttpFiles(), 'mac-1');
+    const hers = new DataFolder(new HttpFiles(), 'pc-2');
     const id = await mine.createBudget({ ...createDefaultState(), name: 'Home' });
     await mine.budget(id).addStatement('nov.csv', 'a,b\n1,2');
 
@@ -54,7 +54,7 @@ describe('server file API', () => {
   });
 
   it('refuses paths outside the folder', async () => {
-    const files = new HttpFiles(null);
+    const files = new HttpFiles();
     await expect(files.read('../secret')).rejects.toThrow('Bad path');
     await expect(files.write('/etc/x', 'x')).rejects.toThrow('Bad path');
   });

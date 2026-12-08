@@ -1,43 +1,16 @@
-import { useState } from 'react';
 import { useStore } from '../store';
-import { flush, useDataFolder, APP_VERSION } from '../budgets';
+import { flush, APP_VERSION } from '../budgets';
 import { checkForUpdate, installUpdate, useUpdate } from '../lib/updates';
-import { tell } from '../lib/dialogs';
 
-/** Settings: where the data lives, and who else shares it. */
+/** Settings: where the data lives, and which computers share it. */
 export function DataFolderPanel() {
   const platform = useStore((s) => s.platform);
   const devices = useStore((s) => s.devices);
-  const [path, setPath] = useState('');
-  const [busy, setBusy] = useState(false);
   if (!platform || platform.kind === 'browser') return null;
   const others = devices.filter((d) => d !== platform.device);
-
-  const choose = async (dir: string | null) => {
-    setBusy(true);
-    try {
-      await useDataFolder(dir);
-    } catch (e) {
-      await tell(`Couldn't use that folder: ${(e as Error).message}`);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const pick = async () => {
-    const { invoke } = await import('@tauri-apps/api/core');
-    const dir = await invoke<string | null>('pick_folder');
-    if (dir) await choose(dir);
-  };
-
   return (
     <section>
       <h3>Data folder</h3>
-      <p className="muted">
-        To share budgets with another computer, put them in a folder that both computers sync, such as a shared Google Drive folder (set it to
-        “Available offline”). Each computer saves its own copy there, and the app combines them, so you can both work without overwriting each
-        other.
-      </p>
       <div className="mono data-path">{platform.dataDir}</div>
       <p className="muted">
         This computer: <span className="mono">{platform.device}</span>
@@ -48,30 +21,6 @@ export function DataFolderPanel() {
           </>
         ) : null}
       </p>
-      {platform.canMoveData ? (
-        platform.kind === 'app' ? (
-          <div className="row-gap">
-            <button className="btn" disabled={busy} onClick={() => void pick()}>
-              Choose folder…
-            </button>
-            <button className="btn" disabled={busy} onClick={() => void choose(null)}>
-              Use the default folder
-            </button>
-          </div>
-        ) : (
-          <div className="row-gap">
-            <input className="grow" placeholder="/Users/you/Library/CloudStorage/GoogleDrive-…/My Drive/Penny Pincher" value={path} onChange={(e) => setPath(e.target.value)} />
-            <button className="btn" disabled={busy || !path.trim()} onClick={() => void choose(path.trim())}>
-              Use folder
-            </button>
-            <button className="btn" disabled={busy} onClick={() => void choose(null)} data-tip="The data folder in the project">
-              Default
-            </button>
-          </div>
-        )
-      ) : (
-        <p className="muted">Set by PENNY_DATA_DIR.</p>
-      )}
     </section>
   );
 }

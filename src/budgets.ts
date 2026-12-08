@@ -2,8 +2,6 @@ import { useStore, setUI, toast } from './store';
 import { connectPlatform, isApp, type Platform } from './lib/backend';
 import { DataFolder, newDeviceId, type BudgetFolder } from './lib/storage';
 import { applyDiff, diff, newestTime, stamp, type Replica } from './lib/sync';
-import { copyTree } from './lib/files';
-import { ask } from './lib/dialogs';
 import { watchForUpdates } from './lib/updates';
 import { getTxns } from './derived';
 import { currentMonth, monthOf } from './lib/dates';
@@ -205,7 +203,7 @@ export async function boot() {
   platform = await connectPlatform();
   if (!platform.config.device) await platform.setConfig({ device: newDeviceId(platform.host) });
   folder = new DataFolder(platform.files, platform.config.device!, APP_VERSION);
-  useStore.setState({ budgets: await folder.listBudgets(), platform: { kind: platform.kind, dataDir: platform.dataDir, canMoveData: platform.canMoveData, device: platform.config.device! } });
+  useStore.setState({ budgets: await folder.listBudgets(), platform: { kind: platform.kind, dataDir: platform.dataDir, device: platform.config.device! } });
   startSaving();
   startPulling();
   watchForUpdates();
@@ -218,31 +216,4 @@ export async function boot() {
 
 export function budgetDir(): string {
   return platform.kind === 'browser' ? 'this browser' : `${platform.dataDir}/budgets/${open?.id ?? ''}`;
-}
-
-// ---------------------------------------------------------------------------
-// The data folder
-// ---------------------------------------------------------------------------
-
-/**
- * Uses another data folder (a synced Google Drive folder, say). If it holds no budgets yet, this
- * computer's budgets are copied there first. Reloads the app.
- */
-export async function useDataFolder(dir: string | null): Promise<void> {
-  await flush();
-  if (dir) {
-    const target = new DataFolder(platform.storeAt(dir), platform.config.device!, APP_VERSION);
-    const there = await target.listBudgets();
-    const here = useStore.getState().budgets;
-    if (!there.length && here.length) {
-      const names = here.map((b) => b.name).join(', ');
-      if (!(await ask(`Copy your budgets (${names}) into this folder? The copies here stay as they are.`))) return;
-      await copyTree(platform.files, platform.storeAt(dir), 'budgets');
-    } else if (there.length) {
-      const names = there.map((b) => b.name).join(', ');
-      if (!(await ask(`This folder already has ${there.length === 1 ? 'a budget' : 'budgets'}: ${names}. Open ${there.length === 1 ? 'it' : 'them'}? Your budgets in the current folder stay there.`))) return;
-    }
-  }
-  await platform.setDataDir(dir);
-  location.reload();
 }

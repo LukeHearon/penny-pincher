@@ -7,8 +7,6 @@ export type { BudgetInfo } from './storage';
 export interface LocalConfig {
   /** This installation's id: its state file is state.<device>.json. */
   device?: string;
-  /** The data folder, when it isn't the default. */
-  dataDir?: string | null;
   lastOpened?: string;
 }
 
@@ -23,18 +21,10 @@ export interface Platform {
   files: FileStore;
   /** The data folder's path, for display. */
   dataDir: string;
-  /** False when the folder is fixed (PENNY_DATA_DIR, or browser storage). */
-  canMoveData: boolean;
   /** The computer's name, for the device id. */
   host: string;
   config: LocalConfig;
   setConfig(patch: Partial<LocalConfig>): Promise<void>;
-  /** A file store for another folder (to copy data there before switching to it). */
-  storeAt(dir: string): FileStore;
-  /** Uses another data folder from now on. Null goes back to the default. */
-  setDataDir(dir: string | null): Promise<void>;
-  /** A native folder picker, where there is one. */
-  pickFolder?(): Promise<string | null>;
 }
 
 // ---------------------------------------------------------------------------
@@ -51,24 +41,21 @@ async function tauriInvoke(): Promise<Invoke> {
 }
 
 class InvokeFiles implements FileStore {
-  constructor(
-    private invoke: Invoke,
-    private root: string | null,
-  ) {}
+  constructor(private invoke: Invoke) {}
   list(path: string) {
-    return this.invoke<FileEntry[]>('fs_list', { root: this.root, path });
+    return this.invoke<FileEntry[]>('fs_list', { path });
   }
   read(path: string) {
-    return this.invoke<string | null>('fs_read', { root: this.root, path });
+    return this.invoke<string | null>('fs_read', { path });
   }
   write(path: string, text: string) {
-    return this.invoke<void>('fs_write', { root: this.root, path, text });
+    return this.invoke<void>('fs_write', { path, text });
   }
   move(from: string, to: string) {
-    return this.invoke<void>('fs_move', { root: this.root, from, to });
+    return this.invoke<void>('fs_move', { from, to });
   }
   remove(path: string) {
-    return this.invoke<void>('fs_remove', { root: this.root, path });
+    return this.invoke<void>('fs_remove', { path });
   }
 }
 
@@ -84,20 +71,13 @@ async function appPlatform(): Promise<Platform> {
   const info = await invoke<AppInfo>('app_info');
   const p: Platform = {
     kind: 'app',
-    files: new InvokeFiles(invoke, null),
+    files: new InvokeFiles(invoke),
     dataDir: info.dataDir,
-    canMoveData: true,
     host: info.host,
     config: info.config,
     async setConfig(patch) {
       p.config = await invoke<LocalConfig>('local_set', { patch });
     },
-    storeAt: (dir) => new InvokeFiles(invoke, dir),
-    async setDataDir(dir) {
-      p.config = await invoke<LocalConfig>('local_set', { patch: { dataDir: dir } });
-      p.dataDir = (await invoke<AppInfo>('app_info')).dataDir;
-    },
-    pickFolder: () => invoke<string | null>('pick_folder'),
   };
   return p;
 }
@@ -123,11 +103,8 @@ async function check(res: Response): Promise<Response> {
 }
 
 export class HttpFiles implements FileStore {
-  constructor(private root: string | null) {}
   private url(op: string, q: Record<string, string>) {
-    const p = new URLSearchParams(q);
-    if (this.root) p.set('root', this.root);
-    return `api/fs/${op}?${p}`;
+    return `api/fs/${op}?${new URLSearchParams(q)}`;
   }
   async list(path: string) {
     return (await check(await fetch(this.url('list', { path }), { cache: 'no-store', headers: HEADERS }))).json();
@@ -152,7 +129,6 @@ interface ServerInfo {
   config: LocalConfig;
   host: string;
   dataDir: string;
-  fixed: boolean;
 }
 
 async function serverPlatform(): Promise<Platform | null> {
@@ -164,25 +140,18 @@ async function serverPlatform(): Promise<Platform | null> {
   } catch {
     return null;
   }
-  const put = async (patch: Partial<LocalConfig> & { dataDir?: string | null }) => {
+  const put = async (patch: Partial<LocalConfig>) => {
     const res = await check(await fetch('api/local', { method: 'PUT', body: JSON.stringify(patch), headers: { ...HEADERS, 'content-type': 'application/json' } }));
     return (await res.json()) as ServerInfo;
   };
   const p: Platform = {
     kind: 'server',
-    files: new HttpFiles(null),
+    files: new HttpFiles(),
     dataDir: info.dataDir,
-    canMoveData: !info.fixed,
     host: info.host,
     config: info.config,
     async setConfig(patch) {
       p.config = (await put(patch)).config;
-    },
-    storeAt: (dir) => new HttpFiles(dir),
-    async setDataDir(dir) {
-      const next = await put({ dataDir: dir });
-      p.config = next.config;
-      p.dataDir = next.dataDir;
     },
   };
   return p;
@@ -256,18 +225,11 @@ async function browserPlatform(): Promise<Platform> {
     kind: 'browser',
     files,
     dataDir: 'this browser',
-    canMoveData: false,
     host: 'browser',
     config: (await get<LocalConfig>('penny-local')) ?? {},
     async setConfig(patch) {
       p.config = { ...p.config, ...patch };
       await set('penny-local', p.config);
-    },
-    storeAt: () => {
-      throw new Error('The browser version keeps its data in the browser.');
-    },
-    async setDataDir() {
-      throw new Error('The browser version keeps its data in the browser.');
     },
   };
   return p;
