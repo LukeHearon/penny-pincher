@@ -12,3 +12,4 @@ src-tauri/target/
 src-tauri/gen/
 TODO.md
 voice/build-cohere/
+sync-server/private/
