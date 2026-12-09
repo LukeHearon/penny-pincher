@@ -1,5 +1,6 @@
 /**
- * Textures for the room the bins stand in (Sort view): oak floorboards and a painted plaster wall.
+ * Textures for the room the bins stand in (Sort view): oak floorboards, the painted drywall of the
+ * back wall, and chalk dust for the chalkboards on it.
  * Drawn once on a canvas with a fixed seed, so they look the same on every load, and tile
  * seamlessly up and down (the floor) or both ways (the wall).
  */
@@ -126,7 +127,7 @@ export function woodTexture(): string {
   return url;
 }
 
-/** Fine noise for a painted plaster wall (laid over the wall's colour). */
+/** Chalk dust: coarse grain and smudges for a chalkboard (laid over the board's colour). */
 export function plasterTexture(): string {
   const hit = cache.get('plaster');
   if (hit) return hit;
@@ -159,5 +160,36 @@ export function plasterTexture(): string {
   }
   const url = c.toDataURL('image/png');
   cache.set('plaster', url);
+  return url;
+}
+
+/**
+ * Painted drywall in eggshell: the faint orange-peel stipple a paint roller leaves, and almost no
+ * colour variation (laid over the wall's colour). Much finer and fainter than the chalk dust.
+ */
+export function paintTexture(): string {
+  const hit = cache.get('paint');
+  if (hit) return hit;
+  const S = 256;
+  const { c, g } = canvas(S, S);
+  const r = rng(23);
+  // Stipple: many soft dots, each lit on its upper left and shaded on its lower right.
+  for (let i = 0; i < 1800; i++) {
+    const x = r() * S;
+    const y = r() * S;
+    const rad = 0.6 + r() * 1.1;
+    for (const [dx, dy] of [[0, 0], [S, 0], [-S, 0], [0, S], [0, -S]]) {
+      g.fillStyle = 'rgba(255,248,235,0.03)';
+      g.beginPath();
+      g.arc(x + dx - 0.4, y + dy - 0.4, rad, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = 'rgba(40,25,10,0.028)';
+      g.beginPath();
+      g.arc(x + dx + 0.5, y + dy + 0.5, rad, 0, Math.PI * 2);
+      g.fill();
+    }
+  }
+  const url = c.toDataURL('image/png');
+  cache.set('paint', url);
   return url;
 }

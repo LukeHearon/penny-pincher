@@ -1,30 +1,39 @@
 import { useMemo, useState, type CSSProperties } from 'react';
 import { useStore, setMonth } from '../store';
 import { addMonths, currentMonth, todayISO } from '../lib/dates';
-import { plasterTexture, woodTexture } from '../lib/roomTextures';
+import { paintTexture, plasterTexture, woodTexture } from '../lib/roomTextures';
 import { MonthBrowser } from './MonthBrowser';
 import { boardApi } from './Board';
 
 /**
- * The room the Sort view takes place in: a painted back wall and an oak floor. The bins stand on
+ * The room the Sort view takes place in: a painted wall at home and an oak floor. The bins stand on
  * the floor (the 3D canvas is drawn over it, see SceneLayer); the wall holds the month's numbers
- * on a chalkboard, a wall calendar for the month, and the board's two tools as a sticky note
+ * on a kitchen chalkboard, a wall calendar for the month, and the board's two tools as a sticky note
  * and a light switch. The wall's foot is the top of the board, which sport mode's balls bounce off.
  */
 export function RoomBackdrop() {
-  const style = useMemo(
-    () => ({ '--wood': `url(${woodTexture()})`, '--plaster': `url(${plasterTexture()})` }) as CSSProperties,
-    [],
-  );
   return (
-    <div className="room" style={style} aria-hidden>
-      <div className="room-wall" />
+    <div className="room" aria-hidden>
+      <div className="room-wall">
+        <div className="crown" />
+      </div>
       <div className="room-floor">
         <div className="floor-boards" />
         <div className="floor-light" />
       </div>
       <div className="room-baseboard" />
     </div>
+  );
+}
+
+/**
+ * The room's textures as CSS variables, for the Sort view's root: the floor and wall use them,
+ * and so do the chalkboards on the wall, which are outside the backdrop.
+ */
+export function useRoomTextures(): CSSProperties {
+  return useMemo(
+    () => ({ '--wood': `url(${woodTexture()})`, '--plaster': `url(${plasterTexture()})`, '--paint': `url(${paintTexture()})` }) as CSSProperties,
+    [],
   );
 }
 

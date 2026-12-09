@@ -8,7 +8,7 @@ import { useSport } from '../sport';
 import { Board } from './Board';
 import { Hand } from './Hand';
 import { SceneLayer } from './SceneLayer';
-import { RoomBackdrop, SnapSwitch, StickyNote, WallCalendar } from './Room';
+import { RoomBackdrop, SnapSwitch, StickyNote, WallCalendar, useRoomTextures } from './Room';
 import { BinPeek, NewBinPopover, NotePopover, QuickAdd } from './BinPeek';
 import { binEls, throwTxn, throwMany, cardEl, splitAndThrow } from '../fx';
 import { DECK, deckEl, useDrag } from '../drag';
@@ -45,6 +45,7 @@ export function SortView() {
   const { suggestions, colors, state, unsortedByMonth, txns, months } = useDerived();
   const target = useDrag((s) => s.target);
   const [pop, setPop] = useState<Pop>(null);
+  const textures = useRoomTextures();
   const popRef = useRef(pop);
   popRef.current = pop;
 
@@ -212,7 +213,7 @@ export function SortView() {
   );
 
   return (
-    <div className="sort-view">
+    <div className="sort-view" style={textures}>
       <RoomBackdrop />
       <div className="wall">
         <div className="wall-side left">
