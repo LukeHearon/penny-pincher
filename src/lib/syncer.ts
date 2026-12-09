@@ -1,21 +1,25 @@
 // Sync between this computer's data folder and the sync server (remote.ts), encrypted (vault.ts).
 //
 // The data folder stays the working copy: the app reads and writes it as before, and a sync run
-// copies changes both ways. Only budget files travel: budget.json, every computer's state file and
-// the statements. Each computer writes only its own state file, so the server almost never sees two
-// computers change one file. When it does (a statement changed on both sides), both copies are kept.
+// copies changes both ways. Only budget files travel: budget.json, every computer's state file,
+// the statements and the to-do list. Each computer writes only its own state file, so the server almost never sees two
+// computers change one file. When it does (a statement changed on both sides), both copies are kept;
+// for the to-do list, the two versions are merged line by line.
 //
 // sync-manifest.json in the data folder records, per path, the content last synced (a hash) and the
 // server's etag for it. A run first downloads what changed on the server, then uploads what changed
 // here. A deleted file travels as a small "deleted" note under the same name.
 import type { FileEntry, FileStore } from './files';
 import type { Remote } from './remote';
+import { mergeLines } from './todo';
 import { sha256Hex, type Vault } from './vault';
 
 export const MANIFEST = 'sync-manifest.json';
 
 const STATEMENT = /^budgets\/[\w-]{1,64}\/statements\/(?!\.)[\w.\-() ]+\.(csv|tsv|txt)$/i;
-const SYNCED = /^budgets\/[\w-]{1,64}\/(budget\.json|state(\.[\w-]+)?\.json)$/;
+const SYNCED = /^budgets\/[\w-]{1,64}\/(budget\.json|state(\.[\w-]+)?\.json|todo\.txt)$/;
+/** The to-do list: changed on both sides, the two versions are merged line by line. */
+const TODO = /^budgets\/[\w-]{1,64}\/todo\.txt$/;
 export const isSynced = (path: string) => SYNCED.test(path) || STATEMENT.test(path);
 
 const DELETED = 'deleted';
@@ -28,6 +32,8 @@ interface Rec {
   /** The local file's mtime and size when h was taken, to skip hashing unchanged files. */
   m: number;
   s: number;
+  /** For the to-do list: the text last synced, the base of a merge. */
+  t?: string;
 }
 
 interface Manifest {
@@ -116,7 +122,7 @@ export class Syncer {
     const res = await this.remote.put(name, await this.vault.seal(name, { path, text }), m.files[path]?.e ?? null);
     // A refusal means another computer changed it first: the next run downloads that and decides.
     if (!res.ok) return false;
-    m.files[path] = { h, e: res.etag, m: 0, s: -1 };
+    m.files[path] = { h, e: res.etag, m: 0, s: -1, ...(TODO.test(path) && text !== null ? { t: text } : {}) };
     return true;
   }
 
@@ -126,8 +132,9 @@ export class Syncer {
     const cur = await this.files.read(path);
     const curHash = cur === null ? DELETED : await sha256Hex(cur);
     const newHash = text === null ? DELETED : await sha256Hex(text);
+    const keepText = TODO.test(path) && text !== null ? { t: text } : {};
     const settle = () => {
-      m.files[path] = { h: newHash, e: etag, m: 0, s: -1 };
+      m.files[path] = { h: newHash, e: etag, m: 0, s: -1, ...keepText };
     };
     if (curHash === newHash) return settle();
     const changedHere = rec ? curHash !== rec.h : cur !== null;
@@ -139,6 +146,14 @@ export class Syncer {
     if (path.endsWith(`/state.${this.device}.json`) && cur !== null) return keepOurs();
     if (changedHere) {
       if (text === null && cur !== null) return keepOurs();
+      if (cur !== null && text !== null && TODO.test(path)) {
+        // Both sides changed the to-do list: merge, keep the merge, and let the upload pass send it.
+        const merged = mergeLines(rec?.t ?? '', cur, text);
+        if (merged !== cur) await this.files.write(path, merged);
+        m.files[path] = { h: '', e: etag, m: 0, s: -1, t: text };
+        result.downloaded++;
+        return;
+      }
       if (cur !== null && STATEMENT.test(path)) {
         const copy = await this.freeName(path);
         await this.files.write(copy, cur);

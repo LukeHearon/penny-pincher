@@ -2,9 +2,11 @@
 //   budgets/<id>/budget.json                   when the budget was made
 //   budgets/<id>/state.<device>.json           each computer's copy of the budget (see sync.ts)
 //   budgets/<id>/statements/*.csv              imported statement files, exactly as imported
+//   budgets/<id>/todo.txt                      the shared to-do list (lib/todo.ts)
 //   budgets/<id>/statements/.trash/            removed statements
 //   budgets/<id>/backups/<device>/state-<day>.json   daily copies of that computer's file
 // Older layouts (one state.json per budget, or data/state.json with no budgets folder) are read too.
+import { TODO_FILE } from './todo';
 import type { AppState, StatementFile } from './types';
 import type { FileStore } from './files';
 import { normalizeState } from './defaults';
@@ -207,17 +209,29 @@ export class BudgetFolder {
     for (const d of existing) if (!keep.has(d)) await this.files.remove(`${dir}/state-${d}.json`);
   }
 
-  /** Changes on disk that came from elsewhere: other computers' copies and the statements folder. */
-  async fingerprint(): Promise<{ states: string; statements: string }> {
-    const states = (await this.stateFiles())
-      .filter((f) => f.name !== this.ownFile)
+  /** The to-do list's text (lib/todo.ts); empty if there is none yet. */
+  async readTodo(): Promise<string> {
+    return (await this.files.read(`${this.dir}/${TODO_FILE}`)) ?? '';
+  }
+
+  async writeTodo(text: string) {
+    await this.files.write(`${this.dir}/${TODO_FILE}`, text);
+  }
+
+  /** Changes on disk that came from elsewhere: other computers' copies, the statements folder, the to-do list. */
+  async fingerprint(): Promise<{ states: string; statements: string; todo: string }> {
+    const top = await this.files.list(this.dir);
+    const states = top
+      .filter((f) => !f.dir && STATE_FILE.test(f.name) && f.name !== this.ownFile)
       .map((f) => `${f.name}:${f.size}:${f.mtime}`)
       .join('|');
+    const t = top.find((f) => !f.dir && f.name === TODO_FILE);
+    const todo = t ? `${t.size}:${t.mtime}` : '';
     const statements = (await this.files.list(`${this.dir}/statements`))
       .filter((f) => !f.dir && !f.name.startsWith('.') && STATEMENT_EXT.test(f.name))
       .map((f) => `${f.name}:${f.size}:${f.mtime}`)
       .join('|');
-    return { states, statements };
+    return { states, statements, todo };
   }
 
   async listStatements(): Promise<StatementFile[]> {

@@ -240,6 +240,26 @@ export interface BinPos {
   y: number;
 }
 
+/**
+ * A sticky note: stuck on the Sort view's back wall, or thrown into a bin (or the trash) in a month.
+ * It holds a short handwritten line and no money.
+ */
+export interface WallNote {
+  id: string;
+  text: string;
+  /** Paper color (one of NOTE_COLORS in lib/notes.ts). */
+  color: string;
+  /** Center on the wall, as fractions of the wall's width and height. Kept while it's in a bin. */
+  x: number;
+  y: number;
+  /** Tilt, degrees. */
+  rot: number;
+  /** Thrown into this bin (or TRASH) in `month`. Missing: on the wall. */
+  binId?: string;
+  month?: Month;
+  createdAt: number;
+}
+
 export interface AppState {
   /** 3: savings bins count money in as negative amounts (contributions). */
   version: 3;
@@ -276,6 +296,8 @@ export interface AppState {
    * Empty: the board lays the bins out by category on its own.
    */
   layout: Record<string, BinPos>;
+  /** Sticky notes on the wall and in the bins. */
+  notes: WallNote[];
   settings: Settings;
 }
 

@@ -17,7 +17,7 @@ import { normalizeState } from './defaults';
 export const FORMAT_VERSION = 3;
 
 /** Lists of things with an `id`: merged per item. */
-const LISTS = ['income', 'cards', 'groups', 'bins', 'rules', 'formats', 'manual', 'recurring'] as const;
+const LISTS = ['income', 'cards', 'groups', 'bins', 'rules', 'formats', 'manual', 'recurring', 'notes'] as const;
 /** Maps: merged per key. */
 const MAPS = ['files', 'meta', 'splits', 'rollover', 'layout'] as const;
 /** Maps of maps: merged per inner key (budgets: bin -> month -> amount). */

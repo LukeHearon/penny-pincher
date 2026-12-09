@@ -53,8 +53,44 @@ async function writeNow() {
 
 /** Saves any change that's waiting. */
 export function flush(): Promise<void> {
-  saving = saving.then(writeNow, writeNow);
+  saving = saving.then(writeNow, writeNow).then(writeTodoNow, writeTodoNow);
   return saving;
+}
+
+// The to-do list is its own text file (todo.txt), saved the same way but outside the state and undo.
+let todoPending: string | null = null;
+let todoTimer: ReturnType<typeof setTimeout> | null = null;
+
+async function writeTodoNow() {
+  if (todoTimer) clearTimeout(todoTimer);
+  todoTimer = null;
+  const text = todoPending;
+  todoPending = null;
+  if (text === null || !open) return;
+  const target = open;
+  try {
+    await target.writeTodo(text);
+    // Our own write isn't news for pull().
+    if (target === open && todoPending === null) seen.todo = (await target.fingerprint()).todo;
+    syncSoon();
+  } catch (e) {
+    console.error(e);
+    toast({ tone: 'warn', message: `Couldn't save the to-do list: ${(e as Error).message}` });
+  }
+}
+
+/** Changes the to-do list (the whole text); it's written to todo.txt shortly after. */
+export function setTodo(text: string) {
+  const s = useStore.getState();
+  if (!s.budgetId || text === s.todo) return;
+  if (s.readOnly) {
+    toast({ tone: 'warn', message: 'Update the app to make changes: this budget was saved by a newer version.', timeout: 3000 });
+    return;
+  }
+  useStore.setState({ todo: text });
+  todoPending = text;
+  if (todoTimer) clearTimeout(todoTimer);
+  todoTimer = setTimeout(() => void (saving = saving.then(writeTodoNow, writeTodoNow)), 400);
 }
 
 function startSaving() {
@@ -87,7 +123,7 @@ function startSaving() {
 // Picking up other computers' changes: poll the folder while the window is visible.
 // ---------------------------------------------------------------------------
 
-let seen = { states: '', statements: '' };
+let seen = { states: '', statements: '', todo: '' };
 let pulling = false;
 
 /** Checks the folder for changes made elsewhere and merges them in. */
@@ -97,11 +133,18 @@ export async function pull() {
   pulling = true;
   try {
     const fp = await target.fingerprint();
+    if (fp.todo !== seen.todo && todoPending === null) {
+      // Edited elsewhere (another computer, via sync, or by hand): take the file's text.
+      const todo = await target.readTodo();
+      if (target !== open) return;
+      seen.todo = fp.todo;
+      if (todoPending === null) useStore.setState({ todo });
+    }
     if (fp.states === seen.states && fp.statements === seen.statements) return;
     await flush();
     const loaded = await target.load();
     if (target !== open || !base) return;
-    seen = fp;
+    seen = { ...fp, todo: seen.todo };
     const s = useStore.getState();
     const changes = diff(base.state, loaded.replica.state);
     const dirty = s.state !== base.state;
@@ -281,6 +324,7 @@ export async function openBudget(id: string) {
   base = loaded.replica;
   lastTime = Math.max(lastTime, newestTime(base.clock));
   seen = await b.fingerprint();
+  const todo = await b.readTodo();
   // The microphone always starts off, whatever it was when the app last closed.
   const v = base.state.settings.voice;
   const opened = v.enabled ? { ...base.state, settings: { ...base.state.settings, voice: { ...v, enabled: false } } } : base.state;
@@ -288,6 +332,7 @@ export async function openBudget(id: string) {
   useStore.setState((s) => ({
     state: opened,
     statements: loaded.statements,
+    todo,
     budgetId: id,
     readOnly: loaded.newerBy,
     devices: loaded.devices,

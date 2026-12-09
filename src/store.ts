@@ -60,6 +60,8 @@ export interface Store {
   setup: boolean;
   state: AppState;
   statements: StatementFile[];
+  /** The open budget's to-do list, as text (todo.txt; see lib/todo.ts). Not part of undo. */
+  todo: string;
   history: HistoryEntry[];
   future: HistoryEntry[];
   ui: UIState;
@@ -93,6 +95,7 @@ export const useStore = create<Store>(() => ({
   setup: false,
   state: createDefaultState(),
   statements: [],
+  todo: '',
   history: [],
   future: [],
   readOnly: null,
