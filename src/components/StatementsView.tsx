@@ -289,9 +289,9 @@ function FileRow({ r, count }: { r: FileReport; count?: Count }) {
   const imported = meta?.importedAt ? new Date(meta.importedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
   return (
     <div className="st-file">
-      <div className="st-file-name" data-tip={r.name}>
+      <button className="st-file-name st-file-open" data-tip={`${r.name}\nClick to see its transactions`} onClick={() => openModal({ kind: 'statement', file: r.name })}>
         {meta?.originalName ?? r.name}
-      </div>
+      </button>
       <div className="muted st-file-months">{span(r.months) || 'no dates'}</div>
       <div className="st-file-rows" data-tip={`${r.rows} rows, ${r.unique} not in any earlier file`}>
         {r.unique}

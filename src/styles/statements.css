@@ -61,3 +61,16 @@
 @media (prefers-reduced-motion: reduce) {
   .st-card, .st-cell, .st-empty, .st-year-body, .st-caret { animation: none; transition: none; }
 }
+
+.st-file-open { background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.st-file-open:hover { text-decoration: underline; }
+.statement-modal { width: min(820px, 95vw); display: flex; flex-direction: column; overflow: hidden; }
+.sm-sub { font-size: 12px; margin-bottom: 10px; }
+.sm-scroll { overflow: auto; min-height: 0; border-top: 1px solid var(--line); }
+.sm-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.sm-table th { position: sticky; background: var(--panel); text-align: left; font-weight: 600; padding: 6px 10px; white-space: nowrap; }
+.sm-bubbles th { top: 0; padding: 8px 10px 0; z-index: 1; }
+.sm-bubbles + tr th { top: 30px; border-bottom: 1px solid var(--line); }
+.sm-bubble { display: inline-block; padding: 1px 9px; border-radius: 999px; background: var(--accent, #fb8761); color: #170f12; font-size: 11px; font-weight: 650; }
+.sm-table td { padding: 4px 10px; border-top: 1px solid var(--line); white-space: nowrap; font-family: ui-monospace, monospace; font-size: 12px; }
+.sm-table tbody tr:hover { background: var(--panel2); }

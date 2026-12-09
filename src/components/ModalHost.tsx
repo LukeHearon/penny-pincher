@@ -23,6 +23,8 @@ import { normalizeState } from '../lib/defaults';
 import { binLabel } from '../lib/rules';
 import { VoiceSettingsPanel } from './Voice';
 import { sound } from '../lib/sound';
+import { allFormats } from '../lib/derive';
+import { colIndex, detectFormat, parseTable } from '../lib/importer';
 
 export function ModalHost() {
   const modal = useStore((s) => s.ui.modal);
@@ -40,6 +42,9 @@ export function ModalHost() {
       break;
     case 'data':
       body = <DataModal />;
+      break;
+    case 'statement':
+      body = <StatementModal file={modal.file} />;
       break;
     case 'help':
       body = <HelpModal />;
@@ -415,6 +420,84 @@ const KEYS: [string, string][] = [
   ['⌘Z  ·  ⇧⌘Z', 'Undo · redo'],
   ['`  (hold)', 'Voice: say a bin name (turn voice on with the mic button)'],
 ];
+
+const FIELD_NAMES: Record<string, string> = {
+  date: 'Date',
+  postDate: 'Post date',
+  description: 'Description',
+  amount: 'Amount',
+  debit: 'Debit',
+  credit: 'Credit',
+  category: 'Category',
+  myCategory: 'My category',
+  type: 'Type',
+  memo: 'Memo',
+};
+
+function StatementModal({ file }: { file: string }) {
+  const statements = useStore((s) => s.statements);
+  const state = useStore((s) => s.state);
+  const f = statements.find((x) => x.name === file);
+  const meta = state.files[file];
+  const view = useMemo(() => {
+    if (!f) return null;
+    const formats = allFormats(state);
+    const table = parseTable(f.text, formats);
+    const format = formats.find((x) => x.id === meta?.formatId) ?? detectFormat(table.headers, formats);
+    const labels: string[] = table.headers.map(() => '');
+    if (format) {
+      for (const [field, spec] of Object.entries(format.columns)) {
+        const i = colIndex(table.headers, spec);
+        if (i !== -1 && !labels[i]) labels[i] = FIELD_NAMES[field] ?? field;
+      }
+    }
+    return { table, format, labels };
+  }, [f, state, meta?.formatId]);
+  return (
+    <div className="modal statement-modal">
+      <div className="modal-head">
+        <h2>{meta?.originalName ?? file}</h2>
+        <button className="icon-btn" onClick={closeModal} aria-label="Close">
+          ×
+        </button>
+      </div>
+      {!view ? (
+        <div className="muted sm-sub">File not found.</div>
+      ) : (
+        <>
+          <div className="muted sm-sub">
+            {view.table.rows.length} rows · {view.format ? `read as ${view.format.name}` : 'no format chosen, so no columns are interpreted'}
+          </div>
+          <div className="sm-scroll">
+            <table className="sm-table">
+              <thead>
+                <tr className="sm-bubbles">
+                  {view.labels.map((l, i) => (
+                    <th key={i}>{l && <span className="sm-bubble">{l}</span>}</th>
+                  ))}
+                </tr>
+                <tr>
+                  {view.table.headers.map((h, i) => (
+                    <th key={i}>{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {view.table.rows.map((r, i) => (
+                  <tr key={i}>
+                    {r.map((c, j) => (
+                      <td key={j}>{c}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
 
 function HelpModal() {
   return (

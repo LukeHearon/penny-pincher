@@ -13,6 +13,7 @@ export type Modal =
   | { kind: 'split'; id: string }
   | { kind: 'data' }
   | { kind: 'help' }
+  | { kind: 'statement'; file: string }
   | { kind: 'bin'; binId: string };
 
 export interface Toast {
