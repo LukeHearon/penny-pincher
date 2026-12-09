@@ -128,6 +128,19 @@ describe('merge', () => {
     expect(a.state.name).toBe('Ours');
   });
 
+  it("keeps this computer's bin layout, and shares sticky notes", () => {
+    const a = new Device({ ...base(), layout: { groceries: { x: 10, y: 20 } } }, now);
+    const b = new Device(base(), now);
+    b.edit((s) => ({
+      ...s,
+      layout: { groceries: { x: 500, y: 600 } },
+      notes: [{ id: 'n1', text: 'milk', color: '#fbe97a', x: 0.5, y: 0.5, rot: 0, createdAt: 1 }],
+    }));
+    a.pull(b);
+    expect(a.state.layout).toEqual({ groceries: { x: 10, y: 20 } });
+    expect(a.state.notes.map((n) => n.text)).toEqual(['milk']);
+  });
+
   it('a file from before sharing (no clock) loses to any change', () => {
     const old: Replica = { state: assign('t1', 'groceries')(base()), clock: {} };
     const a = new Device(old.state, now);

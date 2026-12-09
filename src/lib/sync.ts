@@ -19,13 +19,16 @@ export const FORMAT_VERSION = 3;
 /** Lists of things with an `id`: merged per item. */
 const LISTS = ['income', 'cards', 'groups', 'bins', 'rules', 'formats', 'manual', 'recurring', 'notes'] as const;
 /** Maps: merged per key. */
-const MAPS = ['files', 'meta', 'splits', 'rollover', 'layout'] as const;
+const MAPS = ['files', 'meta', 'splits', 'rollover'] as const;
 /** Maps of maps: merged per inner key (budgets: bin -> month -> amount). */
 const DEEP = ['budgets'] as const;
 /** Lists of strings: merged per string. */
 const SETS = ['noRuleOffer'] as const;
-/** Kept by each computer for itself, never merged: preferences like voice and sport mode. */
-const LOCAL = ['settings', 'version', 'sync'] as const;
+/**
+ * Kept by each computer for itself, never merged: preferences like voice and sport mode, and where
+ * the bins stand on the board (each screen has its own room for them).
+ */
+const LOCAL = ['settings', 'layout', 'version', 'sync'] as const;
 
 /** time per item, nested the same way as the item's path (clock.meta[txnId], clock.budgets[bin][month]). */
 export type Clock = { [k: string]: number | Clock };
@@ -90,7 +93,7 @@ export function items(state: AppState): Map<string, Item> {
   return out;
 }
 
-/** Builds a state back from items. `local` supplies the parts that aren't merged (settings). */
+/** Builds a state back from items. `local` supplies the parts that aren't merged (settings, layout). */
 export function fromItems(all: Iterable<Item>, local: AppState): AppState {
   const s: Record<string, unknown> = {};
   const lists: Record<string, Map<string, unknown>> = {};
@@ -121,7 +124,7 @@ export function fromItems(all: Iterable<Item>, local: AppState): AppState {
   }
   for (const k of [...MAPS, ...DEEP]) s[k] ??= {};
   for (const k of SETS) s[k] = ((s[k] ?? []) as string[]).sort();
-  return normalizeState({ ...s, version: FORMAT_VERSION, settings: local.settings });
+  return normalizeState({ ...s, version: FORMAT_VERSION, settings: local.settings, layout: local.layout });
 }
 
 function clockItems(clock: Clock): Map<string, { path: Path; t: number }> {

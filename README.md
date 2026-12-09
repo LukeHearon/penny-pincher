@@ -104,7 +104,7 @@ from the other computer appear without a reload. If a statement file is changed 
 once, both versions are kept, the second under a new name. If the to-do list is changed on two
 computers at once, the two versions are merged line by line: tasks added or ticked off on either
 side are all kept.
-Settings like sport mode and voice stay per computer. Details: `src/lib/sync.ts`.
+Settings like sport mode and voice, and where the bins stand on the board, stay per computer. Details: `src/lib/sync.ts`.
 
 If a computer finds a file written by a newer version of the app, it stops saving and asks to update
 (an old version could misread the newer data).
@@ -186,7 +186,7 @@ Windows warns once about an unknown publisher on the first install (*More info �
   bin to the nearest free cell). The balls inside feel the move: shake a full bin and some fly out,
   land on the board, and fly back in once you put the bin down. Right-click a bin → *Arrange bins
   by category* goes back to the automatic layout. Positions are saved in the state file (`layout`)
-  and undo like any other change.
+  and undo like any other change. Each computer keeps its own arrangement; it isn't synced.
 - **Bins keep or pool**: each bin's leftover goes to the general surplus, or (*Rolls over*, ⤵) carries into the same bin next month when the month is rolled over, so it
   here*, ⤵) carries into the same bin next month so it accumulates.
 - **Savings bins** hold money. A + receipt puts money in; a cost is paid out of the savings. The

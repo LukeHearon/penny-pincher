@@ -40,7 +40,7 @@ and don't mix unrelated changes in one commit. You can commit to the current bra
 - **Each computer has its own state file.** `budgets/<id>/state.<device>.json`, merged item by item with per-item clocks
   (`src/lib/sync.ts`). Saving stamps what changed since the last save or merge (`src/budgets.ts`); the app polls the folder
   and merges other computers' files. A new top-level field of `AppState` must be added to the lists at the top of `sync.ts`,
-  or it merges as one whole value. `settings` are per computer and never merged. A file with a `version` above
+  or it merges as one whole value. `settings` and `layout` (where the bins stand) are per computer and never merged. A file with a `version` above
   `FORMAT_VERSION` makes the app read-only until it updates.
 - **Sync.** Sharing goes only through the sync server: `sync-server/sync.php` (plain PHP for shared hosting) stores
   opaque files with etag checks. `src/lib/vault.ts` (pairing code, AES-GCM, keyed-hash file names), `src/lib/remote.ts`
