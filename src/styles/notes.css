@@ -76,7 +76,7 @@
   width: var(--note-size);
   height: var(--note-size);
   margin: calc(var(--note-size) / -2) 0 0 calc(var(--note-size) / -2);
-  padding: 9px 7px 7px;
+  padding: 8px 6px 6px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -90,8 +90,8 @@
     var(--c);
   color: var(--note-ink);
   font-family: var(--note-font);
-  font-size: 15px;
-  line-height: 1.12;
+  font-size: 14px;
+  line-height: 1.2;
   text-align: center;
   overflow-wrap: anywhere;
   transform: rotate(var(--r));
@@ -126,6 +126,10 @@
   -webkit-line-clamp: 4;
   overflow: hidden;
   max-height: 100%;
+  /* Keep the writer's line breaks. The padding gives tall glyphs (emoji) room, as overflow clips at it. */
+  white-space: pre-line;
+  padding: 2px 0;
+  margin: -2px 0;
 }
 .wn-edit {
   display: block;
@@ -195,8 +199,9 @@ body.is-dragging .wall-note:not(.ghost) {
   color: var(--note-ink);
   font-family: var(--note-font);
   font-size: 14px;
-  line-height: 1.15;
+  line-height: 1.25;
   text-align: center;
+  white-space: pre-line;
   overflow-wrap: anywhere;
   transform: rotate(var(--r));
   box-shadow:
@@ -293,69 +298,104 @@ body.is-dragging .todo-pad {
   pointer-events: none;
 }
 
-/* The full list, in a popover. */
+/* The full list, in a popover: a sheet of lined paper you write on directly. */
+.popover-panel.todo-pop {
+  --rule: 26px;
+  padding: 0 14px 10px 0;
+  border: none;
+  border-radius: 2px;
+  color: #2d3a5c;
+  font-family: var(--note-font);
+  font-size: 17px;
+  line-height: var(--rule);
+  background:
+    linear-gradient(to bottom, #3a4a6a 0 12px, transparent 12px),
+    linear-gradient(to right, transparent 41px, rgba(214, 72, 72, 0.5) 41px 43px, transparent 43px),
+    #fbfaf3;
+  box-shadow:
+    0 1px 0 #e5e0d2,
+    0 2px 0 #f6f3ea,
+    0 3px 0 #ddd6c6,
+    6px 16px 30px rgba(0, 0, 0, 0.6);
+}
 .todo-pop .todo-head {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  padding: 2px 2px 8px;
+  padding: 12px 0 0 54px;
+  height: calc(var(--rule) + 12px);
+  color: #1f2a44;
+  font-size: 20px;
+  font-weight: 700;
+}
+.todo-pop .todo-head .muted,
+.todo-pop .todo-foot.muted {
+  color: rgba(45, 58, 92, 0.55);
+  font-weight: 400;
+  font-size: 13px;
 }
 .todo-list {
   max-height: 340px;
   overflow-y: auto;
-  margin: 0 -4px;
-  padding: 0 4px;
+  /* The ruled lines run behind the rows and scroll with them. */
+  background: repeating-linear-gradient(to bottom, transparent 0 calc(var(--rule) - 1px), rgba(80, 120, 190, 0.3) calc(var(--rule) - 1px) var(--rule));
+  background-attachment: local;
 }
 .todo-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 3px 0;
+  gap: 6px;
+  height: var(--rule);
+  padding: 0 0 0 14px;
 }
 .todo-check {
   flex: none;
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
   display: grid;
   place-items: center;
   padding: 0;
-  border: 1.5px solid rgba(255, 255, 255, 0.35);
-  border-radius: 4px;
+  border: 1.5px solid #3a4a6a;
+  border-radius: 2px;
   background: transparent;
-  color: #1a1625;
-  font-size: 12px;
+  color: #b8402f;
+  font-family: inherit;
+  font-size: 16px;
+  line-height: 1;
   font-weight: 700;
   cursor: pointer;
 }
 .todo-row.is-done .todo-check {
-  border-color: #fb8761;
-  background: #fb8761;
+  background: transparent;
 }
 .todo-check.ghost {
   border-style: dashed;
-  color: rgba(255, 255, 255, 0.45);
+  border-color: rgba(58, 74, 106, 0.4);
+  color: rgba(58, 74, 106, 0.55);
   cursor: default;
 }
+/* The text sits on the paper itself: no box, no border, just a caret. */
 .todo-input {
   flex: 1;
   min-width: 0;
-  padding: 4px 6px;
-  border: 1px solid transparent;
-  border-radius: 5px;
+  height: var(--rule);
+  padding: 0 2px;
+  border: none;
+  border-radius: 0;
   background: transparent;
   color: inherit;
   font: inherit;
+  outline: none;
+  caret-color: #b8402f;
 }
-.todo-input:hover {
-  border-color: rgba(255, 255, 255, 0.08);
+.todo-input::placeholder {
+  color: rgba(45, 58, 92, 0.4);
 }
 .todo-input:focus {
-  outline: none;
-  border-color: rgba(251, 135, 97, 0.6);
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(255, 236, 140, 0.28);
 }
 .todo-row.is-done .todo-input {
-  color: rgba(255, 255, 255, 0.45);
+  color: rgba(45, 58, 92, 0.5);
   text-decoration: line-through;
 }
 .todo-del {
@@ -364,10 +404,10 @@ body.is-dragging .todo-pad {
   height: 22px;
   padding: 0;
   border: none;
-  border-radius: 5px;
   background: transparent;
-  color: rgba(255, 255, 255, 0.4);
-  font-size: 16px;
+  color: rgba(45, 58, 92, 0.45);
+  font-size: 18px;
+  line-height: 1;
   cursor: pointer;
   opacity: 0;
 }
@@ -376,32 +416,41 @@ body.is-dragging .todo-pad {
   opacity: 1;
 }
 .todo-del:hover {
-  color: #fff;
-  background: rgba(255, 255, 255, 0.08);
+  color: #b8402f;
 }
 .todo-text {
   display: block;
-  width: 100%;
-  height: 240px;
-  padding: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 6px;
-  background: rgba(0, 0, 0, 0.25);
+  width: calc(100% - 14px);
+  height: 260px;
+  margin-left: 14px;
+  padding: 0 2px;
+  border: none;
+  outline: none;
+  background: repeating-linear-gradient(to bottom, transparent 0 calc(var(--rule) - 1px), rgba(80, 120, 190, 0.3) calc(var(--rule) - 1px) var(--rule));
+  background-attachment: local;
   color: inherit;
-  font: 12px/1.5 ui-monospace, 'SF Mono', Menlo, monospace;
-  resize: vertical;
+  caret-color: #b8402f;
+  font: 15px/var(--rule) var(--note-font);
+  resize: none;
 }
 .todo-foot {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin-top: 10px;
-  padding-top: 8px;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
-  font-size: 11px;
+  gap: 4px;
+  margin: 6px 0 0 54px;
+  line-height: 1.3;
 }
 .todo-actions {
   display: flex;
   justify-content: flex-end;
   gap: 6px;
+}
+.todo-pop .btn {
+  border-color: rgba(45, 58, 92, 0.3);
+  background: rgba(45, 58, 92, 0.06);
+  color: #2d3a5c;
+  font-family: inherit;
+}
+.todo-pop .btn:hover:not(:disabled) {
+  background: rgba(45, 58, 92, 0.14);
 }

@@ -15,6 +15,17 @@ export const NOTE_MAX = 80;
 /** The handwriting a note is written in (also --note-font in room.css). */
 export const NOTE_FONT = "'Noteworthy', 'Bradley Hand', 'Segoe Print', 'Marker Felt', cursive";
 
+/** Tidies what was typed on a note but keeps its line breaks: spaces collapse within a line, blank lines cap at one. */
+export function cleanNote(text: string): string {
+  return text
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((l) => l.replace(/[^\S\n]+/g, ' ').trim())
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 export function randomNoteColor(not?: string): string {
   const pool = NOTE_COLORS.filter((c) => c !== not);
   return pool[Math.floor(Math.random() * pool.length)];
@@ -38,16 +49,18 @@ export function clampOnWall(x: number, y: number, wallW: number, wallH: number):
 /** Breaks text into at most `max` lines that fit `width`. */
 function wrapLines(g: CanvasRenderingContext2D, text: string, width: number, max: number): string[] {
   const out: string[] = [];
-  let cur = '';
-  for (const w of text.split(/\s+/).filter(Boolean)) {
-    const next = cur ? `${cur} ${w}` : w;
-    if (g.measureText(next).width <= width || !cur) cur = next;
-    else {
-      out.push(cur);
-      cur = w;
+  for (const para of text.split('\n')) {
+    let cur = '';
+    for (const w of para.split(/\s+/).filter(Boolean)) {
+      const next = cur ? `${cur} ${w}` : w;
+      if (g.measureText(next).width <= width || !cur) cur = next;
+      else {
+        out.push(cur);
+        cur = w;
+      }
     }
+    out.push(cur);
   }
-  if (cur) out.push(cur);
   return out.slice(0, max);
 }
 

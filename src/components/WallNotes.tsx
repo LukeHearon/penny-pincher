@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { useStore } from '../store';
-import { NOTE_COLORS, NOTE_MAX, randomNoteColor } from '../lib/notes';
+import { cleanNote, NOTE_COLORS, NOTE_MAX, randomNoteColor } from '../lib/notes';
 import { TRASH, type WallNote } from '../lib/types';
 import { addNote, deleteNote, fileNote, updateNote } from '../actions';
 import { beginNoteDrag, useNotes, wallEl } from '../noteDrag';
@@ -129,7 +129,7 @@ function Note({ n, hidden, editing }: { n: WallNote; hidden: boolean; editing: b
   );
 }
 
-/** Writing on a note: Enter or clicking away keeps it, Escape leaves it as it was. */
+/** Writing on a note: Enter or clicking away keeps it (Shift+Enter starts a new line), Escape leaves it as it was. */
 function NoteEditor({ initial, onDone }: { initial: string; onDone: (text: string) => void }) {
   const [text, setText] = useState(initial);
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -137,7 +137,7 @@ function NoteEditor({ initial, onDone }: { initial: string; onDone: (text: strin
   const finish = (value: string) => {
     if (done.current) return;
     done.current = true;
-    onDone(value.trim().replace(/\s+/g, ' '));
+    onDone(cleanNote(value));
   };
   useEffect(() => {
     const el = ref.current;
