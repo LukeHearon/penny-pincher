@@ -7,6 +7,7 @@ import { monthLabel } from '../lib/dates';
 import { isLight } from '../lib/colors';
 import { useStore } from '../store';
 import { BinPile } from './BinPile';
+import type { PileItem } from '../pile';
 import { TOTE } from '../scene/view';
 
 /** Width of a bin on the board (its 3D tote is fitted to this). */
@@ -66,7 +67,7 @@ function BinTileImpl({
   items,
   month,
 }: {
-  items: { id: string; amount: number }[];
+  items: PileItem[];
   month: string;
   stat: BinStat;
   color: string;
@@ -122,9 +123,10 @@ function BinTileImpl({
 
   useEffect(() => {
     if (ghost) return;
-    return onCatch((id, amount) => {
+    return onCatch((id, amount, note) => {
       if (id !== bin.id) return;
       setCatching((c) => c + 1);
+      if (note) return;
       const p = { id: ++popId, text: amount < 0 ? `+${money(-amount)}` : `−${money(amount)}`, credit: amount < 0 };
       // (For a spending bin a cost uses up budget; for savings it takes money out. Both read as −.)
       setPops((ps) => [...ps.slice(-3), p]);

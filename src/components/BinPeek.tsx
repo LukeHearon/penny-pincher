@@ -7,7 +7,8 @@ import { monthOf, todayISO, currentMonth, monthLabel } from '../lib/dates';
 import { money, parseEntry, parseMoney } from '../lib/money';
 import { binLabel } from '../lib/rules';
 import { beginDrag, useDrag } from '../drag';
-import { addBin, addRecurring, addTxn, setNote, unfile } from '../actions';
+import { addBin, addRecurring, addTxn, deleteNote, noteToWall, setNote, unfile } from '../actions';
+import type { WallNote } from '../lib/types';
 import { CardFace, PeekAmount } from './CardFace';
 import { txnMenu } from './menus';
 import { toast, undo } from '../store';
@@ -34,6 +35,7 @@ export function BinPeek({
     () => txns.filter((t) => (t.binId === binId || (t.binId === CASH && t.cashBin === binId)) && monthOf(t.date) === month).sort((a, b) => b.date.localeCompare(a.date) || b.amount - a.amount),
     [txns, binId, month],
   );
+  const notes = useMemo(() => state.notes.filter((n) => n.binId === binId && n.month === month), [state.notes, binId, month]);
   // Recurring items belong to their bin, so "Remove all" leaves them in.
   const sortable = rows.filter((t) => t.source !== 'recurring');
   const total = rows.reduce((a, t) => a + t.amount, 0);
@@ -69,15 +71,19 @@ export function BinPeek({
         </span>
       </div>
       <div ref={listRef} className={`peek-list ${rows.length <= 9 ? 'fits' : ''}`}>
-        {rows.length === 0 && <div className="peek-empty">Empty</div>}
+        {rows.length === 0 && notes.length === 0 && <div className="peek-empty">Empty</div>}
+        {notes.map((n) => (
+          <PeekNote key={n.id} n={n} />
+        ))}
         {rows.map((t) => (
           <PeekRow key={t.id} t={t} colorOf={colorOf} onNote={onNote} />
         ))}
       </div>
-      {rows.length > 0 && (
+      {rows.length + notes.length > 0 && (
         <div className="peek-foot muted">
-          {binId === TRASH && <div>Not counted anywhere</div>}
-          <div>Click a receipt to send it back · drag to move</div>
+          {binId === TRASH && rows.length > 0 && <div>Not counted anywhere</div>}
+          {rows.length > 0 && <div>Click a receipt to send it back · drag to move</div>}
+          {notes.length > 0 && <div>Click a sticky note to stick it back on the wall</div>}
           {sortable.length > 0 && (
             <button className="btn peek-clear" onClick={() => {
                 unfile(sortable.map((t) => t.id));
@@ -172,6 +178,28 @@ function PeekRow({ t, colorOf, onNote }: { t: Txn; colorOf: (binId: string | nul
         </div>
       </div>
       <PeekAmount t={t} />
+    </div>
+  );
+}
+
+/** A sticky note thrown in here: smoothed out a little, its writing readable. Click to stick it back up. */
+function PeekNote({ n }: { n: WallNote }) {
+  return (
+    <div
+      className="peek-row peek-note"
+      data-id={`note:${n.id}`}
+      data-tip="Sticky note · click to stick it back on the wall"
+      onClick={() => noteToWall(n.id)}
+      onContextMenu={(e) =>
+        openMenu(e, [
+          { label: 'Stick it back on the wall', run: () => noteToWall(n.id) },
+          { label: 'Throw away for good', danger: true, run: () => deleteNote(n.id) },
+        ])
+      }
+    >
+      <div className="pk-note" style={{ '--c': n.color, '--r': `${n.rot / 2}deg` } as CSSProperties}>
+        {n.text}
+      </div>
     </div>
   );
 }

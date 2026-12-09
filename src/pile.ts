@@ -29,6 +29,8 @@ export interface Body {
   rot: number;
   ball: Ball;
   credit: boolean;
+  /** A sticky note (its paper color) rather than a receipt. */
+  tint?: string;
   /** Sideways speed it had when it hit a wall of a moving bin (per step): it carries it over the rim. */
   fling?: { x: number; y: number };
 }
@@ -87,6 +89,10 @@ export function fillOf(binId: string): number {
   const w = key ? worlds.get(key) : undefined;
   return w ? Math.min(1, w.bodies.size / 30) : 0;
 }
+
+/** A sticky note's ball (pile ids "note:<id>"): a small sheet, but crumpled loosely. */
+const NOTE_R = 10;
+const radiusOf = (id: string, amount: number) => (id.startsWith('note:') ? NOTE_R : radiusFor(amount));
 
 /** Bigger amounts make bigger balls (log scale), within reason. */
 export function radiusFor(amount: number): number {
@@ -153,7 +159,7 @@ export function planDrop(binId: string, txnId: string, amount: number, release?:
   const v = key ? views.get(key) : undefined;
   if (!key || !w || !v) return null;
   const m = w.model;
-  const r = radiusFor(amount);
+  const r = radiusOf(txnId, amount);
   const z = dropHeight(m);
   const seed = hash(txnId);
   // Not every throw lands dead centre.
@@ -191,7 +197,14 @@ export function markLanding(txnId: string, x: number, y: number) {
  * Match the world to the bin's transactions: new ones drop in (where they were aimed, or in
  * the middle), removed ones disappear. First-time contents are laid out already at rest.
  */
-export function syncWorld(key: string, items: { id: string; amount: number }[], model: Model): boolean {
+/** What lies in a bin: a receipt (by transaction id), or a sticky note (`tint` is its color). */
+export interface PileItem {
+  id: string;
+  amount: number;
+  tint?: string;
+}
+
+export function syncWorld(key: string, items: PileItem[], model: Model): boolean {
   const world = worldFor(key, model);
   const m = world.model;
   const ids = new Set(items.map((i) => i.id));
@@ -208,7 +221,7 @@ export function syncWorld(key: string, items: { id: string; amount: number }[], 
   for (const it of items) {
     if (world.bodies.has(it.id) || world.out.has(it.id)) continue;
     const seed = hash(it.id);
-    const r = radiusFor(it.amount);
+    const r = radiusOf(it.id, it.amount);
     const land = landings.get(it.id);
     let x: number, y: number, z: number, vz: number;
     if (land && performance.now() - land.t < 4000) {
@@ -237,6 +250,7 @@ export function syncWorld(key: string, items: { id: string; amount: number }[], 
       rot: seed % 360,
       ball: crumple(seed),
       credit: it.amount < 0,
+      tint: it.tint,
     });
     changed = true;
   }
@@ -449,13 +463,13 @@ export function dropIn(key: string, id: string) {
 }
 
 /** Screen position and radius of a ball (for the fly-up into the list). */
-export function ballOnScreen(key: string, txnId: string): { x: number; y: number; r: number; rot: number; ball: Ball; sr: number } | null {
+export function ballOnScreen(key: string, txnId: string): { x: number; y: number; r: number; rot: number; ball: Ball; sr: number; tint?: string } | null {
   const world = worlds.get(key);
   const b = world?.bodies.get(txnId);
   const v = views.get(key);
   if (!world || !v || !b) return null;
   const c = v.toScreen(b.x, b.y, b.z);
-  return { x: c.x, y: c.y, r: b.r * c.scale, rot: b.rot, ball: b.ball, sr: b.r };
+  return { x: c.x, y: c.y, r: b.r * c.scale, rot: b.rot, ball: b.ball, sr: b.r, tint: b.tint };
 }
 
 export function setLifted(key: string, lifted: boolean) {
@@ -488,7 +502,7 @@ function ghost(key: string, id: string): { el: HTMLElement; size: number } | nul
   const pos = ballOnScreen(key, id);
   if (!pos) return null;
   const dpr = window.devicePixelRatio || 1;
-  const sprite = ballSprite(pos.ball, pos.r, dpr);
+  const sprite = ballSprite(pos.ball, pos.r, dpr, pos.tint);
   const size = pos.r * 2.4;
   const c = document.createElement('canvas');
   c.width = sprite.width;

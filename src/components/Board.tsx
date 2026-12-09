@@ -8,6 +8,7 @@ import { TRASH, type BinPos, type Month } from '../lib/types';
 import { bounds, fitCamera, freeSpot, makeGrid, placeAll, snapAll, type Box, type Camera, type Size } from '../lib/layout';
 import { resetLayout, setLayout, setSettings } from '../actions';
 import { beginMove, endMove, moveBy } from '../spill';
+import type { PileItem } from '../pile';
 import { CAN, TOTE, fitOf } from '../scene/view';
 
 const NONE: { id: string; amount: number }[] = [];
@@ -93,16 +94,24 @@ const BoardMonth = memo(function BoardMonth({
   const { colors, state, txns } = useDerived();
   const stats = new Map(summary.stats.map((s) => [s.bin.id, s]));
   // Every transaction in each bin this month: they're the paper balls in its pile.
+  const notes = useStore((s) => s.state.notes);
   const itemsByBin = useMemo(() => {
-    const m = new Map<string, { id: string; amount: number }[]>();
+    const m = new Map<string, PileItem[]>();
     for (const t of txns) {
       if (!t.binId || t.date.slice(0, 7) !== month) continue;
       let l = m.get(t.binId);
       if (!l) m.set(t.binId, (l = []));
       l.push({ id: t.id, amount: t.amount });
     }
+    // Sticky notes thrown in this month: balls of colored paper.
+    for (const n of notes) {
+      if (!n.binId || n.month !== month) continue;
+      let l = m.get(n.binId);
+      if (!l) m.set(n.binId, (l = []));
+      l.push({ id: `note:${n.id}`, amount: 0, tint: n.color });
+    }
     return m;
-  }, [txns, month]);
+  }, [txns, notes, month]);
   const ref = useRef<HTMLDivElement>(null);
   const freeRef = useRef<HTMLDivElement>(null);
   const live = state.bins.filter((b) => binLive(b, month));

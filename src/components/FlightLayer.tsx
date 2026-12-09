@@ -73,7 +73,7 @@ function FlyingCard({ f }: { f: Flight }) {
     const target = binEls.get(f.binId);
     const finish = () => {
       if (f.txnId) inFlight.delete(f.txnId);
-      emitCatch(f.binId, f.amount);
+      emitCatch(f.binId, f.amount, f.note);
     };
     if (!target) {
       removePaper(f.paper);

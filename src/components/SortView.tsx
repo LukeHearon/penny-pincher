@@ -9,6 +9,8 @@ import { Board } from './Board';
 import { Hand } from './Hand';
 import { SceneLayer } from './SceneLayer';
 import { RoomBackdrop, SnapSwitch, StickyNote, WallCalendar, useRoomTextures } from './Room';
+import { NotePad, WallNotes } from './WallNotes';
+import { TodoPad } from './TodoList';
 import { BinPeek, NewBinPopover, NotePopover, QuickAdd } from './BinPeek';
 import { binEls, throwTxn, throwMany, cardEl, splitAndThrow } from '../fx';
 import { DECK, deckEl, useDrag } from '../drag';
@@ -217,14 +219,17 @@ export function SortView() {
       <RoomBackdrop />
       <div className="wall">
         <div className="wall-side left">
+          <NotePad />
           <WallCalendar month={month} />
           <VoiceSign />
         </div>
         <Scoreboard onCash={(rect, mode) => setPop(mode === 'add' ? { kind: 'add', binId: CASH, rect } : { kind: 'peek', binId: CASH, rect })} />
         <div className="wall-side right">
+          <TodoPad />
           <StickyNote month={month} label={monthLabel(month)} onClick={onNewBin} />
           <SnapSwitch />
         </div>
+        <WallNotes />
       </div>
       <div className="board-area" onWheel={onWheel}>
         <SceneLayer />

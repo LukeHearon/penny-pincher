@@ -62,7 +62,14 @@ and don't mix unrelated changes in one commit. You can commit to the current bra
   (`--wall-h`) with the chalkboard scoreboard, wall calendar, + Bin sticky note and snap switch, and an
   oak floor behind the board. Textures are drawn once in `src/lib/roomTextures.ts`. The floor is CSS
   behind the transparent WebGL canvas, so the 3D scenes add only the bins' shadows. In sport mode the
-  top of `.board-area` is the wall: balls bounce off it (`Sport.tsx`).
+  top of `.board-area` is the wall: balls bounce off it (`Sport.tsx`). The texture variables
+  (`--wood`, `--paint`, `--plaster`) are set on `.sort-view` (`useRoomTextures`), so things on the wall can use them.
+- **Sticky notes and the to-do list.** Notes are `state.notes` (merged per note). On the wall they sit in
+  `WallNotes.tsx`, at fractions of the wall's box; `src/noteDrag.ts` peels, moves, crumples and throws them.
+  In a bin a note is a pile item with id `note:<id>` and a `tint` (its color), so the 3D pile and the
+  flights handle it like a receipt but draw colored paper and move no money (`emitCatch(..., note)`).
+  The to-do list is not in the state: it is `budgets/<id>/todo.txt` (`src/lib/todo.ts`), held in the store
+  as `todo`, saved by `setTodo` in `budgets.ts`, re-read by `pull()`, and merged line by line by the syncer.
 - **Bin layout.** Until a bin is dragged, `Board.tsx` lays bins out by category with CSS zoom (`useFitZoom`). Once
   `state.layout` has positions, it switches to absolute positions under a camera transform (`fitCamera` in `src/lib/layout.ts`).
   Moving a bin jolts its balls (`src/spill.ts` → `shove` in `pile.ts`); balls that fly out are 2D sprites until they drop back in.

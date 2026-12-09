@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { COLS, ROWS, type Ball } from '../lib/crumple';
 import { genericTexture } from '../lib/receiptTexture';
 import type { Model } from './view';
+import { noteTexture } from '../lib/notes';
 
 /**
  * The 3D models: plastic totes, the metal garbage can, and crumpled paper balls.
@@ -306,6 +307,21 @@ export function ballGeometry(ball: Ball): THREE.BufferGeometry {
   if (ballGeos.size > 4000) ballGeos.clear();
   ballGeos.set(ball.seed, g);
   return g;
+}
+
+const noteMats = new Map<string, THREE.Material>();
+
+/** Sticky-note paper of one color, with a few scribbled lines (the same as its 2D sprite). */
+export function noteMaterial(color: string): THREE.Material {
+  let m = noteMats.get(color);
+  if (!m) {
+    const tex = new THREE.CanvasTexture(noteTexture(color, null));
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    m = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.75, flatShading: true, side: THREE.DoubleSide });
+    noteMats.set(color, m);
+  }
+  return m;
 }
 
 /** Paper with one of the generic receipt prints (the same four the 2D sprites use). */

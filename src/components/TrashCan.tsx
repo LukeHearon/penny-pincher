@@ -4,6 +4,7 @@ import { binEls, onCatch } from '../fx';
 import { useDrag } from '../drag';
 import { useLandedValue } from './BinTile';
 import { BinPile } from './BinPile';
+import type { PileItem } from '../pile';
 import { CAN } from '../scene/view';
 
 /** The can is a little narrower than a tote, so with its lid it takes about the same room. */
@@ -20,7 +21,7 @@ export function TrashCan({
   ghost,
   onOpen,
 }: {
-  items: { id: string; amount: number }[];
+  items: PileItem[];
   month: string;
   /** Rendered in a month that's sliding out: not a drop target. */
   ghost?: boolean;

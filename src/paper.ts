@@ -1,5 +1,6 @@
 import { crumple, drawPaper, IDENTITY, rollOrient, type Ball, type PaperPose } from './lib/crumple';
 import { genericTexture, receiptTexture, RH, RW } from './lib/receiptTexture';
+import { noteTexture } from './lib/notes';
 import type { Txn } from './lib/types';
 
 /**
@@ -31,16 +32,17 @@ export function setPaperWake(fn: (() => void) | null) {
 }
 
 /** A receipt as paper, at a screen rect (top-left x, y, size w × h). */
-export function addPaper(t: Pick<Txn, 'description' | 'amount' | 'date'> & Partial<Txn>, rect: { x: number; y: number; w: number; h: number }, opts: { ball?: Ball; p?: number; radius?: number } = {}): Paper {
+export function addPaper(t: Pick<Txn, 'description' | 'amount' | 'date'> & Partial<Txn>, rect: { x: number; y: number; w: number; h: number }, opts: { ball?: Ball; p?: number; radius?: number; tex?: HTMLCanvasElement; back?: string } = {}): Paper {
   const paper: Paper = {
     id: ++nextId,
     ball: opts.ball ?? crumple(),
-    tex: receiptTexture(t),
+    tex: opts.tex ?? receiptTexture(t),
     flat: { cx: rect.x + rect.w / 2, cy: rect.y + rect.h / 2, w: rect.w, h: rect.h, rot: 0 },
     center: { x: rect.x + rect.w / 2, y: rect.y + rect.h / 2 },
     radius: opts.radius ?? 28,
     orient: IDENTITY,
     p: opts.p ?? 0,
+    back: opts.back,
     roll: true,
   };
   papers.set(paper.id, paper);
@@ -89,10 +91,10 @@ export function drawPapers(g: CanvasRenderingContext2D) {
 
 const sprites = new Map<string, HTMLCanvasElement>();
 
-/** A sprite of `ball` at radius r (CSS px). The sprite is 2.4 r wide, ball centered. */
-export function ballSprite(ball: Ball, r: number, dpr = window.devicePixelRatio || 1): HTMLCanvasElement {
+/** A sprite of `ball` at radius r (CSS px). The sprite is 2.4 r wide, ball centered. `tint`: a sticky note of that color. */
+export function ballSprite(ball: Ball, r: number, dpr = window.devicePixelRatio || 1, tint?: string): HTMLCanvasElement {
   const size = Math.max(4, Math.ceil(r * 2.4 * dpr));
-  const key = `${ball.seed}@${size}`;
+  const key = `${ball.seed}@${size}${tint ?? ''}`;
   const hit = sprites.get(key);
   if (hit) return hit;
   if (sprites.size > 2500) sprites.clear();
@@ -101,12 +103,13 @@ export function ballSprite(ball: Ball, r: number, dpr = window.devicePixelRatio 
   const g = c.getContext('2d')!;
   g.scale(dpr, dpr);
   const half = size / dpr / 2;
-  drawPaper(g, ball, genericTexture(ball.seed), {
-    flat: { cx: half, cy: half, w: RW, h: RH, rot: 0 },
+  drawPaper(g, ball, tint ? noteTexture(tint, null) : genericTexture(ball.seed), {
+    flat: { cx: half, cy: half, w: tint ? 84 : RW, h: tint ? 84 : RH, rot: 0 },
     center: { x: half, y: half },
     radius: r,
     orient: IDENTITY,
     p: 1,
+    back: tint,
   });
   sprites.set(key, c);
   return c;

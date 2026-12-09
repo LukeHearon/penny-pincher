@@ -29,6 +29,8 @@ export interface Flight {
   /** Where a drag was released over the bin: the ball drops in there. */
   release?: { x: number; y: number };
   txnId?: string;
+  /** A sticky note, not a receipt: no money moves when it lands. */
+  note?: boolean;
 }
 
 /** Transactions still flying toward a bin: their ball isn't in the bin's pile yet. */
@@ -51,16 +53,16 @@ export const landingAt = new Map<string, number>();
 
 export const useFlights = create<{ flights: Flight[] }>(() => ({ flights: [] }));
 
-type CatchListener = (binId: string, amount: number) => void;
+type CatchListener = (binId: string, amount: number, note?: boolean) => void;
 const catchListeners = new Set<CatchListener>();
 export function onCatch(fn: CatchListener) {
   catchListeners.add(fn);
   return () => void catchListeners.delete(fn);
 }
-export function emitCatch(binId: string, amount: number) {
+export function emitCatch(binId: string, amount: number, note?: boolean) {
   if (binId === TRASH) sound.trash(amount);
   else sound.land(amount, fillOf(binId));
-  catchListeners.forEach((fn) => fn(binId, amount));
+  catchListeners.forEach((fn) => fn(binId, amount, note));
 }
 
 let flightId = 0;
@@ -88,7 +90,7 @@ export function launchCard(
   t: Pick<Txn, 'description' | 'amount' | 'date'> & Partial<Txn>,
   binId: string,
   color: string,
-  opts: { from?: Rect; vel?: { x: number; y: number }; delay?: number; paper?: Paper; release?: { x: number; y: number } } = {},
+  opts: { from?: Rect; vel?: { x: number; y: number }; delay?: number; paper?: Paper; release?: { x: number; y: number }; note?: boolean } = {},
 ) {
   const from = opts.from ?? (cardEl.current ? rectOf(cardEl.current) : null);
   const delay = opts.delay ?? 0;
@@ -116,12 +118,13 @@ export function launchCard(
           paper: opts.paper,
           release: opts.release,
           txnId: t.id,
+          note: opts.note,
         },
       ],
     }));
   } else {
     if (opts.paper) void import('./paper').then((m) => m.removePaper(opts.paper));
-    setTimeout(() => emitCatch(binId, t.amount), delay);
+    setTimeout(() => emitCatch(binId, t.amount, opts.note), delay);
   }
 }
 

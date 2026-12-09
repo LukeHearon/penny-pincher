@@ -1,0 +1,407 @@
+/*
+ * Sticky notes (components/WallNotes.tsx) and the to-do notepad (components/TodoList.tsx).
+ * Notes are written in handwriting; their paper color comes in as --c, their tilt as --r.
+ */
+:root {
+  --note-font: 'Noteworthy', 'Bradley Hand', 'Segoe Print', 'Marker Felt', cursive;
+  --note-ink: rgba(40, 34, 60, 0.88);
+  --note-size: 84px;
+}
+
+/* ------------------------------------------------------------ the pad */
+.note-pad {
+  position: relative;
+  flex: none;
+  width: 70px;
+  height: 70px;
+  margin: 0 4px 8px 0;
+  transform: rotate(-4deg);
+}
+.np-sheet {
+  position: absolute;
+  inset: 0;
+  border-radius: 1px;
+  background: var(--c);
+  /* The sheets below show as a striped edge at the bottom and right, like a cube pad. */
+  transform: translate(calc(var(--i) * 1.3px), calc(var(--i) * 1.8px));
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.12);
+}
+.np-sheet:not(.top) {
+  filter: brightness(0.93);
+}
+.np-sheet:nth-child(1) {
+  box-shadow: 3px 6px 9px rgba(0, 0, 0, 0.42);
+}
+.np-sheet.top {
+  cursor: grab;
+  touch-action: none;
+  background:
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.22), transparent 25%),
+    linear-gradient(to top, rgba(110, 80, 0, 0.12), transparent 40%),
+    var(--c);
+  transition: transform 0.25s var(--spring);
+}
+/* A corner lifting under the pointer, inviting a peel. */
+.np-sheet.top::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 0;
+  height: 0;
+  background: linear-gradient(135deg, transparent 50%, rgba(0, 0, 0, 0.18) 50%, rgba(255, 255, 255, 0.5) 62%, var(--c) 80%);
+  transition: width 0.2s, height 0.2s;
+}
+.note-pad:hover .np-sheet.top::after {
+  width: 16px;
+  height: 16px;
+}
+.note-pad:hover .np-sheet.top {
+  transform: translateY(-1px);
+}
+/* While it's being peeled off, the next sheet shows. */
+.np-sheet.top.gone {
+  visibility: hidden;
+}
+
+/* ----------------------------------------------------- notes on the wall */
+.wall-notes {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 5;
+}
+.wall-note {
+  position: absolute;
+  width: var(--note-size);
+  height: var(--note-size);
+  margin: calc(var(--note-size) / -2) 0 0 calc(var(--note-size) / -2);
+  padding: 9px 7px 7px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+  cursor: grab;
+  touch-action: none;
+  border-radius: 1px 1px 3px 1px;
+  background:
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.2), transparent 22%),
+    linear-gradient(to top, rgba(110, 80, 0, 0.13), transparent 45%),
+    var(--c);
+  color: var(--note-ink);
+  font-family: var(--note-font);
+  font-size: 15px;
+  line-height: 1.12;
+  text-align: center;
+  overflow-wrap: anywhere;
+  transform: rotate(var(--r));
+  transform-origin: 50% 8%;
+  /* Glued along the top; the bottom curls off the wall a little and throws a deeper shadow. */
+  box-shadow:
+    0 1px 1px rgba(0, 0, 0, 0.18),
+    2px 7px 7px -3px rgba(0, 0, 0, 0.45);
+  transition: box-shadow 0.2s, transform 0.25s var(--spring);
+}
+.wall-note:hover {
+  box-shadow:
+    0 1px 1px rgba(0, 0, 0, 0.18),
+    3px 10px 10px -3px rgba(0, 0, 0, 0.45);
+  transform: rotate(var(--r)) perspective(400px) rotateX(6deg);
+}
+.wall-note.lifted {
+  visibility: hidden;
+}
+.wall-note.just-stuck {
+  animation: note-stick 0.42s var(--spring);
+}
+@keyframes note-stick {
+  from {
+    transform: rotate(var(--r)) perspective(400px) rotateX(24deg) scale(1.06);
+    box-shadow: 6px 18px 16px -4px rgba(0, 0, 0, 0.4);
+  }
+}
+.wn-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+  max-height: 100%;
+}
+.wn-edit {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: none;
+  outline: none;
+  resize: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: center;
+  caret-color: var(--note-ink);
+}
+.wn-edit::placeholder {
+  color: rgba(40, 34, 60, 0.35);
+}
+/* The sheet in the hand: peeled up, curling, its shadow far below. */
+.wall-note.ghost {
+  position: fixed;
+  margin: 0;
+  z-index: 70;
+  pointer-events: none;
+  transform-origin: 50% 0;
+  transform: rotate(var(--r)) perspective(380px) rotateX(16deg) scale(1.04);
+  box-shadow: 6px 18px 16px -4px rgba(0, 0, 0, 0.42);
+  transition: none;
+}
+.wall-note.ghost.peel {
+  animation: note-peel 0.3s ease-out;
+}
+@keyframes note-peel {
+  from {
+    transform: rotate(var(--r)) perspective(380px) rotateX(0deg) scale(1);
+    box-shadow: 0 1px 1px rgba(0, 0, 0, 0.2);
+  }
+  45% {
+    transform: rotate(var(--r)) perspective(380px) rotateX(38deg) scale(1.02);
+  }
+}
+/* Off the wall it's a ball, drawn on the paper canvas instead. */
+.wall-note.ghost.balled {
+  visibility: hidden;
+}
+body.is-dragging .wall-note:not(.ghost) {
+  pointer-events: none;
+}
+
+/* ------------------------------------------- a note thrown into a bin */
+.peek-row.peek-note {
+  height: auto;
+  margin: 6px 0 8px 14px;
+  cursor: pointer;
+}
+.pk-note {
+  width: 132px;
+  min-height: 44px;
+  padding: 8px 9px 7px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 1px;
+  background:
+    linear-gradient(to top, rgba(110, 80, 0, 0.12), transparent 45%),
+    var(--c);
+  color: var(--note-ink);
+  font-family: var(--note-font);
+  font-size: 14px;
+  line-height: 1.15;
+  text-align: center;
+  overflow-wrap: anywhere;
+  transform: rotate(var(--r));
+  box-shadow:
+    inset 0 0 14px rgba(110, 80, 0, 0.16),
+    1px 3px 5px rgba(0, 0, 0, 0.35);
+  transition: transform 0.25s var(--spring);
+}
+.peek-note:hover .pk-note {
+  transform: rotate(0deg) translateY(-2px) scale(1.04);
+}
+
+/* ---------------------------------------------------- the to-do notepad */
+.todo-wrap {
+  position: relative;
+  flex: none;
+  padding-top: 4px;
+}
+.todo-pad {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 1px;
+  width: 118px;
+  min-height: 104px;
+  padding: 16px 9px 8px 20px;
+  border: none;
+  border-radius: 2px;
+  text-align: left;
+  color: #2d3a5c;
+  font-family: var(--note-font);
+  font-size: 12px;
+  line-height: 1.25;
+  /* Lined paper with a red margin, glued at the top under a strip of card. */
+  background:
+    linear-gradient(to bottom, #3a4a6a 0 9px, transparent 9px),
+    linear-gradient(to right, transparent 15px, rgba(214, 72, 72, 0.5) 15px 16px, transparent 16px),
+    repeating-linear-gradient(to bottom, transparent 0 15px, rgba(80, 120, 190, 0.28) 15px 16px),
+    #fbfaf3;
+  background-position: 0 0, 0 0, 0 15px, 0 0;
+  transform: rotate(1.2deg);
+  transform-origin: 50% 0;
+  box-shadow:
+    0 1px 0 #e5e0d2,
+    0 2px 0 #f6f3ea,
+    0 3px 0 #ddd6c6,
+    3px 8px 12px rgba(0, 0, 0, 0.45);
+  transition: transform 0.35s var(--spring), box-shadow 0.2s;
+}
+.todo-pad:hover,
+.todo-pad.open {
+  transform: rotate(0deg) translateY(-1px);
+  box-shadow:
+    0 1px 0 #e5e0d2,
+    0 2px 0 #f6f3ea,
+    0 3px 0 #ddd6c6,
+    5px 12px 16px rgba(0, 0, 0, 0.45);
+}
+.tp-head {
+  font-size: 14px;
+  font-weight: 700;
+  color: #1f2a44;
+  margin-bottom: 1px;
+}
+.tp-line {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tp-line.is-done {
+  color: rgba(45, 58, 92, 0.5);
+  text-decoration: line-through;
+}
+.tp-box {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border: 1px solid currentColor;
+  border-radius: 1px;
+  font-style: normal;
+  font-size: 9px;
+  line-height: 6px;
+  text-align: center;
+  text-decoration: none;
+}
+.tp-empty,
+.tp-more {
+  color: rgba(45, 58, 92, 0.5);
+}
+body.is-dragging .todo-pad {
+  pointer-events: none;
+}
+
+/* The full list, in a popover. */
+.todo-pop .todo-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding: 2px 2px 8px;
+}
+.todo-list {
+  max-height: 340px;
+  overflow-y: auto;
+  margin: 0 -4px;
+  padding: 0 4px;
+}
+.todo-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+}
+.todo-check {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1.5px solid rgba(255, 255, 255, 0.35);
+  border-radius: 4px;
+  background: transparent;
+  color: #1a1625;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.todo-row.is-done .todo-check {
+  border-color: #fb8761;
+  background: #fb8761;
+}
+.todo-check.ghost {
+  border-style: dashed;
+  color: rgba(255, 255, 255, 0.45);
+  cursor: default;
+}
+.todo-input {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 6px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.todo-input:hover {
+  border-color: rgba(255, 255, 255, 0.08);
+}
+.todo-input:focus {
+  outline: none;
+  border-color: rgba(251, 135, 97, 0.6);
+  background: rgba(255, 255, 255, 0.04);
+}
+.todo-row.is-done .todo-input {
+  color: rgba(255, 255, 255, 0.45);
+  text-decoration: line-through;
+}
+.todo-del {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.4);
+  font-size: 16px;
+  cursor: pointer;
+  opacity: 0;
+}
+.todo-row:hover .todo-del,
+.todo-del:focus-visible {
+  opacity: 1;
+}
+.todo-del:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.08);
+}
+.todo-text {
+  display: block;
+  width: 100%;
+  height: 240px;
+  padding: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.25);
+  color: inherit;
+  font: 12px/1.5 ui-monospace, 'SF Mono', Menlo, monospace;
+  resize: vertical;
+}
+.todo-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 11px;
+}
+.todo-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}

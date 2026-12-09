@@ -85,6 +85,8 @@ export interface PaperPose {
   orient: number[];
   /** 0 = flat sheet, 1 = crumpled ball. */
   p: number;
+  /** Color of the sheet's back (default: white paper). A sticky note is colored through. */
+  back?: string;
 }
 
 export const IDENTITY = [1, 0, 0, 0, 1, 0, 0, 0, 1];
@@ -207,7 +209,7 @@ export function drawPaper(g: CanvasRenderingContext2D, ball: Ball, tex: HTMLCanv
         g.setTransform(cur);
       }
     } else {
-      g.fillStyle = PAPER_BACK;
+      g.fillStyle = pose.back ?? PAPER_BACK;
       g.fill();
     }
     if (p > 0) {

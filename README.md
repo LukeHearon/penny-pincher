@@ -49,6 +49,7 @@ uses another folder for one run.
 | `budgets/<id>/statements/*.csv` | Every imported statement, saved as-is, one file per import |
 | `budgets/<id>/statements/.trash/` | Statements you removed in the app |
 | `budgets/<id>/backups/<computer>/` | Daily copies of that computer's file: the last 7 days, then one a week for 4 weeks, then one a month for a year |
+| `budgets/<id>/todo.txt` | The shared to-do list, one task per line (`- [ ] task`, `- [x] done`) |
 | `budgets/<id>/budget.json` | When the budget was made |
 
 Older layouts (`budgets/<id>/state.json`, or `state.json` at the top) are read as they are. The first
@@ -74,7 +75,7 @@ Budgets are shared through a small sync server: one PHP file on any web host tha
 shared hosting does). Every computer keeps its own full copy of the data folder and works from it,
 offline too; the app syncs in the background every 30 seconds while its window is visible, a few seconds
 after a change, and when the window gets focus. Only the budget files travel: `budget.json`, the state
-files and the statements. Backups stay on each computer.
+files, the statements and the to-do list. Backups stay on each computer.
 
 The server never sees a budget. A **pairing code** holds the server's address, a token that lets a
 computer in, and a key. The app encrypts each file with that key (AES-GCM) before upload and names it
@@ -100,7 +101,9 @@ the same file. The app reads every computer's file and keeps, item by item, the
 newest version: one bin, one transaction's bin, one month's budget for one bin, and so on. Edits to
 different items always combine; if two people change the same item, the later change wins. Changes
 from the other computer appear without a reload. If a statement file is changed on two computers at
-once, both versions are kept, the second under a new name.
+once, both versions are kept, the second under a new name. If the to-do list is changed on two
+computers at once, the two versions are merged line by line: tasks added or ticked off on either
+side are all kept.
 Settings like sport mode and voice stay per computer. Details: `src/lib/sync.ts`.
 
 If a computer finds a file written by a newer version of the app, it stops saving and asks to update
@@ -136,10 +139,20 @@ Windows warns once about an unknown publisher on the first install (*More info �
   *Extra cash* in the dialog's bin list.
   Unsorted cards don't count until filed; their total is shown at the bottom right.
 
-- **The room**: sorting happens in a room. The bins stand on an oak floor in front of a wall. On
-  the wall: the month's numbers on a chalkboard, a calendar for the month (click it to browse
-  months, or use its ‹ › tabs), a sticky note to add a one-month bin, and a light switch for snap
-  to grid. In the other tabs the month picker is in the header.
+- **The room**: sorting happens in a room. The bins stand on an oak floor in front of a painted
+  wall. On the wall: a pad of sticky notes, a calendar for the month (click it to browse months, or
+  use its ‹ › tabs), the month's numbers on a kitchen chalkboard, the to-do list, a sticky note to
+  add a one-month bin, and a light switch for snap to grid. In the other tabs the month picker is in
+  the header.
+- **Sticky notes**: drag a note off the pad (each one is a different color), stick it anywhere on
+  the wall, even over something else, and write a short line on it. Click a note to change what it
+  says, drag it to move it, right-click for its color. Pull a note down off the wall and it crumples
+  into a ball you can drop or flick into a bin or the trash, where it lies as a colored paper ball
+  among the receipts (it holds no money). The bin's list shows it as a note; click it there to stick
+  it back on the wall. Notes are part of the budget, so everyone sharing it sees them.
+- **To do**: the lined notepad on the wall is a to-do list that everyone sharing the budget edits.
+  Click it to add tasks, tick them off, or edit the whole list as text. It is the plain text file
+  `todo.txt` in the budget's folder, so a text editor can change it too. It is not part of undo.
 - **Receipts**: every transaction is a thermal-printed receipt. Picked up, it crumples into a ball
   (and smooths out again if you drop it back on nothing). The bins are 3D plastic totes
   (and a metal garbage can) seen from above. Balls fall into them under gravity and pile up

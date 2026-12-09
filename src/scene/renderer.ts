@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { getWorld, liveKeys, step, views, type Body, type View } from '../pile';
 import { aimCamera, makeCamera, viewRect, type Model, type Rect } from './view';
-import { ballGeometry, ballMaterial, buildCan, buildTote, type BinParts } from './models';
+import { ballGeometry, ballMaterial, noteMaterial, buildCan, buildTote, type BinParts } from './models';
 import { landingAt } from '../fx';
 
 /**
@@ -278,7 +278,7 @@ function syncBalls(slot: Slot): boolean {
 
 function makeBall(slot: Slot, b: Body): BallMesh {
   const m = slot.model;
-  const mesh = new THREE.Mesh(ballGeometry(b.ball), ballMaterial(b.ball.seed));
+  const mesh = new THREE.Mesh(ballGeometry(b.ball), b.tint ? noteMaterial(b.tint) : ballMaterial(b.ball.seed));
   mesh.name = b.id;
   mesh.scale.setScalar(b.r);
   mesh.castShadow = true;

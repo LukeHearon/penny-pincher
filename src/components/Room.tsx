@@ -8,7 +8,8 @@ import { boardApi } from './Board';
 /**
  * The room the Sort view takes place in: a painted wall at home and an oak floor. The bins stand on
  * the floor (the 3D canvas is drawn over it, see SceneLayer); the wall holds the month's numbers
- * on a kitchen chalkboard, a wall calendar for the month, and the board's two tools as a sticky note
+ * on a kitchen chalkboard, a wall calendar for the month, a pad of sticky notes and the notes stuck
+ * up from it (WallNotes), the to-do list (TodoList), and the board's two tools as a sticky note
  * and a light switch. The wall's foot is the top of the board, which sport mode's balls bounce off.
  */
 export function RoomBackdrop() {

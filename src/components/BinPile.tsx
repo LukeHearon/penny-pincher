@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react';
-import { syncWorld } from '../pile';
+import { syncWorld, type PileItem } from '../pile';
 import { inFlight, onCatch } from '../fx';
 import { addSlot, removeSlot, setSlotColor, type Slot } from '../scene/renderer';
 import { fitOf, type Model } from '../scene/view';
@@ -21,7 +21,7 @@ export function BinPile({
 }: {
   binId: string;
   worldKey: string;
-  items: { id: string; amount: number }[];
+  items: PileItem[];
   model: Model;
   color: string;
   /** Width of the box in CSS pixels; the height follows from the model. */
