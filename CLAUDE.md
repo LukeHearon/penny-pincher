@@ -1,90 +1,60 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
-
-Penny Pincher is a local budget tracker. You import credit card statements, then sort each transaction
-by throwing a receipt card into a budget bin. It is a React + zustand app with a small Node file API.
-README.md explains the features and the data layout. Read it before you change behavior.
+Penny Pincher is a local budget tracker (React + zustand, a small Node file API, a Tauri desktop shell).
+You import credit card statements, then sort each transaction by throwing a receipt card into a budget bin.
+README.md covers features, the data layout, sync setup and a code map. Read it before you change behavior,
+and update it when a user-visible feature changes.
 
 ## Commands
 
-- `npm run dev`: Vite with hot reload on port 5190. The same API middleware serves the real `data/` folder.
-- `npm start`: rebuilds `dist/` if sources are newer, then serves the UI and API from `server/index.mjs`.
-- `npm run check`: typecheck + unit tests. Run it before you finish.
-- `npm run app` / `npm run app:build`: the desktop app (Tauri, `src-tauri/`). Releases: push a `v*` tag.
-- One test: `npx vitest run tests/rules.test.ts -t "name"`.
+- `npm run dev`: Vite on port 5190. `npm run check`: typecheck + tests; run it before each commit.
+- `npm start`, `npm run app`: the Node server and the desktop app. Other scripts are listed in `package.json`.
+- One test: `npx vitest run tests/rules.test.ts -t "name"`. Tests run in Node, so UI and canvas code has none.
+  Pure logic lives in `src/lib/` and is tested; keep new logic there so it can be.
 
 ## Commits
 
-Commit as you work, one commit per cohesive change, for example a feature, a fix, or a refactor that stands on its own.
-Each commit should pass `npm run check`. Don't save everything for one large commit at the end,
-and don't mix unrelated changes in one commit. You can commit to the current branch without asking.
+One commit per cohesive change, each passing `npm run check`. You may commit to the current branch without asking.
+
+## Where to look
+
+- `src/lib/`: pure logic. Start with `types.ts` (the data model), then `derive.ts`, `rules.ts`, `budget.ts`.
+- `src/store.ts`, `src/actions.ts`, `src/budgets.ts`: state, undoable actions, and per-budget load/save/sync.
+- `src/lib/files.ts`, `storage.ts`, `backend.ts`, `server/api.mjs`, `src-tauri/src/lib.rs`: storage.
+- `src/lib/sync.ts`, `syncer.ts`, `vault.ts`, `remote.ts`, `sync-server/`: sharing between computers.
+- `src/components/`: UI. Visuals: `drag.ts`, `fx.ts`, `paper.ts`, `pile.ts`, `sport.ts`, `scene/` (see below).
+- `voice/`, `server/voice.mjs`, `src/lib/voice.ts`, `src/voice.ts`: voice sorting.
+- `launcher/`: the committed Tools-launcher config. The launcher reads only the gitignored `.tool/`, so copy it there to list the app.
 
 ## Gotchas
 
-- **Sign of amounts.** Amounts are integer cents (`Cents`). A positive amount is a cost. A negative amount is money in.
-  The UI turns a typed `+50` into a negative amount (see `src/lib/money.ts`). Savings bins use the same sign.
-- **Transactions are not stored.** They are re-derived from the CSV files in `statements/` on every load and on window focus
-  (`src/lib/derive.ts`). The state file stores only `meta` (bin assignment and edits), keyed by transaction id.
-  The id comes from account + date + amount + description + duplicate count. Changes to id building in
-  `src/lib/importer.ts` or to card names lose the assignments for every imported transaction.
-- **Every state change goes through `commit()`** in `src/store.ts`, usually from a function in `src/actions.ts`. This keeps undo/redo working.
-  Undo does not restore `settings`. UI state (`ui`) is not undoable.
-- **State schema.** `AppState.version` is 3. `normalizeState()` in `src/lib/defaults.ts` fills in missing fields of an old or
-  hand-edited `state.json`, and `migrateSavings` handles files from before version 3. If you add a field, also add it there.
-  If you change the meaning of a field, increase the version and add a migration.
-- **Storage is a dumb file store.** All data logic is TypeScript over a `FileStore` (`src/lib/files.ts`, `src/lib/storage.ts`).
-  Three transports in `src/lib/backend.ts` just move text files: the Node file API (`server/api.mjs`, plain ESM, imported by
-  both Vite and `server/index.mjs`, so it cannot import TypeScript), the desktop app's Rust commands (`src-tauri/src/lib.rs`),
-  and IndexedDB when there is no server. Keep the Node and Rust file APIs in step.
-- **Each computer has its own state file.** `budgets/<id>/state.<device>.json`, merged item by item with per-item clocks
-  (`src/lib/sync.ts`). Saving stamps what changed since the last save or merge (`src/budgets.ts`); the app polls the folder
-  and merges other computers' files. A new top-level field of `AppState` must be added to the lists at the top of `sync.ts`,
-  or it merges as one whole value. `settings` and `layout` (where the bins stand) are per computer and never merged. A file with a `version` above
-  `FORMAT_VERSION` makes the app read-only until it updates.
-- **Sync.** Sharing goes only through the sync server: `sync-server/sync.php` (plain PHP for shared hosting) stores
-  opaque files with etag checks. `src/lib/vault.ts` (pairing code, AES-GCM, keyed-hash file names), `src/lib/remote.ts`
-  (HTTP client) and `src/lib/syncer.ts` (two-way copy between the data folder and the server, with
-  `sync-manifest.json`) do the work; `budgets.ts` runs it. Only `budget.json`, state files and statements sync.
-  `npm run sync-setup` makes a pairing code; `sync-server/test.sh` tests the PHP in Docker (Colima: `colima start`).
-  With `PENNY_DATA_DIR`, the Node server keeps `.penny-local.json` inside that folder, so tests never touch the real config.
-- **The visuals are canvas-heavy.** Receipt cards are drawn to a canvas (`src/lib/receiptTexture.ts`). A mesh crumples them
-  into balls (`src/lib/crumple.ts`, `src/paper.ts`). Dragging is in `src/drag.ts`, throwing and aim assist in `src/fx.ts`,
-  and sport-mode physics in `src/sport.ts`; a ball in the hand or in flight is drawn in 2D on the paper canvas.
-- **The bins are real 3D.** `src/scene/renderer.ts` draws every bin (and the trash can) with three.js on one WebGL canvas
-  behind the board (`SceneLayer`). Each bin has its own small scene and camera, fitted to its HTML slot (`BinPile`),
-  so the HTML box stays the hit target and holds the text, and layout, zoom and CSS transforms move the 3D bin with it.
-  The balls in a bin are 3D meshes from the same crumple shape; their physics is in `src/pile.ts`, in the model's units
-  (`src/scene/view.ts`). A thrown ball switches from the 2D paper canvas to the 3D pile at a point above the rim
-  (`planDrop`). It only redraws when something changed. Change bin sizes or the camera angle in `view.ts`; `tests/view.test.ts`
-  checks the fit.
-- **The room.** The Sort view is a room (`src/components/Room.tsx`, `src/styles/room.css`): a wall row
-  (`--wall-h`) with the chalkboard scoreboard, wall calendar, + Bin sticky note and snap switch, and an
-  oak floor behind the board. Textures are drawn once in `src/lib/roomTextures.ts`. The floor is CSS
-  behind the transparent WebGL canvas, so the 3D scenes add only the bins' shadows. In sport mode the
-  top of `.board-area` is the wall: balls bounce off it (`Sport.tsx`). The texture variables
-  (`--wood`, `--paint`, `--plaster`) are set on `.sort-view` (`useRoomTextures`), so things on the wall can use them.
-- **Sticky notes and the to-do list.** Notes are `state.notes` (merged per note). On the wall they sit in
-  `WallNotes.tsx`, at fractions of the wall's box; `src/noteDrag.ts` peels, moves, crumples and throws them.
-  In a bin a note is a pile item with id `note:<id>` and a `tint` (its color), so the 3D pile and the
-  flights handle it like a receipt but draw colored paper and move no money (`emitCatch(..., note)`).
-  The to-do list is not in the state: it is `budgets/<id>/todo.txt` (`src/lib/todo.ts`), held in the store
-  as `todo`, saved by `setTodo` in `budgets.ts`, re-read by `pull()`, and merged line by line by the syncer.
-- **Bin layout.** Until a bin is dragged, `Board.tsx` lays bins out by category with CSS zoom (`useFitZoom`). Once
-  `state.layout` has positions, it switches to absolute positions under a camera transform (`fitCamera` in `src/lib/layout.ts`).
-  Moving a bin jolts its balls (`src/spill.ts` → `shove` in `pile.ts`); balls that fly out are 2D sprites until they drop back in.
-- **Data is real.** `data/` holds the user's
-  real budgets. Never use it for experiments. Use `PENNY_DATA_DIR=/some/tmp npm run dev` instead. The desktop app keeps its
-  settings in `~/Library/Application Support/com.lukehearon.pennypincher/config.json`.
-- **Voice.** Two C++ helpers speak the same JSON-lines protocol over stdin/stdout, and `server/voice.mjs` builds
-  (on first use, or when the source is newer) and runs the one that owns the chosen model: `voice/penny-cohere.cpp`
-  (Cohere Transcribe 2 through a transcribe.cpp checkout that has `voice/transcribe-scoring.patch` applied; preferred)
-  and `voice/penny-voice.cpp` (linked against `../whisper.cpp`). Each returns a log probability per phrase plus a free
-  transcript; `src/lib/voice.ts` (`decide`) turns that into a bin. `decide` compares a phrase's score with the free
-  transcript's score, so the scale of the scores matters: the Cohere helper tempers them (`PENNY_COHERE_TEMP`,
-  `PENNY_COHERE_BIAS`, tuned with `npm run voice-eval`). Don't change `decide` for one engine; change the helper. The patch
-  is also committed as branch `scoring` in a transcribe.cpp clone; regenerate the patch file after changing the library.
-  The microphone always starts off (`openBudget`). Test helpers with synthesized speech
-  (`say -o x.wav --data-format=LEI16@16000 "Groceries"`) or with clips from `npm run recorder`, not the real mic.
-- **Launcher.** `launcher/tool.json` and `launcher/icon.svg` are the committed launcher config. The Tools launcher only reads
-  the gitignored `.tool/` folder, so copy them there to list the app.
+- **Sign of amounts.** Amounts are integer cents (`Cents`). Positive is a cost; negative is money in. The UI turns a typed `+50`
+  into a negative amount (`src/lib/money.ts`). Savings bins use the same sign.
+- **Transactions are not stored.** They are re-derived from the CSVs in `statements/` on every load and window focus.
+  The state file keeps only `meta` (bin assignment and edits), keyed by a transaction id built from account + date + amount +
+  description + duplicate count. Changing id building in `importer.ts` or renaming cards orphans every assignment.
+- **Every state change goes through `commit()`** in `src/store.ts` (usually via `src/actions.ts`), or undo/redo breaks.
+  Undo does not restore `settings`. `ui` state is not undoable.
+- **State schema.** `normalizeState()` in `src/lib/defaults.ts` fills in missing fields of old or hand-edited files. A new field
+  goes there too. Changing a field's meaning needs a version bump and a migration (see `migrateSavings`).
+- **Per-computer state files, merged per item** (`budgets/<id>/state.<device>.json`). A new top-level `AppState` field must be
+  added to the lists at the top of `sync.ts`, or it merges as one whole value. `settings` and `layout` never merge.
+  A file with a `version` above `FORMAT_VERSION` makes the app read-only. The to-do list is `todo.txt`, not state.
+- **The file API exists twice** (Node `server/api.mjs`, plain ESM so Vite can import it; Rust in `src-tauri`). Keep them in step.
+  IndexedDB is the fallback when there is no server.
+- **Data is real.** `data/` holds the user's budgets. Never experiment in it: use `PENNY_DATA_DIR=<tmp> npm run dev`.
+  With that variable the server keeps `.penny-local.json` inside that folder.
+- **Canvas and WebGL.** Receipt cards and balls are drawn on a canvas; the bins and trash can are three.js scenes on one canvas
+  behind the board, each fitted to its HTML slot (`BinPile`), so the HTML box stays the hit target. Bin sizes and camera live in
+  `src/scene/view.ts` (`tests/view.test.ts` checks the fit). Ball physics for a bin is `pile.ts`, in the model's units.
+  Drag, throw and sport-mode interactions cannot be unit tested; say so when you change them instead of claiming they work.
+- **Bin layout** is CSS zoom until a bin is dragged, then absolute positions under a camera transform (`state.layout`, `lib/layout.ts`).
+- **Room textures** are set as CSS variables on `.sort-view` (`useRoomTextures`); the floor is CSS behind the transparent WebGL canvas.
+- **Notes.** Sticky notes are `state.notes`. In a bin a note is a pile item with id `note:<id>` and moves no money.
+- **Sounds** are synthesized. After changing one, run `npm run sound-levels` and update its `CALIBRATION` value in `lib/sound.ts`.
+- **Voice engines.** `decide` in `lib/voice.ts` compares a phrase score with the free transcript's score, so the scale matters.
+  Tune score scale in the helper (`PENNY_COHERE_TEMP`/`BIAS`, `npm run voice-eval`), never in `decide` for one engine.
+  `voice/transcribe-scoring.patch` must be regenerated after changing the transcribe.cpp library. The microphone must always
+  start off. Test with synthesized speech (`say -o x.wav --data-format=LEI16@16000 "Groceries"`), not the real mic.
+- **Sync server tests.** `sync-server/test.sh` runs the PHP in Docker (`colima start` first).
+- `TODO.md` is gitignored scratch for the user. Don't treat it as a spec unless asked.
