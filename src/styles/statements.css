@@ -74,3 +74,7 @@
 .sm-bubble { display: inline-block; padding: 1px 9px; border-radius: 999px; background: var(--accent, #fb8761); color: #170f12; font-size: 11px; font-weight: 650; }
 .sm-table td { padding: 4px 10px; border-top: 1px solid var(--line); white-space: nowrap; font-family: ui-monospace, monospace; font-size: 12px; }
 .sm-table tbody tr:hover { background: var(--panel2); }
+
+.sm-title { flex: 1; min-width: 0; font: inherit; font-size: 16px; font-weight: 680; color: inherit; background: none; border: 1px solid transparent; border-radius: 6px; padding: 2px 6px; margin-left: -6px; }
+.sm-title:hover { border-color: var(--line2); }
+.sm-title:focus { border-color: var(--line2); background: var(--panel2); outline: none; }

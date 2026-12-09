@@ -9,6 +9,7 @@ import { currentMonth, todayISO, monthLabel, dayLabel } from '../lib/dates';
 import {
   addTxn,
   deleteTxns,
+  renameStatement,
   restoreBackup,
   setSettings,
   splitSource,
@@ -456,7 +457,22 @@ function StatementModal({ file }: { file: string }) {
   return (
     <div className="modal statement-modal">
       <div className="modal-head">
-        <h2>{meta?.originalName ?? file}</h2>
+        <input
+          key={meta?.originalName ?? file}
+          className="sm-title"
+          defaultValue={meta?.originalName ?? file}
+          aria-label="Statement name"
+          data-tip="Click to rename. The file on disk keeps its name."
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.currentTarget.blur();
+            if (e.key === 'Escape') {
+              e.stopPropagation();
+              e.currentTarget.value = meta?.originalName ?? file;
+              e.currentTarget.blur();
+            }
+          }}
+          onBlur={(e) => renameStatement(file, e.currentTarget.value === file ? '' : e.currentTarget.value)}
+        />
         <button className="icon-btn" onClick={closeModal} aria-label="Close">
           ×
         </button>

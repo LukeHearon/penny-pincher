@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { useStore, setUI, undo, redo, openModal, closeModal, setMonth } from './store';
+import { useStore, setUI, undo, redo, openModal, closeModal, setMonth, setView } from './store';
 import { Header } from './components/Header';
 import { UpdateBanner } from './components/Sharing';
 import { Setup } from './components/Setup';
@@ -56,6 +56,10 @@ export function App() {
         return;
       }
       if (s.ui.modal || s.setup || isTypingTarget(e.target) || mod) return;
+      if (e.key === 'Escape' && s.ui.view !== 'sort') {
+        setView('sort');
+        return;
+      }
       if (e.key === '?') {
         e.preventDefault();
         openModal({ kind: 'help' });

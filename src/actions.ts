@@ -389,6 +389,13 @@ export function setFileFormat(name: string, formatId: string) {
   commit('changed statement format', (st) => ({ ...st, files: { ...st.files, [name]: { ...st.files[name], importedAt: st.files[name]?.importedAt ?? Date.now(), formatId } } }));
 }
 
+/** Change the name a statement shows in the app. The file on disk keeps its name. An empty name goes back to the file name. */
+export function renameStatement(name: string, label: string) {
+  const originalName = label.trim() || undefined;
+  if (originalName === (getState().files[name]?.originalName ?? undefined)) return;
+  commit('renamed statement', (st) => ({ ...st, files: { ...st.files, [name]: { ...st.files[name], importedAt: st.files[name]?.importedAt ?? Date.now(), originalName } } }));
+}
+
 export function deleteFormat(id: string) {
   commit('deleted format', (s) => ({ ...s, formats: s.formats.filter((f) => f.id !== id) }));
 }
