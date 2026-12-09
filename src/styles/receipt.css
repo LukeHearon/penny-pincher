@@ -162,6 +162,20 @@
   border-color: currentColor;
   animation: fade-in 0.15s;
 }
+.rc-acct {
+  margin-top: auto;
+  padding-bottom: 4px;
+  font-size: 10px;
+  line-height: 12px;
+  text-align: center;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rc-acct + .rc-barcode {
+  margin-top: 0;
+}
 .rc-barcode {
   margin-top: auto;
   height: 18px;

@@ -135,8 +135,14 @@ export function receiptTexture(info: Info | null, seed = 0): HTMLCanvasElement {
   g.textAlign = 'right';
   g.fillText((credit ? '+$' : '$') + amt.replace('+', ''), RW - 12, y + 11);
 
-  // Barcode.
+  // Card name, centered above the barcode.
   const by = RH - 14 - 18;
+  if (info?.account && info.source !== 'recurring' && info.source !== 'manual') {
+    g.font = `400 10px ${FONT}`;
+    g.textAlign = 'center';
+    g.fillText(fit(g, info.account.toUpperCase(), inner), RW / 2, by - 4 - 6);
+  }
+  // Barcode.
   let x = 22;
   let k = seed * 7 + desc.length;
   while (x < RW - 22) {
