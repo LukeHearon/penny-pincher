@@ -4,8 +4,14 @@ import { PerspectiveCamera, Vector3 } from 'three';
  * The shape of a bin in world units, and the camera that looks into it.
  *
  * World axes (three.js): X runs across the bin, Y is up, Z points toward the viewer. The bin
- * stands on Y = 0 with its opening centred on X = Z = 0. Every bin has its own camera, but they
- * all look from the same angle, so the whole board reads as one scene.
+ * stands on Y = 0 with its opening centred on X = Z = 0.
+ *
+ * One eye looks at the whole board (true perspective): it hangs over the middle of the board,
+ * looking down at EYE.elevation through a lens of EYE.fov. Each bin still has its own small
+ * scene, drawn into its HTML slot, but its camera looks along the eye's line of sight through
+ * that slot. So a bin near the top is seen at a shallower angle, one to the left shows its right
+ * side, and they all share one vanishing point. Each bin is scaled to fill its slot, so the
+ * layout (and the hit targets) stay plain HTML boxes.
  */
 export interface Model {
   shape: 'box' | 'round';
@@ -28,8 +34,10 @@ export const TOTE: Model = { shape: 'box', topW: 150, topD: 92, floorW: 132, flo
 /** A metal garbage can. */
 export const CAN: Model = { shape: 'round', topW: 104, topD: 104, floorW: 84, floorD: 84, rim: 60, wall: 3, lip: 3 };
 
-/** How steeply the camera looks down (degrees above the horizon). The room's floor (.floor-boards in styles/room.css) leans back to match. */
-const ELEVATION = 60;
+/** The shared eye: how steeply it looks down (degrees above the horizon) and its vertical field of view, over the canvas's height. */
+export const EYE = { elevation: 45, fov: 30 };
+/** For the slot's shape: a bin straight ahead of the eye. */
+const ELEVATION = EYE.elevation;
 const FOV = 24;
 const DISTANCE = 560;
 /** Size of the camera's full view, in its own pixels (only the ratios matter). */
@@ -152,4 +160,116 @@ export function aimCamera(cam: PerspectiveCamera, m: Model, slot: Rect) {
   const X0 = w * MARGIN.side + (w * (1 - FILL)) / 2;
   const Y0 = w * MARGIN.top;
   cam.setViewOffset(FULL, FULL, f.x0 - X0 / px, f.y0 - Y0 / px, v.width / px, v.height / px);
+}
+
+// ---- The shared eye ----------------------------------------------------------------
+
+/** Where the eye is: its centre of view in canvas pixels, and the canvas size. */
+export interface Eye {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** Focal length of the eye in canvas pixels. */
+export function focal(eye: Eye): number {
+  return eye.h / 2 / Math.tan((EYE.fov * Math.PI) / 360);
+}
+
+/** Set a camera's lens and direction to the eye's (its position is set by aimShared). */
+export function eyeLens(cam: PerspectiveCamera, eye: Eye) {
+  cam.fov = EYE.fov;
+  cam.aspect = eye.w / eye.h;
+  // The view's centre is the eye's, not the canvas's.
+  cam.setViewOffset(eye.w, eye.h, eye.w / 2 - eye.x, eye.h / 2 - eye.y, eye.w, eye.h);
+  cam.rotation.set((-EYE.elevation * Math.PI) / 180, 0, 0);
+  cam.updateProjectionMatrix();
+}
+
+const outlines = new Map<Model, Vector3[]>();
+function outlineOf(m: Model): Vector3[] {
+  let o = outlines.get(m);
+  if (!o) {
+    // A round bin needs fewer points here than for the exact fit.
+    o = m.shape === 'round' ? outline(m).filter((_, i) => i % 4 < 2) : outline(m);
+    outlines.set(m, o);
+  }
+  return o;
+}
+
+const tv = new Vector3();
+const td = new Vector3();
+const ref = new Vector3();
+
+function toCanvas(cam: PerspectiveCamera, eye: Eye, p: Vector3, out: { x: number; y: number }) {
+  tv.copy(p).project(cam);
+  out.x = ((tv.x + 1) / 2) * eye.w;
+  out.y = ((1 - tv.y) / 2) * eye.h;
+  return out;
+}
+
+/** The front wall's outside, as fractions of the slot (for the label on it). */
+export interface Face {
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+}
+
+/**
+ * Point `cam` (already given eyeLens) at the bin so that, drawn over the whole canvas, the bin
+ * stands in `slot` (canvas pixels): as wide as the slot allows, centred across it, its front
+ * foot on the slot's bottom. Returns where its front wall shows, for the label.
+ */
+export function aimShared(cam: PerspectiveCamera, m: Model, slot: Rect, eye: Eye): Face {
+  const pts = outlineOf(m);
+  const wantW = slot.width * FILL;
+  const wantX = slot.left + slot.width / 2;
+  const wantY = slot.top + slot.height;
+  ref.set(0, m.rim * 0.4, 0);
+  let sx = wantX;
+  let sy = slot.top + slot.height * 0.55;
+  let t = 1000;
+  const q = { x: 0, y: 0 };
+  for (let i = 0; i < 3; i++) {
+    // Line of sight through (sx, sy); the bin's middle sits on it, t units away.
+    cam.position.set(0, 0, 0);
+    cam.updateMatrixWorld(true);
+    td.set((sx / eye.w) * 2 - 1, 1 - (sy / eye.h) * 2, 0.5).unproject(cam).normalize();
+    cam.position.copy(ref).addScaledVector(td, -t);
+    cam.updateMatrixWorld(true);
+    let x0 = Infinity;
+    let x1 = -Infinity;
+    let y1 = -Infinity;
+    for (const p of pts) {
+      toCanvas(cam, eye, p, q);
+      if (q.x < x0) x0 = q.x;
+      if (q.x > x1) x1 = q.x;
+      if (q.y > y1) y1 = q.y;
+    }
+    // Moving the camera along the line scales the picture about (sx, sy).
+    const k = wantW / (x1 - x0);
+    t /= k;
+    sx += wantX - (sx + ((x0 + x1) / 2 - sx) * k);
+    sy += wantY - (sy + (y1 - sy) * k);
+  }
+  cam.position.set(0, 0, 0);
+  cam.updateMatrixWorld(true);
+  td.set((sx / eye.w) * 2 - 1, 1 - (sy / eye.h) * 2, 0.5).unproject(cam).normalize();
+  cam.position.copy(ref).addScaledVector(td, -t);
+  cam.updateMatrixWorld(true);
+
+  const front = (m.shape === 'round' ? m.topW : m.topD) / 2 + m.wall;
+  const ffront = (m.shape === 'round' ? m.floorW : m.floorD) / 2 + m.wall;
+  const top = toCanvas(cam, eye, ref.set(0, m.rim - 1, front + 1), { x: 0, y: 0 });
+  const bot = toCanvas(cam, eye, ref.set(0, 0, ffront), { x: 0, y: 0 });
+  const bl = toCanvas(cam, eye, ref.set(-m.floorW / 2, 0, ffront), { x: 0, y: 0 });
+  const br = toCanvas(cam, eye, ref.set(m.floorW / 2, 0, ffront), { x: 0, y: 0 });
+  return {
+    top: (top.y - slot.top) / slot.height,
+    bottom: (bot.y - slot.top) / slot.height,
+    left: (bl.x - slot.left) / slot.width,
+    right: (br.x - slot.left) / slot.width,
+  };
 }

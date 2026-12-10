@@ -7,7 +7,8 @@ import { fitOf, type Model } from '../scene/view';
 /**
  * Where a 3D bin stands: an HTML box the scene fits the bin's model into, holding the paper
  * balls of `items`. Children are laid over the bin; `--face-*` give the outside of its front
- * wall, as fractions of the box, for a label.
+ * wall, as fractions of the box, for a label. The values here are for a bin straight ahead of the
+ * eye; the renderer replaces them with where the wall shows from this bin's place on the board.
  */
 export function BinPile({
   binId,

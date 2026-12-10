@@ -58,19 +58,19 @@
   background: #4a2c17;
 }
 /*
- * The boards, leaned back to match the bins. Each bin's camera looks down at 60° (ELEVATION in
- * scene/view.ts) from straight in front of that bin, so the bins have no shared vanishing point.
- * The floor matching them has none either: no perspective, only the 30° lean, which squashes it
- * vertically by cos 30°. Change both together.
+ * The boards, leaned back to match the bins. The bins are seen by one eye looking down at 45°
+ * (EYE in scene/view.ts); the floor is a plane leaned back 45° (90° minus the eye's angle) under
+ * the same eye: the renderer sets .room-floor's perspective (the eye's focal length) and
+ * perspective-origin (the eye's centre). Change both together.
  */
 .floor-boards {
   position: absolute;
-  left: 0;
-  right: 0;
+  left: -100%;
+  right: -100%;
   bottom: 0;
-  height: calc(100% / 0.866 + 2px);
+  height: 600%;
   transform-origin: 50% 100%;
-  transform: rotateX(30deg);
+  transform: rotateX(45deg);
   background-image: var(--wood);
   background-size: 320px auto;
   background-position: 50% 100%;

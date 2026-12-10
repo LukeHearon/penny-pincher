@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { getWorld, liveKeys, step, views, type Body, type View } from '../pile';
-import { aimCamera, makeCamera, viewRect, type Model, type Rect } from './view';
+import { aimShared, eyeLens, focal, viewRect, type Eye, type Model, type Rect } from './view';
 import { ballGeometry, ballMaterial, noteMaterial, buildCan, buildTote, type BinParts } from './models';
 import { landingAt } from '../fx';
 
@@ -9,10 +9,12 @@ import { landingAt } from '../fx';
  * The 3D bins. One WebGL canvas lies behind the board; every bin (a "slot") has its own small
  * scene and camera, drawn into the part of the canvas over its HTML box. The HTML box stays
  * the hit target and carries the text, so layout, zoom, hover and month slides all keep working:
- * the scene just follows where the boxes are.
+ * the scene just follows where the boxes are. All cameras share one eye (see view.ts), so the
+ * board is seen in true perspective.
  *
  * Drawing happens only when something changed: a box moved, a ball moved, a bin's look changed.
- * Otherwise each frame costs a few getBoundingClientRect calls.
+ * Only the changed bins' parts of the canvas are cleared and drawn again (with any neighbours
+ * overlapping them). Otherwise each frame costs a few getBoundingClientRect calls.
  */
 
 interface BallMesh {
@@ -35,6 +37,14 @@ export interface Slot {
   seen: string;
   rev: number;
   rect: Rect;
+  /** Where its camera was last aimed (rect + eye), to aim only when that changes. */
+  aimed: string;
+  /** Last label placement written to the element. */
+  face: string;
+  /** Needs drawing again; `drawn` is the canvas area it covered last time. */
+  dirty: boolean;
+  drawn: Rect | null;
+  clipEl: Element | null | undefined;
   glow: number;
   lid: number;
   shadowDirty: boolean;
@@ -150,7 +160,7 @@ const POOL_MAX = 80;
 
 export function addSlot(o: { key: string; binId: string; el: HTMLElement; model: Model; color: string; live: boolean }): Slot {
   const reused = pool.get(o.model)?.pop();
-  const built = reused ?? { ...buildScene(o.model), camera: makeCamera(o.model) };
+  const built = reused ?? { ...buildScene(o.model), camera: new THREE.PerspectiveCamera(30, 1, 10, 100000) };
   built.parts.setColor(o.color);
   const slot: Slot = {
     ...o,
@@ -160,6 +170,11 @@ export function addSlot(o: { key: string; binId: string; el: HTMLElement; model:
     seen: '',
     rev: -1,
     rect: { left: 0, top: 0, width: 0, height: 0 },
+    aimed: '',
+    face: '',
+    dirty: true,
+    drawn: null,
+    clipEl: undefined,
     glow: 0,
     lid: 0,
     shadowDirty: true,
@@ -190,7 +205,7 @@ function schedulePrewarm() {
       if (!list) pool.set(model, (list = []));
       while (list.length < Math.min(n, POOL_MAX)) {
         if (deadline.timeRemaining() < 4) return schedulePrewarm();
-        list.push({ ...buildScene(model), camera: makeCamera(model) });
+        list.push({ ...buildScene(model), camera: new THREE.PerspectiveCamera(30, 1, 10, 100000) });
       }
     }
   };
@@ -237,7 +252,8 @@ export function removeSlot(slot: Slot) {
 
 export function setSlotColor(slot: Slot, color: string) {
   slot.parts.setColor(color);
-  forced = true;
+  slot.dirty = true;
+  wake();
 }
 
 /** Ask for a redraw (for example after the list closed and the balls are back). */
@@ -251,16 +267,75 @@ function slotRect(slot: Slot): Rect {
   return { left: r.left, top: r.top, width: r.width, height: r.height };
 }
 
+// ---- The eye --------------------------------------------------------------------
+
+/** The shared eye, over the middle of the board, in canvas pixels; `key` changes when it moves. */
+const eye: Eye & { key: string } = { x: 0, y: 0, w: 1, h: 1, key: '' };
+let boardArea: Element | null = null;
+let floorEl: HTMLElement | null = null;
+
+/** Where the canvas is on screen (it covers the window). */
+function canvasRect(): Rect {
+  if (canvas) {
+    const r = canvas.getBoundingClientRect();
+    if (r.width) return { left: r.left, top: r.top, width: r.width, height: r.height };
+  }
+  return { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
+}
+
+/** Find the eye again; true if it moved. Also leans the room's floor to match. */
+function updateEye(): boolean {
+  const cr = canvasRect();
+  if (!boardArea?.isConnected) boardArea = document.querySelector('.board-area');
+  const b = boardArea?.getBoundingClientRect();
+  const x = (b && b.width ? b.left + b.width / 2 : cr.left + cr.width / 2) - cr.left;
+  const y = (b && b.height ? b.top + b.height / 2 : cr.top + cr.height / 2) - cr.top;
+  const key = `${x.toFixed(1)},${y.toFixed(1)},${cr.width},${cr.height}`;
+  if (key === eye.key) return false;
+  Object.assign(eye, { x, y, w: cr.width, h: cr.height, key });
+  for (const s of slots) eyeLens(s.camera, eye);
+  if (!floorEl?.isConnected) floorEl = document.querySelector<HTMLElement>('.room-floor');
+  if (floorEl) {
+    // The floor is a CSS plane leaned back under the same eye: perspective from the eye's
+    // centre, at its focal length.
+    const fr = floorEl.getBoundingClientRect();
+    floorEl.style.perspective = `${focal(eye).toFixed(0)}px`;
+    floorEl.style.perspectiveOrigin = `${(x + cr.left - fr.left).toFixed(1)}px ${(y + cr.top - fr.top).toFixed(1)}px`;
+  }
+  return true;
+}
+
+/** Aim the slot's camera for its box `r` (screen pixels), if the box or the eye moved. */
+function aim(slot: Slot, r: Rect) {
+  const key = `${r.left.toFixed(1)},${r.top.toFixed(1)},${r.width.toFixed(1)},${r.height.toFixed(1)}|${eye.key}`;
+  if (key === slot.aimed) return;
+  if (!slot.aimed.endsWith(eye.key)) eyeLens(slot.camera, eye);
+  slot.aimed = key;
+  const cr = canvasRect();
+  const f = aimShared(slot.camera, slot.model, { left: r.left - cr.left, top: r.top - cr.top, width: r.width, height: r.height }, eye);
+  // The label on the front wall follows the wall.
+  const face = `${(f.top * 100).toFixed(1)}%|${((1 - f.bottom) * 100).toFixed(1)}%|${(f.left * 100).toFixed(1)}%|${((1 - f.right) * 100).toFixed(1)}%`;
+  if (face !== slot.face) {
+    slot.face = face;
+    const [t, b, l, rr] = face.split('|');
+    const st = slot.el.style;
+    st.setProperty('--face-top', t);
+    st.setProperty('--face-bottom', b);
+    st.setProperty('--face-left', l);
+    st.setProperty('--face-right', rr);
+  }
+}
+
 function viewOf(slot: Slot): View {
   const m = slot.model;
-  const aim = () => {
-    const r = slotRect(slot);
-    aimCamera(slot.camera, m, r);
-    return viewRect(r);
+  const aim_ = () => {
+    if (!eye.key) updateEye();
+    aim(slot, slotRect(slot));
+    return canvasRect();
   };
   return {
     toScreen(x, y, z) {
-      const v = aim();
+      const v = aim_();
       const p = tmpV.set(x - m.topW / 2, z, y - m.topD / 2).project(slot.camera);
       const sx = v.left + ((p.x + 1) / 2) * v.width;
       const sy = v.top + ((1 - p.y) / 2) * v.height;
@@ -270,7 +345,7 @@ function viewOf(slot: Slot): View {
       return { x: sx, y: sy, scale };
     },
     fromScreen(sx, sy, z) {
-      const v = aim();
+      const v = aim_();
       const nx = ((sx - v.left) / v.width) * 2 - 1;
       const ny = 1 - ((sy - v.top) / v.height) * 2;
       const o = slot.camera.position.clone();
@@ -365,7 +440,7 @@ function frame(now: number) {
   if (!slots.size) return;
   const dt = Math.min(1 / 30, (now - last) / 1000);
   last = now;
-  let dirty = forced;
+  let full = forced || updateEye();
   forced = false;
 
   for (const slot of slots) {
@@ -374,74 +449,122 @@ function frame(now: number) {
     if (sig !== slot.seen) {
       slot.seen = sig;
       slot.rect = r;
-      dirty = true;
+      slot.dirty = true;
     }
+    if (slot.dirty || full) aim(slot, r);
     const look = lookOf(slot);
     if (Math.abs(look.glow - slot.glow) > 0.01) {
       slot.glow += (look.glow - slot.glow) * Math.min(1, dt * 14);
       if (Math.abs(look.glow - slot.glow) <= 0.01) slot.glow = look.glow;
       slot.parts.setGlow(slot.glow);
-      dirty = true;
+      slot.dirty = true;
     }
     if (slot.parts.lid && Math.abs(look.lid - slot.lid) > 0.002) {
       slot.lid += (look.lid - slot.lid) * Math.min(1, dt * 12);
       if (Math.abs(look.lid - slot.lid) <= 0.002) slot.lid = look.lid;
+      slot.parts.lid.rotation.x = -slot.lid;
       slot.shadowDirty = true;
-      dirty = true;
+      slot.dirty = true;
     }
-    if (slot.parts.lid) slot.parts.lid.rotation.x = -slot.lid;
     const world = getWorld(slot.key);
-    if (world && slot.live && step(world, dt)) dirty = true;
+    if (world && slot.live && step(world, dt)) slot.dirty = true;
     if (syncBalls(slot)) {
       slot.shadowDirty = true;
-      dirty = true;
+      slot.dirty = true;
     }
   }
 
-  if (dirty && renderer && canvas) draw(renderer, canvas);
+  if (renderer && canvas) {
+    let n = 0;
+    for (const s of slots) if (s.dirty) n++;
+    // Most of the board changed (a month slide, a resize): one clear and draw is cheaper.
+    if (n > slots.size / 2) full = true;
+    if (full || n) draw(renderer, canvas, full);
+  }
+  for (const s of slots) s.dirty = false;
   raf = requestAnimationFrame(frame);
 }
 
-function draw(r: THREE.WebGLRenderer, c: HTMLCanvasElement) {
-  const cr = c.getBoundingClientRect();
+/** The canvas area a slot draws in (canvas pixels): its view, clipped to the board's sides and the canvas. */
+function clipOf(slot: Slot, cr: Rect, boards: Map<Element, DOMRect>): Rect | null {
+  const t = slot.rect;
+  if (!t.width) return null;
+  const v = viewRect(t);
+  // Clip to the board's sides, so a month sliding out doesn't draw over its neighbours.
+  // Not its bottom: the tub hangs below its HTML slot, and the bottom row's slots end at
+  // the board's edge, which would cut their tubs off flat.
+  if (slot.clipEl === undefined) slot.clipEl = slot.el.closest('.board') ?? slot.el.closest('.board-area');
+  let x0 = v.left, y0 = v.top, x1 = v.left + v.width, y1 = v.top + v.height;
+  const clipEl = slot.clipEl;
+  if (clipEl && slot.model.shape === 'box') {
+    let b = boards.get(clipEl);
+    if (!b) boards.set(clipEl, (b = clipEl.getBoundingClientRect()));
+    x0 = Math.max(x0, b.left);
+    y0 = Math.max(y0, b.top - t.width * 0.4);
+    x1 = Math.min(x1, b.right);
+  }
+  x0 = Math.max(x0, cr.left);
+  y0 = Math.max(y0, cr.top);
+  x1 = Math.min(x1, cr.left + cr.width);
+  y1 = Math.min(y1, cr.top + cr.height);
+  if (x1 <= x0 || y1 <= y0) return null;
+  return { left: x0 - cr.left, top: y0 - cr.top, width: x1 - x0, height: y1 - y0 };
+}
+
+function overlap(a: Rect, b: Rect): Rect | null {
+  const x0 = Math.max(a.left, b.left);
+  const y0 = Math.max(a.top, b.top);
+  const x1 = Math.min(a.left + a.width, b.left + b.width);
+  const y1 = Math.min(a.top + a.height, b.top + b.height);
+  return x1 > x0 && y1 > y0 ? { left: x0, top: y0, width: x1 - x0, height: y1 - y0 } : null;
+}
+
+/**
+ * Draw the bins. `full` clears and draws the whole canvas; otherwise each changed bin's area
+ * (where it is now and where it was) is cleared and every bin reaching into it drawn again there.
+ */
+function draw(r: THREE.WebGLRenderer, c: HTMLCanvasElement, full: boolean) {
+  const cr = canvasRect();
   const W = cr.width;
   const H = cr.height;
   const size = r.getSize(new THREE.Vector2());
   if (Math.abs(size.x - W) > 0.5 || Math.abs(size.y - H) > 0.5) {
     r.setSize(W, H, false);
     for (const s of slots) s.shadowDirty = true;
+    full = true;
   }
-  r.setScissorTest(false);
-  r.setClearColor(0x000000, 0);
-  r.clear();
-  r.setScissorTest(true);
-  for (const slot of slots) {
-    const t = slot.rect;
-    if (!t.width) continue;
-    const v = viewRect(t);
-    // Clip to the board's sides, so a month sliding out doesn't draw over its neighbours.
-    // Not its bottom: the tub hangs below its HTML slot, and the bottom row's slots end at
-    // the board's edge, which would cut their tubs off flat.
-    const clipEl = slot.el.closest('.board') ?? slot.el.closest('.board-area');
-    let x0 = v.left, y0 = v.top, x1 = v.left + v.width, y1 = v.top + v.height;
-    if (clipEl && slot.model.shape === 'box') {
-      const b = clipEl.getBoundingClientRect();
-      x0 = Math.max(x0, b.left);
-      y0 = Math.max(y0, b.top - t.width * 0.4);
-      x1 = Math.min(x1, b.right);
+  void c;
+  const boards = new Map<Element, DOMRect>();
+  const clips = new Map<Slot, Rect | null>();
+  for (const s of slots) clips.set(s, clipOf(s, cr, boards));
+
+  const areas: Rect[] = [];
+  if (full) areas.push({ left: 0, top: 0, width: W, height: H });
+  else
+    for (const s of slots) {
+      if (!s.dirty) continue;
+      const now = clips.get(s);
+      if (now) areas.push(now);
+      if (s.drawn && (!now || s.drawn.left !== now.left || s.drawn.top !== now.top || s.drawn.width !== now.width || s.drawn.height !== now.height)) areas.push(s.drawn);
     }
-    x0 = Math.max(x0, cr.left);
-    y0 = Math.max(y0, cr.top);
-    x1 = Math.min(x1, cr.right);
-    y1 = Math.min(y1, cr.bottom);
-    if (x1 <= x0 || y1 <= y0) continue;
-    aimCamera(slot.camera, slot.model, t);
-    r.setViewport(v.left - cr.left, H - (v.top - cr.top) - v.height, v.width, v.height);
-    r.setScissor(x0 - cr.left, H - (y1 - cr.top), x1 - x0, y1 - y0);
-    r.clearDepth();
-    r.shadowMap.needsUpdate = slot.shadowDirty;
-    slot.shadowDirty = false;
-    r.render(slot.scene, slot.camera);
+  for (const s of slots) s.drawn = clips.get(s) ?? null;
+
+  r.setViewport(0, 0, W, H);
+  r.setScissorTest(true);
+  r.setClearColor(0x000000, 0);
+  for (const area of areas) {
+    r.setScissor(area.left, H - area.top - area.height, area.width, area.height);
+    r.clear();
+    for (const slot of slots) {
+      const clip = clips.get(slot);
+      const part = clip && overlap(clip, area);
+      if (!part) continue;
+      r.setScissor(part.left, H - part.top - part.height, part.width, part.height);
+      r.clearDepth();
+      r.shadowMap.needsUpdate = slot.shadowDirty;
+      slot.shadowDirty = false;
+      r.render(slot.scene, slot.camera);
+    }
   }
   r.setScissorTest(false);
 }
