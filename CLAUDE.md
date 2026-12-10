@@ -24,7 +24,7 @@ One commit per cohesive change, each passing `npm run check`. You may commit to 
 - `src/lib/sync.ts`, `syncer.ts`, `vault.ts`, `remote.ts`, `sync-server/`: sharing between computers.
 - `src/components/`: UI. Visuals: `drag.ts`, `fx.ts`, `paper.ts`, `pile.ts`, `sport.ts`, `scene/` (see below).
 - `voice/`, `server/voice.mjs`, `src/lib/voice.ts`, `src/voice.ts`: voice sorting.
-- `launcher/`: the committed Tools-launcher config. The launcher reads only the gitignored `.tool/`, so copy it there to list the app.
+- `launcher/`: the Tools-launcher config (gitignored, kept locally). The launcher reads only the gitignored `.tool/`, so copy it there to list the app.
 
 ## Gotchas
 

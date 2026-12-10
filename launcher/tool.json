@@ -1,8 +1,0 @@
-{
-  "name": "Penny Pincher",
-  "description": "Sort card transactions into monthly budget bins by throwing them.",
-  "icon": "icon.svg",
-  "type": "dev",
-  "command": "npm start",
-  "port": 5190
-}
