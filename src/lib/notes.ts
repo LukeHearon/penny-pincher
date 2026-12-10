@@ -1,3 +1,5 @@
+import type { WallNote } from './types';
+
 /**
  * Sticky notes (WallNote in types.ts): their paper colors, their size on the wall, and the sheet
  * drawn on a canvas so the crumple mesh can fold it into a ball (src/paper.ts) and the 3D pile
@@ -14,6 +16,45 @@ export const NOTE_MAX = 80;
 
 /** The handwriting a note is written in (also --note-font in room.css). */
 export const NOTE_FONT = "'Noteworthy', 'Bradley Hand', 'Segoe Print', 'Marker Felt', cursive";
+
+/** Where a note is: stuck on the wall, held in the hand, or thrown into a bin or the trash. */
+export function noteSpot(n: Pick<WallNote, 'binId' | 'inHand'>): 'wall' | 'hand' | 'bin' {
+  return n.binId ? 'bin' : n.inHand ? 'hand' : 'wall';
+}
+
+/**
+ * Fills in what an old or hand-edited note file lacks. A note with no text is a blank note and is kept.
+ * Returns null for something that isn't a note at all.
+ */
+export function normalizeNote(raw: unknown): WallNote | null {
+  const n = raw as Partial<WallNote> | null;
+  if (!n || typeof n !== 'object' || typeof n.id !== 'string') return null;
+  const num = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
+  const out: WallNote = {
+    id: n.id,
+    text: typeof n.text === 'string' ? n.text : '',
+    color: typeof n.color === 'string' && n.color ? n.color : NOTE_COLORS[0],
+    x: num(n.x, 0.5),
+    y: num(n.y, 0.5),
+    rot: num(n.rot, 0),
+    createdAt: num(n.createdAt, 0),
+  };
+  if (typeof n.binId === 'string' && n.binId) {
+    out.binId = n.binId;
+    if (typeof n.month === 'string') out.month = n.month;
+  } else if (n.inHand === true) out.inHand = true;
+  return out;
+}
+
+/**
+ * Where the notes in the hand go: a fan of sheets at the hand's edge, each peeking out from under the
+ * next. `step` is the distance between neighbors; `width` is the room the fan takes (at most `maxWidth`).
+ */
+export function handNoteFan(count: number, maxWidth: number): { step: number; width: number } {
+  if (count <= 0) return { step: 0, width: 0 };
+  const step = count > 1 ? Math.max(8, Math.min(NOTE_SIZE * 0.72, (maxWidth - NOTE_SIZE) / (count - 1))) : 0;
+  return { step, width: NOTE_SIZE + step * (count - 1) };
+}
 
 /** Tidies what was typed on a note but keeps its line breaks: spaces collapse within a line, blank lines cap at one. */
 export function cleanNote(text: string): string {

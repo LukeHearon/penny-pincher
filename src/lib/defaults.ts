@@ -1,4 +1,5 @@
-import type { AppState, Bin, Group, Rule, Settings, WallNote } from './types';
+import type { AppState, Bin, Group, Rule, Settings } from './types';
+import { normalizeNote } from './notes';
 import { currentMonth } from './dates';
 import { defaultVoiceSettings } from './voice';
 
@@ -141,7 +142,7 @@ export function normalizeState(raw: unknown): AppState {
     splits: obj(d.splits, {}),
     rollover: obj(d.rollover, {}),
     layout: obj(d.layout, {}),
-    notes: arr<WallNote>(d.notes, []).filter((n) => n && typeof n.id === 'string'),
+    notes: arr<unknown>(d.notes, []).flatMap((n) => normalizeNote(n) ?? []),
     settings: (() => {
       const set = obj<Partial<AppState['settings']>>(d.settings, {});
       return { ...base.settings, ...set, voice: { ...base.settings.voice, ...obj(set.voice, {}) } };

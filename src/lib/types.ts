@@ -241,8 +241,8 @@ export interface BinPos {
 }
 
 /**
- * A sticky note: stuck on the Sort view's back wall, or thrown into a bin (or the trash) in a month.
- * It holds a short handwritten line and no money.
+ * A sticky note: stuck on the Sort view's back wall, held in the hand, or thrown into a bin (or the
+ * trash) in a month. It holds a short handwritten line (possibly none: a blank note is kept) and no money.
  */
 export interface WallNote {
   id: string;
@@ -254,9 +254,11 @@ export interface WallNote {
   y: number;
   /** Tilt, degrees. */
   rot: number;
-  /** Thrown into this bin (or TRASH) in `month`. Missing: on the wall. */
+  /** Thrown into this bin (or TRASH) in `month`. Missing (and not in the hand): on the wall. */
   binId?: string;
   month?: Month;
+  /** Held in the hand, beside the receipt cards. Never set together with binId. */
+  inHand?: boolean;
   createdAt: number;
 }
 

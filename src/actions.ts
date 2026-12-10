@@ -712,11 +712,12 @@ export function setNote(id: string, note: string) {
 // Sticky notes (WallNote): stuck on the wall, or thrown into a bin or the trash for a month.
 // ---------------------------------------------------------------------------
 
-const noteLabel = (text: string) => `note "${text.length > 24 ? `${text.slice(0, 23)}…` : text}"`;
+const noteLabel = (text: string) => (text ? `note "${text.length > 24 ? `${text.slice(0, 23)}…` : text}"` : 'blank note');
 
-export function addNote(n: Omit<WallNote, 'id' | 'createdAt'>): WallNote {
-  const note: WallNote = { ...n, id: uid('n-'), createdAt: Date.now() };
-  commit(`stuck ${noteLabel(n.text)}`, (s) => ({ ...s, notes: [...s.notes, note] }));
+/** Adds a note. It may be blank. Give `id` when something (a flying ball) must know it before it exists. */
+export function addNote(n: Omit<WallNote, 'id' | 'createdAt'> & { id?: string }): WallNote {
+  const note: WallNote = { ...n, id: n.id ?? uid('n-'), createdAt: Date.now() };
+  commit(`new ${noteLabel(n.text)}`, (s) => ({ ...s, notes: [...s.notes, note] }));
   return note;
 }
 
@@ -726,7 +727,14 @@ export function updateNote(id: string, patch: Partial<Omit<WallNote, 'id' | 'cre
 
 /** Moves a note on the wall (taking it off any bin). */
 export function placeNote(id: string, x: number, y: number) {
-  commit('moved note', (s) => ({ ...s, notes: s.notes.map((n) => (n.id === id ? { ...n, x, y, binId: undefined, month: undefined } : n)) }));
+  commit('moved note', (s) => ({ ...s, notes: s.notes.map((n) => (n.id === id ? { ...n, x, y, binId: undefined, month: undefined, inHand: undefined } : n)) }));
+}
+
+/** Takes a note into the hand, from the wall or a bin. */
+export function noteToHand(id: string) {
+  const n = getState().notes.find((x) => x.id === id);
+  if (!n) return;
+  commit(`took ${noteLabel(n.text)} in hand`, (s) => ({ ...s, notes: s.notes.map((x) => (x.id === id ? { ...x, inHand: true, binId: undefined, month: undefined } : x)) }));
 }
 
 /** Throws a note into a bin, or the trash, for this month. */
@@ -734,14 +742,14 @@ export function fileNote(id: string, binId: string, month: string) {
   const s = getState();
   const n = s.notes.find((x) => x.id === id);
   if (!n) return;
-  commit(`${noteLabel(n.text)} → ${binName(s, binId)}`, (st) => ({ ...st, notes: st.notes.map((x) => (x.id === id ? { ...x, binId, month } : x)) }));
+  commit(`${noteLabel(n.text)} → ${binName(s, binId)}`, (st) => ({ ...st, notes: st.notes.map((x) => (x.id === id ? { ...x, binId, month, inHand: undefined } : x)) }));
 }
 
 /** Smooths a note out and sticks it back where it was on the wall. */
 export function noteToWall(id: string) {
   const n = getState().notes.find((x) => x.id === id);
   if (!n) return;
-  commit(`put ${noteLabel(n.text)} back on the wall`, (s) => ({ ...s, notes: s.notes.map((x) => (x.id === id ? { ...x, binId: undefined, month: undefined } : x)) }));
+  commit(`put ${noteLabel(n.text)} back on the wall`, (s) => ({ ...s, notes: s.notes.map((x) => (x.id === id ? { ...x, binId: undefined, month: undefined, inHand: undefined } : x)) }));
 }
 
 export function deleteNote(id: string) {
