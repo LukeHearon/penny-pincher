@@ -177,6 +177,27 @@ jobs:
             exit 1
           fi
 
+  # The Mac download the README links to: a zip of the app. macOS checks a downloaded DMG as well as the
+  # app inside it, so a DMG means two rounds of "Open Anyway"; unzipping is not checked, so a zip means one.
+  # ditto keeps the app's signature and symlinks intact.
+  mac-zip:
+    needs: build
+    runs-on: macos-latest
+    permissions:
+      contents: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          VERSION="${TAG#v}"
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p "*_${VERSION}_universal.dmg" -O app.dmg --clobber
+          hdiutil attach app.dmg -nobrowse -readonly -mountpoint ./mnt >/dev/null
+          trap 'hdiutil detach ./mnt -quiet || true' EXIT
+          codesign --verify --deep --strict "./mnt/Penny Pincher.app"
+          ditto -c -k --keepParent "./mnt/Penny Pincher.app" PennyPincher-macOS.zip
+          gh release upload "$TAG" PennyPincher-macOS.zip -R "$GITHUB_REPOSITORY" --clobber
+
   # Fails if latest.json gives a signature that doesn't belong to the file it points at. That would make
   # every installed copy fail its update with "signature verification failed".
   verify-updater-manifest:
