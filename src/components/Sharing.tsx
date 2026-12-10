@@ -74,7 +74,7 @@ export function SyncPanel() {
           <p className="muted">
             To share budgets with another computer, paste an invite from whoever runs your sync server, or the pairing code from a computer
             that already syncs. Every computer keeps its own copy and works offline; the server only passes encrypted copies between them,
-            and only your computers have the key. README.md says how to set up a server.
+            and only your computers have the key. docs/sync-server.md in the source code says how to set up a server.
           </p>
           <JoinSync />
         </>
