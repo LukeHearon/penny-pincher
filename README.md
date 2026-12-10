@@ -133,10 +133,15 @@ yet; use `npm start` for that.
   which installed copies pick up. The installer for a new Windows computer is
   `PennyPincher-Windows.exe` on the release page.
 
-The updater needs the repository's releases to be public, and two repository secrets:
-`TAURI_SIGNING_PRIVATE_KEY` (the contents of `~/.tauri/penny-pincher.key`) and
-`TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (empty). The app only installs updates signed with that key.
-Windows warns once about an unknown publisher on the first install (*More info → Run anyway*).
+The updater needs the repository's releases to be public, and one repository secret:
+`TAURI_SIGNING_PRIVATE_KEY` (the contents of `~/.tauri/penny-pincher.key`, which has no password).
+The app only installs updates signed with that key.
+
+Neither installer is signed by a paid publisher certificate, so each system warns once, on the first install:
+
+- **Windows**: *More info → Run anyway*.
+- **Mac**: the app is ad-hoc signed but not notarized. Open it once, click **Done** at the warning,
+  then go to System Settings → Privacy & Security and click **Open Anyway**. Updates install without asking again.
 
 ## Using it
 

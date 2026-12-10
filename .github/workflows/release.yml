@@ -3,9 +3,9 @@
 #
 # To release: bump "version" in package.json, commit, then `git tag v1.2.3 && git push --tags`.
 #
-# Secrets (repo Settings → Secrets and variables → Actions):
-#   TAURI_SIGNING_PRIVATE_KEY           contents of ~/.tauri/penny-pincher.key
-#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  empty (the key has no password)
+# Secret (repo Settings → Secrets and variables → Actions):
+#   TAURI_SIGNING_PRIVATE_KEY  contents of ~/.tauri/penny-pincher.key (the key has no password)
+# The Mac app is ad-hoc signed (signingIdentity "-" in tauri.conf.json), not notarized.
 # The app checks every update against the public key in src-tauri/tauri.conf.json.
 name: Release
 
@@ -55,7 +55,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
         with:
           tagName: ${{ github.ref_name }}
           releaseName: Penny Pincher ${{ github.ref_name }}
