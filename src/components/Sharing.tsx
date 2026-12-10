@@ -4,17 +4,19 @@ import { flush, joinSync, leaveSync, pairingCode, syncNow, APP_VERSION } from '.
 import { checkForUpdate, installUpdate, useUpdate } from '../lib/updates';
 import { ask } from '../lib/dialogs';
 
-/** Pasting a pairing code to start syncing: in Settings, and on the first-run screen. */
+/** Pasting an invite or a pairing code to start syncing: in Settings, and on the first-run screen. */
 export function JoinSync({ onJoined }: { onJoined?: () => void }) {
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [joined, setJoined] = useState(false);
   const join = async () => {
     setBusy(true);
     setError(null);
     try {
       await joinSync(code);
       setCode('');
+      setJoined(true);
       onJoined?.();
     } catch (e) {
       setError((e as Error).message);
@@ -25,12 +27,13 @@ export function JoinSync({ onJoined }: { onJoined?: () => void }) {
   return (
     <>
       <div className="row-gap">
-        <input className="grow mono" placeholder="penny-sync:…" value={code} onChange={(e) => setCode(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && code.trim() && void join()} />
+        <input className="grow mono" placeholder="penny-invite:… or penny-sync:…" value={code} onChange={(e) => setCode(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && code.trim() && void join()} />
         <button className="btn primary" disabled={busy || !code.trim()} onClick={() => void join()}>
           {busy ? 'Connecting…' : 'Join'}
         </button>
       </div>
       {error && <p className="bad">{error}</p>}
+      {joined && !error && <p className="muted">Connected. Budgets on this computer now sync, including ones you make from here on.</p>}
     </>
   );
 }
@@ -69,8 +72,9 @@ export function SyncPanel() {
       {sync.status === 'off' ? (
         <>
           <p className="muted">
-            To share budgets with another computer, paste the pairing code for your sync server. Every computer keeps its own copy and
-            works offline; the server only passes encrypted copies between them. README.md says how to set up a server.
+            To share budgets with another computer, paste an invite from whoever runs your sync server, or the pairing code from a computer
+            that already syncs. Every computer keeps its own copy and works offline; the server only passes encrypted copies between them,
+            and only your computers have the key. README.md says how to set up a server.
           </p>
           <JoinSync />
         </>

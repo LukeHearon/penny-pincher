@@ -3,9 +3,9 @@ import { connectPlatform, isApp, type Platform } from './lib/backend';
 import { DataFolder, newDeviceId, type BudgetFolder } from './lib/storage';
 import { applyDiff, diff, newestTime, stamp, type Replica } from './lib/sync';
 import { watchForUpdates } from './lib/updates';
-import { HttpRemote } from './lib/remote';
+import { HttpRemote, redeemInvite } from './lib/remote';
 import { Syncer, MANIFEST } from './lib/syncer';
-import { Vault, parsePairing, sha256Hex } from './lib/vault';
+import { Vault, formatPairing, isInvite, newPairing, parseInvite, parsePairing, sha256Hex } from './lib/vault';
 import { getTxns } from './derived';
 import { currentMonth, monthOf } from './lib/dates';
 import type { AppState, Month } from './lib/types';
@@ -279,12 +279,44 @@ async function arrived() {
   } else await pull();
 }
 
-/** Starts syncing with the server in a pairing code. Checks the code first; throws with a message if it's no good. */
-export async function joinSync(code: string): Promise<void> {
-  const next = await makeSyncer(code.trim());
+/** Pairings made for invites in this session, so a retry after a dropped reply reuses the same token. */
+const invited = new Map<string, string>();
+
+/** Turns an invite into this computer's own pairing code: a new token and key, and a vault for them on the server. */
+async function redeem(code: string): Promise<string> {
+  const invite = parseInvite(code);
+  let pairing = invited.get(invite.id);
+  if (!pairing) {
+    pairing = formatPairing(newPairing(invite.url));
+    invited.set(invite.id, pairing);
+  }
+  await redeemInvite(invite, await sha256Hex(parsePairing(pairing).token));
+  return pairing;
+}
+
+/**
+ * Starts syncing, from a pairing code or an invite (which becomes a pairing code first). Checks the
+ * code first; throws with a message if it's no good.
+ */
+export async function joinSync(input: string): Promise<void> {
+  const fromInvite = isInvite(input);
+  const code = fromInvite ? await redeem(input) : input.trim();
+  // The invite is used up now, so keep its pairing code even if the first sync below fails.
+  if (fromInvite) await platform.setConfig({ sync: { code } });
+  const next = await makeSyncer(code);
   await flush();
-  await next.run(); // proves the server, the token and the key before anything is kept
-  await platform.setConfig({ sync: { code: code.trim() } });
+  try {
+    await next.run(); // proves the server, the token and the key before anything is kept
+  } catch (e) {
+    // From an invite the vault is ours already: keep trying in the background instead of giving up.
+    if (fromInvite) {
+      syncer = next;
+      setSync({ status: 'error', server: new URL(parsePairing(code).url).host, error: (e as Error).message });
+      syncTimers();
+    }
+    throw e;
+  }
+  await platform.setConfig({ sync: { code } });
   syncer = next;
   setSync({ status: 'ok', server: new URL(parsePairing(code).url).host, at: Date.now(), error: null });
   syncTimers();

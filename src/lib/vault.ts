@@ -1,4 +1,4 @@
-// The encryption for sync (see syncer.ts). The pairing code holds the server's address, the token
+// The encryption for sync (see syncer.ts), and the codes that let a computer in. The pairing code holds the server's address, the token
 // that lets a computer in, and the key. The key never leaves the computers: every file is encrypted
 // with AES-GCM before upload, and its remote name is a keyed hash of its path, so the server sees
 // neither the budget nor the file names.
@@ -38,16 +38,74 @@ export function parsePairing(code: string): Pairing {
     throw new Error('The pairing code is incomplete. Copy all of it.');
   }
   if (typeof o.u !== 'string' || typeof o.t !== 'string' || typeof o.k !== 'string') throw new Error('The pairing code is incomplete. Copy all of it.');
+  checkServer(o.u, 'pairing code');
+  if (fromB64url(o.k).length !== 32) throw new Error('The pairing code has a bad key.');
+  return { url: o.u, token: o.t, key: o.k };
+}
+
+function checkServer(address: string, what: string) {
   let url: URL;
   try {
-    url = new URL(o.u);
+    url = new URL(address);
   } catch {
-    throw new Error('The pairing code has a bad server address.');
+    throw new Error(`The ${what} has a bad server address.`);
   }
   const local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(url.hostname);
   if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) throw new Error('The sync server must use https.');
-  if (fromB64url(o.k).length !== 32) throw new Error('The pairing code has a bad key.');
-  return { url: o.u, token: o.t, key: o.k };
+}
+
+/**
+ * An invite to a sync server, made by whoever runs it (scripts/sync-invite.ts). It lets one person
+ * make a vault there, once. It holds no key: the app makes the token and the key on the person's
+ * own computer, so the server's owner never sees either.
+ */
+export interface Invite {
+  /** The sync server's address (sync.php). */
+  url: string;
+  /** The owner's name for this person; the server names the vault's folder after it. */
+  label: string;
+  /** 32 hex characters, so each invite works once. */
+  id: string;
+  /** Unix seconds after which the server refuses the invite. */
+  expires: number;
+  /** HMAC-SHA256 of inviteMessage() with the server's invite secret, hex. */
+  sig: string;
+}
+
+const INVITE_PREFIX = 'penny-invite:';
+export const INVITE_LABEL = /^[a-z0-9-]{1,30}$/;
+
+/** What an invite's signature covers. sync.php builds the same text. */
+export const inviteMessage = (i: Pick<Invite, 'label' | 'id' | 'expires'>) => `${i.label}.${i.id}.${i.expires}`;
+
+export async function signInvite(secret: string, i: Omit<Invite, 'sig'>): Promise<Invite> {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(inviteMessage(i)));
+  return { ...i, sig: [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, '0')).join('') };
+}
+
+export function formatInvite(i: Invite): string {
+  return INVITE_PREFIX + b64url(new TextEncoder().encode(JSON.stringify({ u: i.url, l: i.label, i: i.id, e: i.expires, s: i.sig })));
+}
+
+export const isInvite = (code: string) => code.replace(/\s+/g, '').startsWith(INVITE_PREFIX);
+
+/** Reads an invite, or throws with a message for the person who pasted it. */
+export function parseInvite(code: string): Invite {
+  const raw = code.replace(/\s+/g, '');
+  if (!raw.startsWith(INVITE_PREFIX)) throw new Error('That is not a Penny Pincher invite.');
+  let o: { u?: unknown; l?: unknown; i?: unknown; e?: unknown; s?: unknown };
+  try {
+    o = JSON.parse(new TextDecoder().decode(fromB64url(raw.slice(INVITE_PREFIX.length))));
+  } catch {
+    throw new Error('The invite is incomplete. Copy all of it.');
+  }
+  if (typeof o.u !== 'string' || typeof o.l !== 'string' || typeof o.i !== 'string' || typeof o.e !== 'number' || typeof o.s !== 'string') {
+    throw new Error('The invite is incomplete. Copy all of it.');
+  }
+  checkServer(o.u, 'invite');
+  if (!INVITE_LABEL.test(o.l) || !/^[a-f0-9]{32}$/.test(o.i) || !/^[a-f0-9]{64}$/.test(o.s)) throw new Error('The invite is damaged. Copy all of it.');
+  return { url: o.u, label: o.l, id: o.i, expires: o.e, sig: o.s };
 }
 
 export async function sha256Hex(text: string): Promise<string> {

@@ -1,6 +1,8 @@
 // The sync server (sync-server/sync.php) as seen by the app: a flat list of opaque files, each with
 // an etag. A write names the etag it expects to replace, so two computers can't overwrite each other.
 
+import type { Invite } from './vault';
+
 export interface RemoteEntry {
   name: string;
   etag: string;
@@ -70,6 +72,39 @@ export class HttpRemote implements Remote {
     const body = (await res.json()) as { e: string | null };
     return res.status === 412 ? { ok: false, etag: body.e } : { ok: true, etag: body.e! };
   }
+}
+
+/**
+ * Uses up an invite: the server makes a vault that `tokenHash` (sha256 hex of a new token) lets in.
+ * Asking again with the same invite and hash is fine, so a dropped reply can be retried.
+ */
+export async function redeemInvite(invite: Invite, tokenHash: string): Promise<void> {
+  const sep = invite.url.includes('?') ? '&' : '?';
+  let res: Response;
+  try {
+    res = await fetch(`${invite.url}${sep}join`, {
+      method: 'POST',
+      cache: 'no-store',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ l: invite.label, i: invite.id, e: invite.expires, s: invite.sig, h: tokenHash }),
+    });
+  } catch {
+    throw new SyncServerError("Can't reach the sync server", 0);
+  }
+  if (res.ok) return;
+  let msg = `${res.status} ${res.statusText}`;
+  try {
+    msg = (await res.json()).error ?? msg;
+  } catch {
+    /* not json */
+  }
+  const plain: Record<number, string> = {
+    403: 'The sync server did not accept this invite. Ask for a new one.',
+    409: 'This invite was already used. Ask for a new one, or for the pairing code from a computer that joined with it.',
+    410: 'This invite has expired. Ask for a new one.',
+    503: 'This sync server does not take invites yet.',
+  };
+  throw new SyncServerError(plain[res.status] ?? `Sync server: ${msg}`, res.status);
 }
 
 /** The server's behavior in memory, for tests. */

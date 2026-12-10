@@ -85,8 +85,11 @@ export function Setup() {
           </label>
           {first && (
             <div className="setup-join">
-              <strong>Joining someone else’s budget?</strong>
-              <p className="muted">Paste the pairing code from Settings → Sync on their computer.</p>
+              <strong>Syncing with a server?</strong>
+              <p className="muted">
+                Paste an invite from whoever runs it, or, to join a budget that already syncs, the pairing code from Settings → Sync on a
+                computer that has it.
+              </p>
               <JoinSync />
             </div>
           )}

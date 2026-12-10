@@ -3,16 +3,17 @@
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { HttpRemote } from '../src/lib/remote';
+import { HttpRemote, redeemInvite } from '../src/lib/remote';
 import { MemoryFiles } from '../src/lib/files';
 import { Syncer } from '../src/lib/syncer';
-import { Vault, newPairing } from '../src/lib/vault';
+import { Vault, newPairing, sha256Hex, signInvite, type Invite } from '../src/lib/vault';
 import { DataFolder } from '../src/lib/storage';
 import { createDefaultState } from '../src/lib/defaults';
 
 const url = process.env.PENNY_SYNC_TEST_URL;
 const token = process.env.PENNY_SYNC_TEST_TOKEN!;
 const home = process.env.PENNY_SYNC_TEST_HOME!;
+const secret = process.env.PENNY_SYNC_TEST_SECRET!;
 const name = (c: string) => c.repeat(64);
 
 describe.runIf(url)('sync.php', () => {
@@ -56,6 +57,46 @@ describe.runIf(url)('sync.php', () => {
     expect(res.status).toBe(400);
     // Nothing was written outside the vault.
     expect(fs.readdirSync(path.join(home, 'public_html/penny'))).toEqual(['sync.php']);
+  });
+
+  describe('invites', () => {
+    let n = 0;
+    const invite = (over: Partial<Omit<Invite, 'sig'>> = {}, key = secret) =>
+      signInvite(key, { url: url!, label: 'jane-smith', id: (++n).toString(16).padStart(32, '0'), expires: Math.floor(Date.now() / 1000) + 3600, ...over });
+    const vaults = () => fs.readdirSync(path.join(home, 'penny-sync/vaults'));
+
+    it('makes a vault named after the label, which only the new token opens', async () => {
+      const inv = await invite();
+      const p = newPairing(url!);
+      await redeemInvite(inv, await sha256Hex(p.token));
+      const made = vaults().filter((v) => v.startsWith('jane-smith-'));
+      expect(made).toHaveLength(1);
+      expect(made[0]).toMatch(/^jane-smith-[a-f0-9]{6}$/);
+      const mine = new HttpRemote(url!, p.token);
+      expect((await mine.put(name('d'), new Uint8Array([7]), null)).ok).toBe(true);
+      expect(await mine.list()).toHaveLength(1);
+      // Its files are not in the older vault, and the older token can't see them.
+      expect((await remote.list()).map((f) => f.name)).not.toContain(name('d'));
+
+      // A retry with the same token is fine; anyone else is refused.
+      await redeemInvite(inv, await sha256Hex(p.token));
+      await expect(redeemInvite(inv, await sha256Hex(newPairing(url!).token))).rejects.toThrow('already used');
+      expect(vaults().filter((v) => v.startsWith('jane-smith-'))).toHaveLength(1);
+
+      // Deleting .token locks it out.
+      fs.unlinkSync(path.join(home, 'penny-sync/vaults', made[0], '.token'));
+      await expect(mine.list()).rejects.toThrow('does not know this pairing code');
+    });
+
+    it('refuses forged, changed and expired invites', async () => {
+      const hash = await sha256Hex(newPairing(url!).token);
+      await expect(redeemInvite(await invite({}, 'another-secret-0123456789abcdefghijkl'), hash)).rejects.toThrow('did not accept');
+      await expect(redeemInvite({ ...(await invite()), label: 'someone-else' }, hash)).rejects.toThrow('did not accept');
+      await expect(redeemInvite(await invite({ expires: 1000 }), hash)).rejects.toThrow('expired');
+      const res = await fetch(`${url}?join`, { method: 'POST', body: JSON.stringify({ l: '../x', i: '0'.repeat(32), e: 1, s: '0'.repeat(64), h: hash }) });
+      expect(res.status).toBe(400);
+      expect(vaults().filter((v) => !v.startsWith('.') && v !== 'test' && !v.startsWith('jane-smith-'))).toEqual([]);
+    });
   });
 
   it('answers the browser’s CORS preflight without a token', async () => {

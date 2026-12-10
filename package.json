@@ -16,7 +16,7 @@
     "sound-levels": "node scripts/sound-levels.mjs",
     "recorder": "node voice/recorder/server.mjs",
     "voice-eval": "vite-node scripts/voice-eval.ts --",
-    "sync-setup": "vite-node scripts/sync-setup.ts --"
+    "invite": "vite-node scripts/sync-invite.ts --"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",

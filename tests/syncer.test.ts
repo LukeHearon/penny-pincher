@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { MemoryFiles } from '../src/lib/files';
 import { MemoryRemote } from '../src/lib/remote';
 import { Syncer, MANIFEST } from '../src/lib/syncer';
-import { Vault, formatPairing, newPairing, parsePairing } from '../src/lib/vault';
+import { Vault, formatInvite, formatPairing, isInvite, newPairing, parseInvite, parsePairing, signInvite } from '../src/lib/vault';
 import { DataFolder } from '../src/lib/storage';
 import { stamp } from '../src/lib/sync';
 import { createDefaultState } from '../src/lib/defaults';
@@ -26,6 +26,30 @@ describe('pairing codes', () => {
     expect(() => parsePairing('hello')).toThrow('not a Penny Pincher pairing code');
     expect(() => parsePairing(formatPairing({ ...p, url: 'http://example.com/sync.php' }))).toThrow('https');
     expect(parsePairing(formatPairing({ ...p, url: 'http://localhost:8080/sync.php' })).url).toBe('http://localhost:8080/sync.php');
+  });
+});
+
+describe('invites', () => {
+  const base = { url: 'https://example.com/sync.php', label: 'jane-smith', id: 'ab'.repeat(16), expires: 1_900_000_000 };
+
+  it('sign like sync.php does, and round-trip', async () => {
+    const inv = await signInvite('secret', base);
+    // hash_hmac('sha256', 'jane-smith.abab….1900000000', 'secret') in PHP gives the same; node's crypto is a stand-in here.
+    const { createHmac } = await import('node:crypto');
+    expect(inv.sig).toBe(createHmac('sha256', 'secret').update(`jane-smith.${'ab'.repeat(16)}.1900000000`).digest('hex'));
+    const code = formatInvite(inv);
+    expect(isInvite(` ${code}\n`)).toBe(true);
+    expect(isInvite(formatPairing(newPairing(base.url)))).toBe(false);
+    expect(parseInvite(code)).toEqual(inv);
+  });
+
+  it('refuse junk, plain http and damaged fields', async () => {
+    expect(() => parseInvite('penny-sync:abc')).toThrow('not a Penny Pincher invite');
+    expect(() => parseInvite('penny-invite:%%%')).toThrow('incomplete');
+    const plain = formatInvite(await signInvite('s', { ...base, url: 'http://example.com/sync.php' }));
+    expect(() => parseInvite(plain)).toThrow('https');
+    const caps = formatInvite(await signInvite('s', { ...base, label: 'Jane' }));
+    expect(() => parseInvite(caps)).toThrow('damaged');
   });
 });
 
