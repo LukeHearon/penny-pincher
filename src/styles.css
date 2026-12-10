@@ -1044,12 +1044,6 @@ body.moving-bin * {
 .bin.reached .bin-amount {
   color: var(--good);
 }
-.bin.saving .bin-meter div {
-  background: var(--bad);
-}
-.bin.saving.reached .bin-meter div {
-  background: var(--good);
-}
 .bin-balance {
   color: color-mix(in srgb, var(--c) 45%, #fff);
   font-weight: 600;
@@ -1106,25 +1100,6 @@ body.moving-bin * {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-}
-/* The budget meter: a strip on the outside of the tote's front wall. */
-.bin-meter {
-  position: absolute;
-  left: calc(var(--face-left) + 14px);
-  right: calc(var(--face-right) + 14px);
-  bottom: calc(var(--face-bottom) + 4px);
-  height: 4px;
-  border-radius: 2px;
-  overflow: hidden;
-  background: rgba(0, 0, 0, 0.45);
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.1);
-  pointer-events: none;
-}
-.bin-meter div {
-  height: 100%;
-  width: var(--pct);
-  background: var(--c);
-  transition: width 0.45s var(--snap);
 }
 .bin-add {
   z-index: 3;

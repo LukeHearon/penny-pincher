@@ -98,20 +98,6 @@ function BinTileImpl({
   const reached = saving && saved >= stat.budget && (stat.budget > 0 || saved > 0);
   const short = saving && !reached;
   const over = !isIgnore && !saving && left < 0;
-  const pct = isIgnore
-    ? 0
-    : saving
-      ? stat.budget > 0
-        ? Math.min(1, Math.max(0, saved / stat.budget))
-        : saved > 0
-          ? 1
-          : 0
-      : stat.budget > 0
-        ? Math.min(1, Math.max(0, spent / stat.budget))
-        : spent > 0
-          ? 1
-          : 0;
-
   useEffect(() => {
     const el = ref.current;
     if (ghost || !el) return;
@@ -134,7 +120,7 @@ function BinTileImpl({
     });
   }, [bin.id, ghost]);
 
-  const style = { '--c': color, '--on-c': isLight(color) ? '#14121c' : '#fff', '--pct': `${pct * 100}%` } as CSSProperties;
+  const style = { '--c': color, '--on-c': isLight(color) ? '#14121c' : '#fff' } as CSSProperties;
 
   return (
     <div
@@ -193,13 +179,7 @@ function BinTileImpl({
           </div>
         </div>
       </div>
-      <BinPile binId={bin.id} worldKey={`${bin.id}|${month}`} items={items} model={TOTE} color={color} width={BIN_W} live={!ghost}>
-        {!isIgnore && (
-          <div className="bin-meter">
-            <div />
-          </div>
-        )}
-      </BinPile>
+      <BinPile binId={bin.id} worldKey={`${bin.id}|${month}`} items={items} model={TOTE} color={color} width={BIN_W} live={!ghost} />
       {!ghost && (
         <button
           className="bin-add"
