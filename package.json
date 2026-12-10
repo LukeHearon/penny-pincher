@@ -12,6 +12,7 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "check": "tsc --noEmit && vitest run",
+    "tauri": "tauri",
     "app": "tauri dev",
     "app:build": "tauri build",
     "sound-levels": "node scripts/sound-levels.mjs",
