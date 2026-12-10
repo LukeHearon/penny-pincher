@@ -8,7 +8,7 @@ screen) by throwing each one into a budget bin.
 
 ## Install
 
-[![Download for macOS](https://img.shields.io/badge/Download-macOS-000?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/LukeHearon/penny-pincher/releases/latest/download/PennyPincher-macOS.dmg) [![Download for Windows](https://img.shields.io/badge/Download-Windows-0078D6?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/LukeHearon/penny-pincher/releases/latest/download/PennyPincher-Windows.exe)
+[![Download for macOS](https://img.shields.io/badge/Download-macOS-000?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/LukeHearon/penny-pincher/releases/latest/download/PennyPincher-macOS.zip) [![Download for Windows](https://img.shields.io/badge/Download-Windows-0078D6?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/LukeHearon/penny-pincher/releases/latest/download/PennyPincher-Windows.exe)
 
 Installed copies update themselves: when a new release is out, a strip under the header offers
 **Update and restart** (also in Settings → Updates).
@@ -50,16 +50,28 @@ Two or more computers can share one budget through a small, end-to-end encrypted
 Penny Pincher is not notarized by Apple, because that needs a paid developer license. It is signed
 with its own certificate, so macOS remembers your approval across updates. To open it the first time:
 
-1. Install Penny Pincher in `/Applications` (drag it there from the DMG).
-2. Open Penny Pincher. macOS says "Penny Pincher.app" Not Opened.
-   - Click **Done**.
-3. Open System Settings → Privacy & Security, and scroll down to the Security section. It says
-   "Penny Pincher.app" was blocked to protect your Mac.
-   - Click **Open Anyway**.
-4. macOS asks one last time, in a dialog titled Open "Penny Pincher.app"?
-   - Click **Open Anyway**.
+1. Open `PennyPincher-macOS.zip` to unzip it, and drag **Penny Pincher** into `/Applications`.
+2. Open Penny Pincher. macOS says "Penny Pincher.app" Not Opened. Click **Done**.
+
+   <img src="docs/images/macos-not-opened.png" width="300" alt="&quot;Penny Pincher.app&quot; Not Opened dialog">
+
+3. Open System Settings → **Privacy & Security** and scroll down to the Security section. It says
+   "Penny Pincher.app" was blocked to protect your Mac. Click **Open Anyway**.
+
+   <img src="docs/images/macos-open-anyway.png" width="560" alt="Privacy &amp; Security, with the blocked notice and its Open Anyway button">
+
+4. macOS asks again. Click **Open Anyway**.
+
+   <img src="docs/images/macos-open-anyway-prompt.png" width="300" alt="Open anyway? dialog">
+
+5. Confirm with Touch ID or your password.
+
+   <img src="docs/images/macos-password.png" width="260" alt="Touch ID or password prompt">
 
 You only have to do this once.
+
+The release also has a DMG (`PennyPincher-macOS.dmg`). On recent macOS versions, opening the DMG
+needs the same steps first, so you go through them twice.
 
 ## Guide
 
