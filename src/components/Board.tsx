@@ -505,15 +505,30 @@ const WIDTHS = Array.from({ length: 24 }, (_, i) => Math.round(360 * 1.12 ** i))
  * keeps the one with the biggest zoom that still fits. CSS zoom scales the bins, and the 3D totes
  * follow their HTML slots. Re-fits when the board resizes or the bins change.
  */
+interface Fit {
+  zoom: number;
+  per: number;
+  width: number;
+}
+const fitCache = new Map<string, Fit>();
+
 function useFitZoom(ref: RefObject<HTMLDivElement>, key: string) {
   useLayoutEffect(() => {
     const el = ref.current;
     const box = el?.parentElement;
     if (!el || !box) return;
+    let lastSize = '';
     const fit = () => {
       const W = box.clientWidth;
       const H = box.clientHeight;
       if (!W || !H) return;
+      const size = `${key}|${W}x${H}`;
+      if (size === lastSize) return;
+      lastSize = size;
+      // The same bins in the same box always fit the same way: don't measure again (each try
+      // forces a layout, and there are 120 of them) when the next month slides in.
+      const known = fitCache.get(size);
+      if (known) return apply(known);
       el.style.zoom = '1';
       let best = { zoom: 0, per: 3, width: 1320 };
       for (const per of PER_ROW) {
@@ -525,6 +540,11 @@ function useFitZoom(ref: RefObject<HTMLDivElement>, key: string) {
           if (zoom > best.zoom * 1.01) best = { zoom, per, width };
         }
       }
+      if (fitCache.size > 50) fitCache.clear();
+      fitCache.set(size, best);
+      apply(best);
+    };
+    const apply = (best: Fit) => {
       el.style.setProperty('--per-row', String(best.per));
       el.style.setProperty('--max-w', `${best.width}px`);
       el.style.zoom = String(Math.floor(best.zoom * 1000) / 1000);

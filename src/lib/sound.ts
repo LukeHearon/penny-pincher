@@ -48,6 +48,24 @@ export function volumeGain(v: number): number {
 function audio(): AudioContext | null {
   if (!enabled || typeof AudioContext === 'undefined') return null;
   if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return null;
+  create();
+  if (ctx!.state === 'suspended') void ctx!.resume();
+  return ctx;
+}
+
+/**
+ * Start the audio engine while the app is idle. Creating it takes about 100 ms, which would
+ * otherwise freeze whatever first makes a sound (often the first month change). It starts
+ * suspended and resumes on the first sound, after a click or key press.
+ */
+export function warmSound() {
+  if (typeof requestIdleCallback === 'undefined' || typeof AudioContext === 'undefined') return;
+  requestIdleCallback(() => {
+    if (enabled && !ctx) create();
+  }, { timeout: 3000 });
+}
+
+function create() {
   if (!ctx) {
     ctx = new AudioContext();
     out = ctx.createGain();
@@ -64,8 +82,6 @@ function audio(): AudioContext | null {
     const d = noise.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   }
-  if (ctx.state === 'suspended') void ctx.resume();
-  return ctx;
 }
 
 /**

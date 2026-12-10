@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import { syncWorld, type PileItem } from '../pile';
 import { inFlight, onCatch } from '../fx';
-import { addSlot, removeSlot, setSlotColor, type Slot } from '../scene/renderer';
+import { addSlot, removeSlot, setSlotColor, setSlotLive, type Slot } from '../scene/renderer';
 import { fitOf, type Model } from '../scene/view';
 
 /**
@@ -36,6 +36,8 @@ export function BinPile({
   itemsRef.current = items;
   const colorRef = useRef(color);
   colorRef.current = color;
+  const liveRef = useRef(live);
+  liveRef.current = live;
 
   const sync = () => {
     // A ball still in the air joins the pile when it lands.
@@ -47,14 +49,18 @@ export function BinPile({
     const el = ref.current;
     if (!el) return;
     sync();
-    const slot = addSlot({ key: worldKey, binId, el, model, color: colorRef.current, live });
+    const slot = addSlot({ key: worldKey, binId, el, model, color: colorRef.current, live: liveRef.current });
     slotRef.current = slot;
     return () => {
       removeSlot(slot);
       slotRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [worldKey, binId, model, live]);
+  }, [worldKey, binId, model]);
+
+  useLayoutEffect(() => {
+    if (slotRef.current) setSlotLive(slotRef.current, live);
+  }, [live]);
 
   useEffect(() => {
     if (slotRef.current) setSlotColor(slotRef.current, color);

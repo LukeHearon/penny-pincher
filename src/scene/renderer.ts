@@ -144,15 +144,18 @@ function contactShadow(m: Model): THREE.Mesh {
   return mesh;
 }
 
+/** Scenes of removed slots, kept to reuse: building one and compiling its shaders is slow. */
+const pool = new Map<Model, { scene: THREE.Scene; parts: BinParts; light: THREE.DirectionalLight; camera: THREE.PerspectiveCamera }[]>();
+const POOL_MAX = 80;
+
 export function addSlot(o: { key: string; binId: string; el: HTMLElement; model: Model; color: string; live: boolean }): Slot {
-  const { scene, parts, light } = buildScene(o.model);
-  parts.setColor(o.color);
+  const reused = pool.get(o.model)?.pop();
+  const built = reused ?? { ...buildScene(o.model), camera: makeCamera(o.model) };
+  built.parts.setColor(o.color);
   const slot: Slot = {
     ...o,
-    scene,
-    camera: makeCamera(o.model),
-    parts,
-    light,
+    ...built,
+    live: false,
     balls: new Map(),
     seen: '',
     rev: -1,
@@ -162,30 +165,74 @@ export function addSlot(o: { key: string; binId: string; el: HTMLElement; model:
     shadowDirty: true,
   };
   slots.add(slot);
-  if (o.live) {
-    liveKeys.set(o.binId, o.key);
-    views.set(o.key, viewOf(slot));
-  }
+  setSlotLive(slot, o.live);
   forced = true;
   wake();
+  schedulePrewarm();
   return slot;
 }
 
-export function removeSlot(slot: Slot) {
-  slots.delete(slot);
-  if (slot.live) {
+let prewarmQueued = false;
+
+/**
+ * Changing months shows two boards at once, so it needs a second scene for every bin. Build
+ * those while the app is idle, so the first month change is as quick as the rest.
+ */
+function schedulePrewarm() {
+  if (prewarmQueued || typeof requestIdleCallback === 'undefined') return;
+  prewarmQueued = true;
+  const work = (deadline: IdleDeadline) => {
+    prewarmQueued = false;
+    const want = new Map<Model, number>();
+    for (const s of slots) want.set(s.model, (want.get(s.model) ?? 0) + 1);
+    for (const [model, n] of want) {
+      let list = pool.get(model);
+      if (!list) pool.set(model, (list = []));
+      while (list.length < Math.min(n, POOL_MAX)) {
+        if (deadline.timeRemaining() < 4) return schedulePrewarm();
+        list.push({ ...buildScene(model), camera: makeCamera(model) });
+      }
+    }
+  };
+  requestIdleCallback(work, { timeout: 2000 });
+}
+
+/** A month sliding out stops taking balls and simulating, without rebuilding its scene. */
+export function setSlotLive(slot: Slot, live: boolean) {
+  if (slot.live === live) return;
+  slot.live = live;
+  if (live) {
+    liveKeys.set(slot.binId, slot.key);
+    views.set(slot.key, viewOf(slot));
+  } else {
     if (liveKeys.get(slot.binId) === slot.key) liveKeys.delete(slot.binId);
     if (views.get(slot.key) && ![...slots].some((s) => s.live && s.key === slot.key)) views.delete(slot.key);
   }
+}
+
+export function removeSlot(slot: Slot) {
+  setSlotLive(slot, false);
+  slots.delete(slot);
+  forced = true;
+  // Ball geometry and materials are shared caches: just take the meshes out.
+  for (const bm of slot.balls.values()) slot.scene.remove(bm.mesh);
+  slot.balls.clear();
+  slot.parts.setGlow(0);
+  if (slot.parts.lid) slot.parts.lid.rotation.x = 0;
+  let list = pool.get(slot.model);
+  if (!list) pool.set(slot.model, (list = []));
+  if (list.length < POOL_MAX) {
+    list.push({ scene: slot.scene, parts: slot.parts, light: slot.light, camera: slot.camera });
+    return;
+  }
   slot.scene.traverse((o) => {
-    if (o instanceof THREE.Mesh && !slot.balls.has(o.name)) {
+    if (o instanceof THREE.Mesh) {
       o.geometry.dispose();
       const mats = Array.isArray(o.material) ? o.material : [o.material];
       mats.forEach((m) => m.dispose());
     }
   });
   slot.light.shadow.map?.dispose();
-  forced = true;
 }
 
 export function setSlotColor(slot: Slot, color: string) {
