@@ -153,7 +153,7 @@ export const GUIDE: Part[] = [
           },
           {
             kind: 'note',
-            text: 'Receipts are filed into the month of their date. The app opens on the oldest month that still has unsorted receipts.',
+            text: 'Receipts are filed into the month of their date. The app opens on the month you last viewed. The first time, it opens on the oldest month that still has unsorted receipts.',
           },
         ],
       },

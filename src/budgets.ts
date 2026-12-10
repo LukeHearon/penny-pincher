@@ -337,6 +337,27 @@ export const pairingCode = (): string | null => platform.config.sync?.code ?? nu
 // Budgets
 // ---------------------------------------------------------------------------
 
+// The month last viewed in each budget, kept per computer so a relaunch returns to it.
+const MONTH_KEY = (id: string) => `penny.month.${id}`;
+
+function savedMonth(id: string): Month | null {
+  try {
+    const m = localStorage.getItem(MONTH_KEY(id));
+    return m && /^\d{4}-\d{2}$/.test(m) ? m : null;
+  } catch {
+    return null;
+  }
+}
+
+useStore.subscribe((s, prev) => {
+  if (s.ui.month === prev.ui.month || !s.budgetId || !s.loaded) return;
+  try {
+    localStorage.setItem(MONTH_KEY(s.budgetId), s.ui.month);
+  } catch {
+    /* storage unavailable: nothing to remember */
+  }
+});
+
 /** The month to open on: the oldest one that still has cards to sort, else this month. */
 export function openingMonth(): Month {
   let oldest: Month | null = null;
@@ -374,7 +395,7 @@ export async function openBudget(id: string) {
     future: [],
     ui: { ...s.ui, focusId: null, skipped: {}, modal: null },
   }));
-  const month = openingMonth();
+  const month = savedMonth(id) ?? openingMonth();
   setUI((ui) => ({ month, monthDir: month >= ui.month ? 1 : -1 }));
   void platform.setConfig({ lastOpened: id }).catch(() => {});
 }
