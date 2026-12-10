@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../store';
 import { setTodo } from '../budgets';
-import { formatTodo, parseTodo, TODO_FILE, type Task } from '../lib/todo';
+import { formatTodo, parseTodo, type Task } from '../lib/todo';
 import { Popover } from './overlays';
 
 /**
@@ -21,7 +21,7 @@ export function TodoPad() {
       <button
         className={`todo-pad ${anchor ? 'open' : ''}`}
         onClick={(e) => setAnchor((a) => (a ? null : e.currentTarget.getBoundingClientRect()))}
-        data-tip={`To do · ${open.length} open\nShared with everyone on this budget`}
+        data-tip={`To do · ${open.length} open`}
       >
         <span className="tp-head">To do</span>
         {shown.length === 0 && <span className="tp-empty">Nothing yet</span>}
@@ -131,7 +131,6 @@ function TodoPopover({ anchor, onClose }: { anchor: DOMRect; onClose: () => void
         </div>
       )}
       <div className="todo-foot muted">
-        <span>Saved as {TODO_FILE} in the budget folder, shared with everyone on it</span>
         <span className="todo-actions">
           {!asText && done > 0 && (
             <button className="btn small" onClick={() => update(tasks.filter((t) => !t.done))}>
