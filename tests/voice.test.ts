@@ -69,8 +69,8 @@ describe('decide', () => {
   });
 
   it('takes a clear text match in hybrid mode', () => {
-    const { r, set } = reply(targets, undefined, { rent: -3, fb: -4 }, ' Fun Jane', -2);
-    expect(decide(r, targets, set, opts)).toMatchObject({ id: 'fb', via: 'text' });
+    const { r, set } = reply(targets, undefined, { rent: -3, gas: -4 }, ' Car gas', -2);
+    expect(decide(r, targets, set, opts)).toMatchObject({ id: 'gas', via: 'text' });
   });
 
   it('rejects conversation', () => {
