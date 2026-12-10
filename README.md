@@ -321,13 +321,6 @@ from `PORT` (default `5190`) and only listens on localhost.
 PORT=6000 npm start
 ```
 
-### With the Tools launcher
-
-`launcher/tool.json` declares a `dev` tool that runs `npm start` on port 5190, so the launcher can
-serve it at <http://penny-pincher.localhost:7777/>. Run `npm install` in the project folder once
-before the first launch.
-
-
 ### Desktop app
 
 The desktop app (`src-tauri/`, built with [Tauri](https://tauri.app)) is the same UI with no Node,
