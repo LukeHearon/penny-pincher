@@ -1,7 +1,7 @@
 {
   "name": "penny-pincher",
   "private": true,
-  "version": "1.0.0",
+  "version": "0.1.0",
   "description": "Throw your card transactions into monthly budget bins.",
   "license": "MIT",
   "type": "module",
