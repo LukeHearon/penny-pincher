@@ -39,8 +39,10 @@ export interface World {
   key: string;
   model: Model;
   bodies: Map<string, Body>;
-  /** Steps since the last movement. */
+  /** Steps since the last movement; -1 while asleep. */
   quiet: number;
+  /** Seconds the pile has only crept (see SLEEP). */
+  calm: number;
   /** Bodies being shown in the open list instead of the bin. */
   lifted: boolean;
   /** Time not yet simulated, seconds. */
@@ -104,7 +106,7 @@ export function worldFor(key: string, model?: Model): World {
   let w = worlds.get(key);
   if (!w) {
     if (!model) throw new Error(`no world ${key}`);
-    w = { key, model, bodies: new Map(), quiet: 0, lifted: false, acc: 0, rev: 0, loose: 0, out: new Map() };
+    w = { key, model, bodies: new Map(), quiet: 0, calm: 0, lifted: false, acc: 0, rev: 0, loose: 0, out: new Map() };
     worlds.set(key, w);
   }
   if (model) w.model = model;
@@ -255,7 +257,7 @@ export function syncWorld(key: string, items: PileItem[], model: Model): boolean
     changed = true;
   }
   if (changed) {
-    world.quiet = 0;
+    wakeWorld(world);
     world.rev++;
   }
   if (fresh) {
@@ -385,8 +387,22 @@ function substep(world: World, loose: boolean, spilled: Body[]) {
   }
 }
 
+/**
+ * A pile can settle into a slow shuffle that never quite stops (balls nudging each other by a
+ * hair each step). Once nothing has moved more than this (units per step) for 1.5 seconds, the pile
+ * sleeps: it stops simulating, and its bin stops redrawing, until something wakes it.
+ */
+const SLEEP = { move: 0.08, after: 1.5 };
+
+/** Start simulating a pile again: something was added, taken out or moved. */
+function wakeWorld(w: World) {
+  w.quiet = 0;
+  w.calm = 0;
+}
+
 /** Advance by dt seconds. Returns true while anything is still moving. */
 export function step(world: World, dt: number): boolean {
+  if (world.quiet < 0) return false;
   world.acc = Math.min(0.1, world.acc + dt);
   let moved = 0;
   const loose = world.loose > performance.now();
@@ -404,6 +420,16 @@ export function step(world: World, dt: number): boolean {
     for (const b of world.bodies.values()) moved = Math.max(moved, Math.abs(b.x - b.px) + Math.abs(b.y - b.py) + Math.abs(b.z - b.pz));
   }
   const moving = moved > 0.02;
+  world.calm = moved < SLEEP.move && !loose ? world.calm + dt : 0;
+  if (world.calm > SLEEP.after) {
+    for (const b of world.bodies.values()) {
+      b.px = b.x;
+      b.py = b.y;
+      b.pz = b.z;
+    }
+    world.quiet = -1;
+    return true;
+  }
   world.quiet = moving ? 0 : world.quiet + 1;
   return moving || world.quiet < 10;
 }
@@ -431,7 +457,7 @@ export function shove(key: string, dv: { x: number; y: number; z?: number }) {
     b.pz += (dv.z ?? 0) * DT;
   }
   w.loose = performance.now() + 700;
-  w.quiet = 0;
+  wakeWorld(w);
 }
 
 /** Screen point above the middle of the bin where a returning ball comes in, and px per unit there. */
@@ -458,7 +484,7 @@ export function dropIn(key: string, id: string) {
   b.pz = b.z + 200 * DT;
   b.fling = undefined;
   w.bodies.set(id, b);
-  w.quiet = 0;
+  wakeWorld(w);
   w.rev++;
 }
 
@@ -489,7 +515,7 @@ export function stir(key: string) {
     b.px = b.x + (Math.random() - 0.5) * 0.4;
     b.py = b.y + (Math.random() - 0.5) * 0.4;
   }
-  w.quiet = 0;
+  wakeWorld(w);
   w.rev++;
 }
 

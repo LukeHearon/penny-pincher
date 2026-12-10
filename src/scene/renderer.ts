@@ -65,7 +65,8 @@ const tmpQ = new THREE.Quaternion();
 
 function makeRenderer(c: HTMLCanvasElement) {
   try {
-    renderer = new THREE.WebGLRenderer({ canvas: c, alpha: true, antialias: true, powerPreference: 'low-power' });
+    // The canvas keeps its picture between frames, so a frame can redraw just the bins that changed.
+    renderer = new THREE.WebGLRenderer({ canvas: c, alpha: true, antialias: true, powerPreference: 'low-power', preserveDrawingBuffer: true });
   } catch (e) {
     console.warn('3D bins unavailable:', e);
     failed = true;
@@ -272,6 +273,7 @@ function slotRect(slot: Slot): Rect {
 /** The shared eye, over the middle of the board, in canvas pixels; `key` changes when it moves. */
 const eye: Eye & { key: string } = { x: 0, y: 0, w: 1, h: 1, key: '' };
 let boardArea: Element | null = null;
+let boardSig = '';
 let floorEl: HTMLElement | null = null;
 
 /** Where the canvas is on screen (it covers the window). */
@@ -440,8 +442,24 @@ function frame(now: number) {
   if (!slots.size) return;
   const dt = Math.min(1 / 30, (now - last) / 1000);
   last = now;
-  let full = forced || updateEye();
+  const eyeMoved = updateEye();
+  let full = forced || eyeMoved;
   forced = false;
+  // The boards the bins are clipped to: if one moved or grew, draw everything again.
+  const clipEls = new Set<Element>();
+  for (const slot of slots) {
+    if (slot.clipEl === undefined) slot.clipEl = slot.el.closest('.board') ?? slot.el.closest('.board-area');
+    if (slot.clipEl) clipEls.add(slot.clipEl);
+  }
+  let bsig = '';
+  for (const el of clipEls) {
+    const b = el.getBoundingClientRect();
+    bsig += `${b.left.toFixed(1)},${b.top.toFixed(1)},${b.width.toFixed(1)};`;
+  }
+  if (bsig !== boardSig) {
+    boardSig = bsig;
+    full = true;
+  }
 
   for (const slot of slots) {
     const r = slotRect(slot);
@@ -480,8 +498,11 @@ function frame(now: number) {
     // Most of the board changed (a month slide, a resize): one clear and draw is cheaper.
     if (n > slots.size / 2) full = true;
     if (full || n) draw(renderer, canvas, full);
+    for (const s of slots) s.dirty = false;
+  } else if (full) {
+    // Nothing to draw on yet: draw everything once there is.
+    forced = true;
   }
-  for (const s of slots) s.dirty = false;
   raf = requestAnimationFrame(frame);
 }
 
