@@ -1,21 +1,60 @@
-# Builds the desktop app for macOS and Windows and publishes it as a GitHub Release.
-# The app's updater reads latest.json from the newest release, so publishing is what ships an update.
+# Builds the desktop app for macOS and Windows and attaches it to a draft GitHub Release.
+# Installed copies update only from a published release, so nothing ships until the draft is published.
 #
 # To release: bump "version" in package.json, commit, then `git tag v1.2.3 && git push --tags`.
+# When the jobs pass, publish the draft: `gh release edit v1.2.3 --draft=false`.
+# To rebuild an existing tag: Actions → Release → Run workflow, with the tag.
 #
-# Secret (repo Settings → Secrets and variables → Actions):
-#   TAURI_SIGNING_PRIVATE_KEY  contents of ~/.tauri/penny-pincher.key (the key has no password)
-# The Mac app is ad-hoc signed (signingIdentity "-" in tauri.conf.json), not notarized.
-# The app checks every update against the public key in src-tauri/tauri.conf.json.
+# Secrets (repo Settings → Secrets and variables → Actions):
+#   TAURI_SIGNING_PRIVATE_KEY   contents of ~/.tauri/penny-pincher.key (the key has no password).
+#                               Signs updates; the app checks them against the public key in tauri.conf.json.
+#   MACOS_CERTIFICATE           base64 of ~/.penny-pincher-signing/cert.p12
+#   MACOS_CERTIFICATE_PASSWORD  ~/.penny-pincher-signing/cert.password
+#   MACOS_SIGNING_IDENTITY      Penny Pincher Self-Signed
+# The three MACOS_* secrets come from scripts/macos-signing-cert.sh.
 name: Release
 
 on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing release tag to rebuild (e.g. v1.0.0)'
+        required: true
 
 jobs:
+  # tauri-action starts latest.json from the copy already on the release and does not replace its
+  # darwin-* entries. On a rebuild, the Mac job would sign a new .app.tar.gz while latest.json kept the
+  # old signature, and every Mac would fail the update with "signature verification failed".
+  # Deleting the old latest.json first makes this run write all entries.
+  reset-updater-manifest:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Delete any old latest.json from the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          REPO="${{ github.repository }}"
+          RELEASE_ID=$(gh api "repos/${REPO}/releases" --paginate \
+            --jq ".[] | select(.tag_name == \"$TAG\") | .id")
+          if [ -z "$RELEASE_ID" ]; then
+            echo "No release for $TAG yet."
+            exit 0
+          fi
+          ASSET_IDS=$(gh api "repos/${REPO}/releases/${RELEASE_ID}/assets" --paginate \
+            --jq '.[] | select(.name == "latest.json") | .id')
+          for id in $ASSET_IDS; do
+            gh api -X DELETE "repos/${REPO}/releases/assets/${id}"
+            echo "Deleted latest.json asset $id"
+          done
+
   build:
+    needs: reset-updater-manifest
     permissions:
       contents: write
     strategy:
@@ -31,6 +70,8 @@ jobs:
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
 
       - uses: actions/setup-node@v4
         with:
@@ -50,21 +91,125 @@ jobs:
       - name: Check
         run: npm run check
 
-      - name: Build and publish
+      # Signs the .app with a self-signed certificate. Gatekeeper still shows its warning once (that
+      # needs a paid Developer ID), but the app gets a fixed identity, so macOS keeps the user's
+      # approvals across launches and updates. Without the secret, tauri.conf.json's "-" ad-hoc signs it.
+      - name: Import macOS signing certificate
+        if: matrix.platform == 'macos-latest'
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          if [ -z "$MACOS_CERTIFICATE" ]; then
+            echo "MACOS_CERTIFICATE not set: ad-hoc signing only."
+            exit 0
+          fi
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          KEYCHAIN_PW="$(uuidgen)"
+          echo "$MACOS_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+
+          security create-keychain -p "$KEYCHAIN_PW" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PW" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KEYCHAIN" \
+            -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: \
+            -s -k "$KEYCHAIN_PW" "$KEYCHAIN" >/dev/null
+          security list-keychain -d user -s "$KEYCHAIN" login.keychain-db
+
+          # codesign won't use a certificate it can't trust, so trust it on the runner.
+          # System LibreSSL, not Homebrew's OpenSSL 3, which can't read the 3DES p12 without the legacy provider.
+          /usr/bin/openssl pkcs12 -in "$RUNNER_TEMP/cert.p12" \
+            -passin pass:"$MACOS_CERTIFICATE_PASSWORD" \
+            -nokeys -clcerts -out "$RUNNER_TEMP/cert.pem"
+          sudo security add-trusted-cert -d -r trustRoot -p codeSign \
+            -k /Library/Keychains/System.keychain "$RUNNER_TEMP/cert.pem"
+
+          rm -f "$RUNNER_TEMP/cert.p12" "$RUNNER_TEMP/cert.pem"
+          security find-identity -v -p codesigning "$KEYCHAIN"
+
+      - name: Build and attach to the draft release
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
         with:
-          tagName: ${{ github.ref_name }}
-          releaseName: Penny Pincher ${{ github.ref_name }}
-          releaseBody: Download PennyPincher-Windows.exe (Windows) or the .dmg (Mac). Installed copies update themselves.
-          releaseDraft: false
+          tagName: ${{ inputs.tag || github.ref_name }}
+          releaseName: Penny Pincher ${{ inputs.tag || github.ref_name }}
+          releaseBody: Download PennyPincher-macOS.dmg (Mac) or PennyPincher-Windows.exe (Windows). Installed copies update themselves.
+          releaseDraft: true
           prerelease: false
           args: ${{ matrix.args }}
 
-  # A friendly name for the Windows installer, next to the one latest.json points at.
+  # Fails if the shipped Mac app is not signed with the certificate. An ad-hoc or linker signature has no
+  # fixed identity, which makes macOS forget approvals after each update. Checks the published DMG,
+  # because that is what users get.
+  verify-macos-signature:
+    needs: build
+    runs-on: macos-latest
+    permissions:
+      contents: write # draft releases are visible only to tokens with push access
+    steps:
+      - name: Verify the signature in the DMG
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MACOS_SIGNING_IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          if [ -z "$MACOS_SIGNING_IDENTITY" ]; then
+            echo "No signing identity set: skipping."
+            exit 0
+          fi
+          VERSION="${TAG#v}"
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p "*_${VERSION}_universal.dmg" -O app.dmg --clobber
+          hdiutil attach app.dmg -nobrowse -readonly -mountpoint ./mnt >/dev/null
+          trap 'hdiutil detach ./mnt -quiet || true' EXIT
+          APP="./mnt/Penny Pincher.app"
+
+          codesign -dvvv "$APP"
+          codesign -d -r- "$APP"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          # An ad-hoc signature also has a designated requirement, so check who signed it.
+          if ! codesign -dvv "$APP" 2>&1 | grep -qx "Authority=$MACOS_SIGNING_IDENTITY"; then
+            echo "Not signed by '$MACOS_SIGNING_IDENTITY'." >&2
+            exit 1
+          fi
+
+  # Fails if latest.json gives a signature that doesn't belong to the file it points at. That would make
+  # every installed copy fail its update with "signature verification failed".
+  verify-updater-manifest:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check latest.json against the published .sig files
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p latest.json -p '*.sig' -D . --clobber
+          python3 - <<'PY'
+          import json, os, sys
+          manifest = json.load(open('latest.json'))
+          failed = False
+          for name, platform in manifest['platforms'].items():
+              sidecar = os.path.basename(platform['url']).replace('%20', ' ') + '.sig'
+              if not os.path.exists(sidecar):
+                  print(f'FAIL {name}: no {sidecar} on the release')
+                  failed = True
+              elif platform['signature'].strip() != open(sidecar).read().strip():
+                  print(f'FAIL {name}: latest.json signature does not match {sidecar}')
+                  failed = True
+              else:
+                  print(f'ok   {name} -> {sidecar}')
+          sys.exit(1 if failed else 0)
+          PY
+
+  # Friendly-named copies of the installers, next to the originals (latest.json points at the Windows
+  # original, so renaming it would break updates).
   friendly-names:
     needs: build
     runs-on: ubuntu-latest
@@ -73,8 +218,33 @@ jobs:
     steps:
       - env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
-          TAG="${{ github.ref_name }}"
           VERSION="${TAG#v}"
-          gh release download "$TAG" -R "${{ github.repository }}" -p "Penny Pincher_${VERSION}_x64-setup.exe" -O PennyPincher-Windows.exe
-          gh release upload "$TAG" PennyPincher-Windows.exe -R "${{ github.repository }}" --clobber
+          REPO="${{ github.repository }}"
+          RELEASE_ID=$(gh api "repos/${REPO}/releases" --paginate \
+            --jq ".[] | select(.tag_name == \"$TAG\") | .id")
+
+          # $1 is the end of the name: GitHub turns the space in "Penny Pincher" into a dot.
+          # Through the API asset endpoint: the release is a draft, and a plain download of a draft
+          # asset returns a 9-byte "Not Found" body.
+          copy_asset() {
+            local id size
+            id=$(gh api "repos/${REPO}/releases/${RELEASE_ID}/assets" --paginate \
+              --jq ".[] | select(.name | endswith(\"$1\")) | .id")
+            if [ -z "$id" ]; then
+              echo "Not found: $1" >&2
+              exit 1
+            fi
+            gh api -H 'Accept: application/octet-stream' "repos/${REPO}/releases/assets/${id}" > "$2"
+            size=$(stat -c%s "$2")
+            if [ "$size" -lt 1000000 ]; then
+              echo "$1 downloaded as only ${size} bytes: not publishing $2" >&2
+              exit 1
+            fi
+            gh release upload "$TAG" "$2" -R "$REPO" --clobber
+            echo "Published $1 as $2 (${size} bytes)"
+          }
+
+          copy_asset "_${VERSION}_universal.dmg" PennyPincher-macOS.dmg
+          copy_asset "_${VERSION}_x64-setup.exe" PennyPincher-Windows.exe
