@@ -1126,9 +1126,6 @@ body.moving-bin * {
   background: var(--c);
   transition: width 0.45s var(--snap);
 }
-.bin.over .bin-meter div {
-  background: var(--bad);
-}
 .bin-add {
   z-index: 3;
   position: absolute;
