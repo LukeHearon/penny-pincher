@@ -4,6 +4,7 @@ import { getWorld, liveKeys, step, views, type Body, type View } from '../pile';
 import { aimShared, eyeLens, focal, viewRect, type Eye, type Model, type Rect } from './view';
 import { ballGeometry, ballMaterial, noteMaterial, buildCan, buildTote, type BinParts } from './models';
 import { landingAt } from '../fx';
+import { whenIdle, type Deadline } from '../lib/idle';
 
 /**
  * The 3D bins. One WebGL canvas lies behind the board; every bin (a "slot") has its own small
@@ -195,9 +196,9 @@ let prewarmQueued = false;
  * those while the app is idle, so the first month change is as quick as the rest.
  */
 function schedulePrewarm() {
-  if (prewarmQueued || typeof requestIdleCallback === 'undefined') return;
+  if (prewarmQueued) return;
   prewarmQueued = true;
-  const work = (deadline: IdleDeadline) => {
+  const work = (deadline: Deadline) => {
     prewarmQueued = false;
     const want = new Map<Model, number>();
     for (const s of slots) want.set(s.model, (want.get(s.model) ?? 0) + 1);
@@ -206,11 +207,14 @@ function schedulePrewarm() {
       if (!list) pool.set(model, (list = []));
       while (list.length < Math.min(n, POOL_MAX)) {
         if (deadline.timeRemaining() < 4) return schedulePrewarm();
-        list.push({ ...buildScene(model), camera: new THREE.PerspectiveCamera(30, 1, 10, 100000) });
+        const spare = { ...buildScene(model), camera: new THREE.PerspectiveCamera(30, 1, 10, 100000) };
+        // Set up its materials on the GPU now too, not during the month change.
+        renderer?.compile(spare.scene, spare.camera);
+        list.push(spare);
       }
     }
   };
-  requestIdleCallback(work, { timeout: 2000 });
+  whenIdle(work);
 }
 
 /** A month sliding out stops taking balls and simulating, without rebuilding its scene. */

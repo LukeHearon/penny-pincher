@@ -1,3 +1,4 @@
+import { whenIdle } from './idle';
 // Feedback sounds, made on the fly with Web Audio (no sound files): paper crinkles when a card
 // is picked up, a soft tap when a ball lands, a light tick for switches. Settings → Behavior turns
 // them off and sets the volume.
@@ -59,10 +60,10 @@ function audio(): AudioContext | null {
  * suspended and resumes on the first sound, after a click or key press.
  */
 export function warmSound() {
-  if (typeof requestIdleCallback === 'undefined' || typeof AudioContext === 'undefined') return;
-  requestIdleCallback(() => {
+  if (typeof AudioContext === 'undefined') return;
+  whenIdle(() => {
     if (enabled && !ctx) create();
-  }, { timeout: 3000 });
+  }, 3000);
 }
 
 function create() {
