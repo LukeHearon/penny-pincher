@@ -2366,9 +2366,6 @@ body.is-dragging .new-bin {
   font-weight: 700;
 }
 
-.help-modal {
-  width: min(600px, 94vw);
-}
 .keys {
   width: 100%;
   border-collapse: collapse;
@@ -2381,14 +2378,6 @@ body.is-dragging .new-bin {
 .keys td:first-child {
   width: 190px;
   white-space: nowrap;
-}
-.help-notes {
-  margin-top: 12px;
-  color: var(--muted);
-  font-size: 13px;
-}
-.help-notes p {
-  margin: 8px 0;
 }
 
 .dropzone {

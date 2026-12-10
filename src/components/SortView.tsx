@@ -233,7 +233,7 @@ export function SortView() {
       </div>
       <div className="board-area" onWheel={onWheel}>
         <SceneLayer />
-        <div className="board-main">
+        <div className="board-main" data-help-target="board">
         <Board
           targetId={target}
           suggestedId={sug?.binId ?? null}
@@ -257,6 +257,7 @@ export function SortView() {
           {acceptable.length > 1 && (
             <button
               className="btn accept-all"
+              data-help-target="accept-all"
               data-tip={`File all ${acceptable.length} cards into their suggested bins`}
               onClick={() =>
                 throwMany(
@@ -327,7 +328,7 @@ function UnsortedStat({ month, count, amount, others }: { month: string; count: 
     ...others.slice(-6).reverse().map(([m, n]) => `${monthLabel(m, 'short')}: ${n}`),
   ].join('\n');
   return (
-    <div className="unsorted-stat" data-tip={tip}>
+    <div className="unsorted-stat" data-tip={tip} data-help-target="unsorted">
       <label>Unsorted</label>
       <div className="us-value">
         <span key={amount} className="tick">{money(amount, { round: true })}</span>
@@ -356,7 +357,7 @@ function Deck({ count, tip }: { count: number; tip: string }) {
   }, []);
   const layers = Math.max(1, Math.min(8, Math.ceil(count / 5)));
   return (
-    <div ref={ref} className={`deck ${over ? 'over' : ''} ${dragging ? 'armed' : ''}`} data-tip={tip}>
+    <div ref={ref} className={`deck ${over ? 'over' : ''} ${dragging ? 'armed' : ''}`} data-tip={tip} data-help-target="deck">
       {Array.from({ length: layers }, (_, i) => (
         <div
           key={i}

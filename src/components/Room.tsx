@@ -4,6 +4,7 @@ import { addMonths, currentMonth, todayISO } from '../lib/dates';
 import { paintTexture, plasterTexture, woodTexture } from '../lib/roomTextures';
 import { MonthBrowser } from './MonthBrowser';
 import { boardApi } from './Board';
+import { resetLayout, setSettings } from '../actions';
 
 /**
  * The room the Sort view takes place in: a painted wall at home and an oak floor. The bins stand on
@@ -50,7 +51,7 @@ export function WallCalendar({ month }: { month: string }) {
   const todayDay = month === currentMonth() ? Number(today.slice(8, 10)) : 0;
   const flip = (n: number) => setMonth(addMonths(month, n));
   return (
-    <div className="calendar-wrap">
+    <div className="calendar-wrap" data-help-target="calendar">
       <span className="nail" />
       <button
         className={`calendar ${anchor ? 'open' : ''}`}
@@ -95,6 +96,7 @@ export function StickyNote({ month, label, onClick }: { month: string; label: st
   return (
     <button
       className="sticky-note"
+      data-help-target="new-bin"
       onClick={(e) => onClick(e.currentTarget.getBoundingClientRect())}
       data-tip={`Add a bin for ${label} only (a wedding, a move…)`}
       data-month={month}
@@ -112,12 +114,12 @@ export function SnapSwitch() {
   const snap = useStore((s) => s.state.settings.snapGrid);
   const moved = useStore((s) => Object.keys(s.state.layout).length > 0);
   return (
-    <div className="switch-wrap">
+    <div className="switch-wrap" data-help-target="snap">
       <button
         className={`wall-switch ${snap ? 'on' : ''}`}
         role="switch"
         aria-checked={snap}
-        onClick={() => boardApi.current?.setSnap(!snap)}
+        onClick={() => (boardApi.current ? boardApi.current.setSnap(!snap) : setSettings({ snapGrid: !snap }))}
         data-tip={snap ? 'Snap to grid: on\nDrag a bin to move it' : 'Snap to grid: off\nDrag a bin to move it'}
       >
         <span className="ws-screw" />
@@ -129,7 +131,7 @@ export function SnapSwitch() {
       <button
         className="gfci"
         disabled={!moved}
-        onClick={() => boardApi.current?.reset()}
+        onClick={() => (boardApi.current ? boardApi.current.reset() : resetLayout())}
         data-tip="Reset\nPut every bin back in its category row"
         aria-label="Reset bin layout"
       >

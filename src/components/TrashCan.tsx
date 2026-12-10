@@ -47,6 +47,7 @@ export function TrashCan({
   return (
     <button
       ref={ref}
+      data-help-target="trash"
       className={`can ${targeted ? 'targeted' : ''} ${dragging ? 'awake' : ''}`}
       onClick={() => ref.current && onOpen(ref.current.getBoundingClientRect())}
       data-tip={`Trash${shown ? ` · ${shown} this month` : ''}\nTrashed transactions don't count anywhere`}

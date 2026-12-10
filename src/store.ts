@@ -12,7 +12,6 @@ export type Modal =
   | { kind: 'txn'; id?: string }
   | { kind: 'split'; id: string }
   | { kind: 'data' }
-  | { kind: 'help' }
   | { kind: 'statement'; file: string }
   | { kind: 'bin'; binId: string };
 
@@ -49,6 +48,8 @@ export interface UIState {
   save: 'saved' | 'saving' | 'error';
   /** Show key prompts on bins while the keyboard is being used (hidden while using the mouse). */
   keyboard: boolean;
+  /** The guide panel, when open. `seq` changes on every openGuide call so the panel follows a new request. */
+  guide: { page?: string; heading?: string; seq: number } | null;
 }
 
 export interface Store {
@@ -113,6 +114,7 @@ export const useStore = create<Store>(() => ({
     mods: { shift: false, alt: false },
     save: 'saved',
     keyboard: false,
+    guide: null,
   },
 }));
 
@@ -211,6 +213,20 @@ export function openModal(m: Modal) {
 
 export function closeModal() {
   setUI({ modal: null });
+}
+
+/** Open the guide, on a page if one is given (otherwise where it was). */
+export function openGuide(page?: string, heading?: string) {
+  setUI((ui) => ({ guide: { page, heading, seq: (ui.guide?.seq ?? 0) + 1 } }));
+}
+
+export function closeGuide() {
+  setUI({ guide: null });
+}
+
+export function toggleGuide() {
+  if (useStore.getState().ui.guide) closeGuide();
+  else openGuide();
 }
 
 export function setView(view: View) {

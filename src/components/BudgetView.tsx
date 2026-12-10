@@ -107,26 +107,17 @@ export function BudgetView() {
   const { state, colors } = useDerived();
   const summary = useMonthSummary(month);
   const stats = new Map(summary.stats.map((s) => [s.bin.id, s]));
-  const scope = state.settings.budgetScope;
-
   return (
     <div className="page budget">
       <div className="toolbar">
         <h2>Budget · {monthLabel(month)}</h2>
         <span className="grow" />
-        <div className="seg-group" data-tip="Whether budget changes affect later months too">
-          <button className={`seg ${scope === 'forward' ? 'on' : ''}`} onClick={() => setSettings({ budgetScope: 'forward' })}>
-            From {monthLabel(month, 'short')} on
-          </button>
-          <button className={`seg ${scope === 'month' ? 'on' : ''}`} onClick={() => setSettings({ budgetScope: 'month' })}>
-            {monthLabel(month, 'short')} only
-          </button>
-        </div>
+        <BudgetScopeToggle />
       </div>
 
       <BudgetSettings />
 
-      <div className="budget-table">
+      <div className="budget-table" data-help-target="budget-table">
       <div className="bhead">
         <span />
         <span>Icon</span>
@@ -154,7 +145,7 @@ export function BudgetView() {
         ))}
       </div>
       </div>
-      <div className="budget-foot">
+      <div className="budget-foot" data-help-target="budget-foot">
         <button className="btn" onClick={() => addGroup()}>
           + Category
         </button>
@@ -364,10 +355,10 @@ function RecurringRow({ r, month }: { r: Recurring; month: string }) {
   );
 }
 
-function IncomeList({ month }: { month: string }) {
+export function IncomeList({ month }: { month: string }) {
   const income = useStore((s) => s.state.income);
   return (
-    <section className="recurring">
+    <section className="recurring" data-help-target="income">
       <div className="section-head">
         <h3>Income</h3>
         <span className="muted small">Changes apply like budgets: from this month on, or this month only.</span>
@@ -402,7 +393,7 @@ function IncomeRow({ src, month }: { src: IncomeSource; month: string }) {
   );
 }
 
-function CardList() {
+export function CardList() {
   const state = useStore((s) => s.state);
   const formats = allFormats(state);
   const [bank, setBank] = useState('');
@@ -412,7 +403,7 @@ function CardList() {
   const update = (c: Card, patch: Partial<Card>) =>
     commit('edited card', (st) => ({ ...st, cards: st.cards.map((x) => (x.id === c.id ? { ...x, ...patch } : x)) }), { coalesce: `card-${c.id}` });
   return (
-    <section className="recurring">
+    <section className="recurring" data-help-target="cards">
       <div className="section-head">
         <h3>Cards</h3>
         <span className="muted small">The name is part of each imported transaction's identity, so it can't change after you import from a card.</span>
@@ -469,11 +460,11 @@ function CardList() {
   );
 }
 
-function BudgetSettings() {
+export function BudgetSettings() {
   const name = useStore((s) => s.state.name);
   const startMonth = useStore((s) => s.state.startMonth);
   return (
-    <section className="recurring settings">
+    <section className="recurring settings" data-help-target="budget-settings">
       <div className="section-head">
         <h3>This budget</h3>
       </div>
@@ -522,6 +513,22 @@ function VoiceNames({ b }: { b: Bin }) {
         data-tip={`Other ways to say this bin, separated by commas. “${spokenName(b.name)}” always works.`}
       />
       {clash && <span className="brow-voice-warn" data-tip="Voice may mix these up; give one a nickname that sounds different">≈ {clash.name}</span>}
+    </div>
+  );
+}
+
+/** Whether budget, income and recurring edits apply from the month in view on, or to that month only. */
+export function BudgetScopeToggle() {
+  const month = useStore((s) => s.ui.month);
+  const scope = useStore((s) => s.state.settings.budgetScope);
+  return (
+    <div className="seg-group" data-tip="Whether budget changes affect later months too" data-help-target="budget-scope">
+      <button className={`seg ${scope === 'forward' ? 'on' : ''}`} onClick={() => setSettings({ budgetScope: 'forward' })}>
+        From {monthLabel(month, 'short')} on
+      </button>
+      <button className={`seg ${scope === 'month' ? 'on' : ''}`} onClick={() => setSettings({ budgetScope: 'month' })}>
+        {monthLabel(month, 'short')} only
+      </button>
     </div>
   );
 }

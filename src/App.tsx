@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { useStore, setUI, undo, redo, openModal, closeModal, setMonth, setView } from './store';
+import { useStore, setUI, undo, redo, openModal, closeModal, setMonth, setView, toggleGuide } from './store';
 import { Header } from './components/Header';
 import { UpdateBanner } from './components/Sharing';
 import { Setup } from './components/Setup';
@@ -15,6 +15,8 @@ import { Toasts } from './components/Toasts';
 import { ModalHost } from './components/ModalHost';
 import { DropZone } from './components/DropZone';
 import { ContextMenuHost, TooltipHost } from './components/overlays';
+import { Guide } from './components/guide/Guide';
+import { HighlightLayer } from './components/guide/Highlight';
 import { isTypingTarget } from './lib/keys';
 import { addMonths } from './lib/dates';
 
@@ -23,6 +25,7 @@ export function App() {
   const setup = useStore((s) => s.setup);
   const hasBudget = useStore((s) => !!s.budgetId);
   const view = useStore((s) => s.ui.view);
+  const guide = useStore((s) => !!s.ui.guide);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -62,7 +65,7 @@ export function App() {
       }
       if (e.key === '?') {
         e.preventDefault();
-        openModal({ kind: 'help' });
+        toggleGuide();
       } else if (e.code === 'KeyN' && !e.altKey && !e.shiftKey) {
         e.preventDefault();
         openModal({ kind: 'txn' });
@@ -92,6 +95,7 @@ export function App() {
   if (setup || !hasBudget) return <Setup />;
 
   return (
+    <div className="app-shell">
     <div className="app">
       <Header />
       <UpdateBanner />
@@ -110,6 +114,9 @@ export function App() {
       <DropZone />
       <ContextMenuHost />
       <TooltipHost />
+    </div>
+    {guide && <Guide />}
+    <HighlightLayer />
     </div>
   );
 }

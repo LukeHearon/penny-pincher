@@ -139,6 +139,7 @@ function BinTileImpl({
   return (
     <div
       ref={ref}
+      data-help-target="bin"
       className={`bin ${isIgnore ? 'ignore' : ''} ${targeted ? 'targeted' : ''} ${over ? 'over' : ''} ${reached ? 'reached' : ''} ${short ? 'short' : ''} ${saving ? 'saving' : ''} ${armed ? 'armed' : ''} ${learning ? 'learning' : ''}`}
       style={style}
       onClick={(e) => onPick(bin.id, e)}

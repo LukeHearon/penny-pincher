@@ -16,7 +16,7 @@ export function TodoPad() {
   const open = tasks.filter((t) => !t.done);
   const shown = [...open, ...tasks.filter((t) => t.done)].slice(0, 4);
   return (
-    <div className="todo-wrap">
+    <div className="todo-wrap" data-help-target="todo">
       <span className="nail" />
       <button
         className={`todo-pad ${anchor ? 'open' : ''}`}

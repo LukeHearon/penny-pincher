@@ -1,0 +1,456 @@
+/* ------------------------------------------------------------------ guide (components/guide) */
+.app-shell {
+  display: flex;
+  height: 100vh;
+  overflow: hidden;
+}
+.app-shell > .app {
+  flex: 1;
+  min-width: 0;
+}
+/* --guide-w is the open guide's width (set by Guide.tsx). */
+.toasts {
+  left: calc((100% - var(--guide-w, 0px)) / 2);
+}
+.toasts.on-sort {
+  left: auto;
+  right: calc(12px + var(--guide-w, 0px));
+}
+
+.guide {
+  position: relative;
+  flex: none;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg2);
+  border-left: 1px solid var(--line2);
+  z-index: 35;
+  user-select: text;
+  animation: guide-in 0.24s var(--snap);
+}
+@keyframes guide-in {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+}
+.guide-resize {
+  position: absolute;
+  left: -3px;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  cursor: col-resize;
+  z-index: 2;
+}
+.guide-resize:hover {
+  background: color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
+.guide-head {
+  flex: none;
+  height: 52px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--line);
+}
+.guide-head .icon-btn[aria-pressed='true'] {
+  color: var(--text);
+}
+.guide-search {
+  flex: 1;
+  min-width: 0;
+  margin: 0 6px;
+  height: 30px;
+  font-size: 12.5px;
+}
+
+.guide-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.guide-nav {
+  flex: none;
+  width: 168px;
+  overflow-y: auto;
+  padding: 10px 0 20px;
+  border-right: 1px solid var(--line);
+  font-size: 12.5px;
+}
+.gn-part-title {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  background: none;
+  border: none;
+  color: var(--dim);
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  text-align: left;
+}
+.gn-part-title:hover,
+.gn-part-title.here {
+  color: var(--muted);
+}
+.gn-caret {
+  display: inline-block;
+  transition: transform 0.15s;
+}
+.gn-caret.open {
+  transform: rotate(90deg);
+}
+.guide-nav ul {
+  list-style: none;
+  margin: 0 0 6px 16px;
+  padding: 0;
+  border-left: 1px solid var(--line);
+}
+.gn-page {
+  width: 100%;
+  margin-left: -1px;
+  padding: 5px 8px 5px 10px;
+  background: none;
+  border: none;
+  border-left: 2px solid transparent;
+  color: var(--muted);
+  text-align: left;
+  line-height: 1.3;
+}
+.gn-page:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.03);
+}
+.gn-page.active {
+  color: var(--text);
+  border-left-color: var(--accent);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.guide-scroll {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  padding: 18px 22px 28px;
+}
+.guide-page {
+  max-width: 62ch;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: #cfccdc;
+  animation: view-in 0.2s var(--snap) backwards;
+}
+.guide-crumb {
+  color: var(--dim);
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.guide-page h1 {
+  margin: 2px 0 12px;
+  font-size: 21px;
+  line-height: 1.25;
+  color: var(--text);
+}
+.guide-page h2 {
+  margin: 22px 0 6px;
+  font-size: 14.5px;
+  color: var(--text);
+  scroll-margin-top: 12px;
+}
+.guide-page p {
+  margin: 0 0 10px;
+}
+.guide-page ul,
+.guide-page ol {
+  margin: 0 0 12px;
+  padding-left: 20px;
+}
+.guide-page li {
+  margin: 0 0 6px;
+}
+.guide-page li::marker {
+  color: var(--dim);
+}
+.guide-page strong {
+  color: var(--text);
+  font-weight: 620;
+}
+.guide-page kbd {
+  font-size: 10.5px;
+}
+.guide-note {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.guide-open-tab {
+  margin: -4px 0 14px;
+}
+
+/* A term: dotted for a part of the app, shaded for another page. */
+.guide-anchor.points {
+  text-decoration: underline dotted #38bdf8;
+  text-underline-offset: 3px;
+  cursor: help;
+}
+.guide-anchor.points:hover {
+  color: #7dd3fc;
+}
+.guide-anchor.xref {
+  cursor: pointer;
+  border-radius: 4px;
+  padding: 0 2px;
+  margin: 0 -2px;
+  background: rgba(56, 189, 248, 0.1);
+}
+.guide-anchor.xref:hover {
+  background: rgba(56, 189, 248, 0.2);
+}
+.guide-anchor.xref::after {
+  content: '↗';
+  font-size: 0.7em;
+  vertical-align: super;
+  margin-left: 1px;
+  opacity: 0.7;
+}
+
+.guide-preview {
+  position: fixed;
+  z-index: 310;
+  pointer-events: none;
+  padding: 10px 12px;
+  background: var(--panel);
+  border: 1px solid var(--line2);
+  border-radius: 10px;
+  box-shadow: 0 20px 50px -14px rgba(0, 0, 0, 0.9);
+  animation: modal-in 0.14s var(--snap);
+}
+.guide-preview strong {
+  display: block;
+  font-size: 13px;
+  color: var(--text);
+}
+.guide-preview p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--muted);
+  max-height: 6.2em;
+  overflow: hidden;
+  mask-image: linear-gradient(to bottom, black 50%, transparent);
+}
+
+/* A real control inside a page. */
+.guide-live {
+  position: relative;
+  margin: 12px 0 16px;
+  padding: 14px 14px 12px;
+  border: 1px solid var(--line2);
+  border-radius: 12px;
+  background: var(--panel);
+  line-height: 1.4;
+  font-size: 13px;
+  color: var(--text);
+}
+.guide-live:hover {
+  border-color: color-mix(in srgb, #38bdf8 45%, var(--line2));
+}
+.guide-live-tag {
+  position: absolute;
+  top: -8px;
+  right: 10px;
+  padding: 1px 7px;
+  border-radius: 99px;
+  background: var(--bg2);
+  border: 1px solid color-mix(in srgb, #38bdf8 50%, var(--line2));
+  color: #7dd3fc;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.guide-live section {
+  padding: 0;
+  border: none;
+}
+.guide-live h3 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 650;
+}
+.guide-live .rrow,
+.guide-live .section-head {
+  flex-wrap: wrap;
+}
+/* The page around it already says this. */
+.guide-live .section-head .muted.small {
+  display: none;
+}
+.guide-live.live-snap,
+.guide-live.live-sport,
+.guide-live.live-rollover,
+.guide-live.live-month,
+.guide-live.live-budget-scope {
+  display: flex;
+  justify-content: center;
+}
+.guide-live.live-snap {
+  /* The switch is made for the painted wall. */
+  background: #cbbfa9;
+}
+.guide-live .keys td:first-child {
+  width: 150px;
+}
+.guide-paths {
+  margin: 0;
+}
+.guide-paths dt {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.guide-paths dd {
+  margin: 2px 0 8px;
+  word-break: break-all;
+}
+.guide-paths code,
+.guide-page code {
+  font: 12px/1.4 ui-monospace, 'SF Mono', Menlo, monospace;
+}
+.guide-bin-keys {
+  list-style: none;
+  margin: 0 0 10px !important;
+  padding: 0 !important;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 4px 12px;
+}
+.guide-bin-keys li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 !important;
+  min-width: 0;
+}
+.gk-swatch {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--c);
+}
+.gk-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.guide-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 28px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.guide-step {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 48%;
+  padding: 8px 10px;
+  background: none;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: var(--text);
+  font-size: 12.5px;
+  text-align: left;
+}
+.guide-step.next {
+  margin-left: auto;
+  text-align: right;
+}
+.guide-step small {
+  color: var(--dim);
+  font-size: 10.5px;
+}
+.guide-step:hover {
+  border-color: var(--line2);
+  background: var(--panel);
+}
+
+.guide-results {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.guide-results button {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  margin-bottom: 6px;
+  background: none;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  text-align: left;
+  color: var(--text);
+}
+.guide-results button:hover {
+  background: var(--panel);
+  border-color: var(--line2);
+}
+.guide-results small {
+  color: var(--dim);
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.guide-results span {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.guide-empty {
+  padding: 8px 2px;
+}
+
+/* The outline over the part of the app the guide points at. */
+.guide-highlights {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 305;
+}
+.guide-highlight {
+  position: fixed;
+  border: 2px solid #38bdf8;
+  border-radius: 10px;
+  background: rgba(56, 189, 248, 0.08);
+  box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.18), 0 0 28px rgba(56, 189, 248, 0.45);
+  animation: guide-glow 1.4s ease-in-out infinite alternate;
+}
+@keyframes guide-glow {
+  to {
+    box-shadow: 0 0 0 6px rgba(56, 189, 248, 0.1), 0 0 40px rgba(56, 189, 248, 0.6);
+  }
+}
+
+.header .icon-btn.on {
+  color: var(--text);
+  background: var(--panel2);
+}

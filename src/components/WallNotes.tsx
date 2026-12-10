@@ -16,7 +16,7 @@ export function NotePad() {
   const peeling = useNotes((s) => s.ghost?.id === null);
   const top = useRef<HTMLDivElement>(null);
   return (
-    <div className="note-pad" data-tip={"Sticky notes\nDrag one onto the wall and write on it"}>
+    <div className="note-pad" data-help-target="note-pad" data-tip={"Sticky notes\nDrag one onto the wall and write on it"}>
       {[4, 3, 2, 1].map((i) => (
         <span key={i} className="np-sheet" style={{ '--c': NOTE_COLORS[(NOTE_COLORS.indexOf(next as (typeof NOTE_COLORS)[number]) + i) % NOTE_COLORS.length], '--i': i } as CSSProperties} />
       ))}

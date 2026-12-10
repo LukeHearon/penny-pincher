@@ -39,7 +39,7 @@ function CategoryMap() {
   }, [txns, state.rules]);
   const unmapped = rows.filter((r) => !r.binId).length;
   return (
-    <section className="cat-map">
+    <section className="cat-map" data-help-target="category-map">
       <div className="section-head">
         <h3>Card categories</h3>
         <span className="muted small">
@@ -98,6 +98,7 @@ export function RulesView() {
         <h2>Rules</h2>
         <input
           className="search"
+          data-help-target="rule-tester"
           placeholder="Test a description"
           value={test}
           onChange={(e) => setTest(e.target.value)}
@@ -118,7 +119,7 @@ export function RulesView() {
         <h3>Vendor and other rules</h3>
         <span className="muted small">Checked first: vendor and description rules, then type, then your filing history, then card categories.</span>
       </div>
-      <div className="rule-list">
+      <div className="rule-list" data-help-target="rule-list">
         {rules.filter((r) => !isCategoryMap(r)).map((r) => (
           <RuleRow key={r.id} r={r} count={counts.get(r.id) ?? 0} />
         ))}

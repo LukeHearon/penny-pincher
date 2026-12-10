@@ -80,7 +80,7 @@ export function Hand({
   const xs = visible.map((_, i) => x0 + i * spacing + (activeVis < 0 || i === activeVis ? 0 : i < activeVis ? -d : d));
 
   return (
-    <div ref={ref} className={`hand ${dropHere ? 'drop-here' : ''}`}>
+    <div ref={ref} className={`hand ${dropHere ? 'drop-here' : ''}`} data-help-target="hand">
       {n === 0 && <div className="hand-empty">{empty}</div>}
       {start > 0 && (
         <div className="hand-more left" data-tip={`${start} earlier in the queue`} onClick={() => focusTxn(queue[start - 1].id)}>
@@ -232,6 +232,7 @@ function HandCard({
           {raised && (
             <button
               className="card-split"
+              data-help-target="card-split"
               data-tip="Split: 30, 50%, rest to rent  (/)"
               onPointerDown={(e) => e.stopPropagation()}
               onDoubleClick={(e) => e.stopPropagation()}

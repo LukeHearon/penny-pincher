@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useStore, setView, openModal, setMonth, type View } from '../store';
+import { useStore, setView, openModal, setMonth, toggleGuide, type View } from '../store';
 import { addMonths, currentMonth, monthLabel } from '../lib/dates';
 import { useDerived } from '../derived';
 import { Logo } from './Logo';
@@ -22,6 +22,7 @@ export function Header() {
   const save = useStore((s) => s.ui.save);
   const kind = useStore((s) => s.platform?.kind);
   const readOnly = useStore((s) => s.readOnly);
+  const guideOpen = useStore((s) => !!s.ui.guide);
   const { unsortedByMonth } = useDerived();
   const unsorted = [...unsortedByMonth.values()].reduce((a, b) => a + b, 0);
   const tabsRef = useRef<HTMLElement>(null);
@@ -36,6 +37,7 @@ export function Header() {
         <Logo size={24} />
         <BudgetSwitcher />
         <span
+          data-help-target="save-status"
           className={`save-dot ${readOnly ? 'error' : save}`}
           data-tip={
             readOnly
@@ -52,7 +54,7 @@ export function Header() {
       </div>
       <nav ref={tabsRef} className="tabs">
         {TABS.map((t) => (
-          <button key={t.id} className={`tab ${view === t.id ? 'active' : ''}`} onClick={() => setView(t.id)}>
+          <button key={t.id} data-help-target={`tab-${t.id}`} className={`tab ${view === t.id ? 'active' : ''}`} onClick={() => setView(t.id)}>
             {t.label}
             {t.id === 'sort' && unsorted > 0 && <span className="tab-count">{unsorted}</span>}
           </button>
@@ -61,13 +63,13 @@ export function Header() {
       {/* In the Sort view the month is the calendar on the wall. */}
       {view !== 'sort' && <MonthPicker month={month} />}
       <div className="header-actions">
-        <button className="btn" onClick={() => openModal({ kind: 'import' })} data-tip="Import statements (⌘O)">
+        <button className="btn" onClick={() => openModal({ kind: 'import' })} data-tip="Import statements (⌘O)" data-help-target="import">
           Import
         </button>
-        <button className="icon-btn" onClick={() => openModal({ kind: 'txn' })} data-tip="New transaction (N)">
+        <button className="icon-btn" onClick={() => openModal({ kind: 'txn' })} data-tip="New transaction (N)" data-help-target="new-txn">
           +
         </button>
-        <button className="icon-btn" onClick={() => openModal({ kind: 'data' })} data-tip="Backup & settings">
+        <button className="icon-btn" onClick={() => openModal({ kind: 'data' })} data-tip="Backup & settings" data-help-target="settings">
           <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden>
             <path
               fill="currentColor"
@@ -75,7 +77,7 @@ export function Header() {
             />
           </svg>
         </button>
-        <button className="icon-btn" onClick={() => openModal({ kind: 'help' })} data-tip="Shortcuts & tips (?)">
+        <button className={`icon-btn ${guideOpen ? 'on' : ''}`} onClick={toggleGuide} data-tip="Guide (?)" data-help-target="guide-button">
           ?
         </button>
       </div>
@@ -83,12 +85,12 @@ export function Header() {
   );
 }
 
-function MonthPicker({ month }: { month: string }) {
+export function MonthPicker({ month }: { month: string }) {
   const [anchor, setAnchor] = useState<DOMRect | null>(null);
   const cur = currentMonth();
   const dir = useStore((s) => s.ui.monthDir);
   return (
-    <div className="month-picker">
+    <div className="month-picker" data-help-target="month-picker">
       <button className="icon-btn" onClick={() => setMonth(addMonths(month, -1))} data-tip="Previous month  [">
         ‹
       </button>
@@ -117,6 +119,7 @@ function BudgetSwitcher() {
   return (
     <button
       className="budget-switch"
+      data-help-target="budget-switcher"
       onClick={(e) => {
         const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
         openMenu({ clientX: r.left, clientY: r.bottom + 6 }, [

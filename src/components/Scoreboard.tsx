@@ -50,7 +50,7 @@ export function Scoreboard({ onCash }: { onCash: (rect: DOMRect, mode: 'add' | '
   ].join('\n');
 
   return (
-    <div className="scoreboard">
+    <div className="scoreboard" data-help-target="scoreboard">
       <div className="stat" data-tip={tip}>
         <label>Available</label>
         <div className="stat-value">
@@ -107,6 +107,7 @@ export function RolloverToggle() {
   return (
     <button
       className={`rollover-toggle ${on ? 'on' : ''} ${sum.left < 0 ? 'neg' : ''}`}
+      data-help-target="rollover"
       role="switch"
       aria-checked={on}
       onClick={() => setRollover(month, !on)}

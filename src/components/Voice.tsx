@@ -58,7 +58,7 @@ export function VoiceSign() {
   if (!v.enabled || status === 'error') return null;
   const key = v.mode === 'continuous' && v.wake ? v.wakePhrase.trim() : '';
   return (
-    <div className="voice-sign" aria-label="What to say">
+    <div className="voice-sign" aria-label="What to say" data-help-target="voice-sign">
       <div className="vs-line">
         {key && <span className="kw-wake">{key} </span>}
         <em>&lt;bin&gt;</em>
@@ -136,6 +136,7 @@ export function VoiceControl() {
       <button
         ref={ring}
         className={`voice-toggle ${on ? 'on' : ''} s-${status}`}
+        data-help-target="mic"
         data-tip={`${hint}\nClick to turn voice ${v.enabled ? 'off' : 'on'}${v.enabled && v.mode === 'push' ? '; hold to talk' : ''}`}
         onClick={(e) => {
           // A hold on the button talks; a click toggles.

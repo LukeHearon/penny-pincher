@@ -2,8 +2,9 @@
 
 Penny Pincher is a local budget tracker (React + zustand, a small Node file API, a Tauri desktop shell).
 You import credit card statements, then sort each transaction by throwing a receipt card into a budget bin.
-README.md covers features, the data layout, sync setup and a code map. Read it before you change behavior,
-and update it when a user-visible feature changes.
+README.md is a short introduction. The user guide is in the app (press **?**): its pages are `src/lib/guidePages.ts`.
+Read the guide page before you change a behavior, and update it in the same commit when a user-visible behavior or
+shortcut changes. Developer docs are in `docs/` (`DEVELOPMENT.md` has the code map, `sync-server.md`, `voice.md`).
 
 ## Commands
 
@@ -22,6 +23,10 @@ One commit per cohesive change, each passing `npm run check`. You may commit to 
 - `src/store.ts`, `src/actions.ts`, `src/budgets.ts`: state, undoable actions, and per-budget load/save/sync.
 - `src/lib/files.ts`, `storage.ts`, `backend.ts`, `server/api.mjs`, `src-tauri/src/lib.rs`: storage.
 - `src/lib/sync.ts`, `syncer.ts`, `vault.ts`, `remote.ts`, `sync-server/`: sharing between computers.
+- `src/lib/guide.ts`, `guidePages.ts`, `src/components/guide/`: the in-app guide, docked beside the app. A link
+  `[text](target)` outlines every element with `data-help-target="target"`; `(@page#heading)` opens a page. A
+  `live` block embeds the app's real control (`LiveControls.tsx`). `tests/guide.test.ts` fails on a link to a target,
+  page or heading that doesn't exist; a new target outside the header also needs its tab in `TARGET_VIEW`.
 - `src/components/`: UI. Visuals: `drag.ts`, `fx.ts`, `paper.ts`, `pile.ts`, `sport.ts`, `scene/` (see below).
 - `voice/`, `server/voice.mjs`, `src/lib/voice.ts`, `src/voice.ts`: voice sorting.
 - `launcher/`: the Tools-launcher config (gitignored, kept locally). The launcher reads only the gitignored `.tool/`, so copy it there to list the app.

@@ -281,6 +281,7 @@ export function SportToggle() {
     <div className="sport-box">
       <button
         className={`sport-toggle ${on ? 'on' : ''}`}
+        data-help-target="sport"
         onClick={() => setSettings({ sportMode: !on })}
         data-tip={on ? 'Sport mode: throw for real. Click to turn it off.' : 'Sport mode: no aim assist, and a desk fan blows the ball'}
       >

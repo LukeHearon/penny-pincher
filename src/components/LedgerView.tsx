@@ -120,7 +120,7 @@ export function LedgerView() {
             {rows.length} · {money(total)}
           </span>
         )}
-        <button className="btn small" onClick={exportCsv} data-tip="Export these rows as CSV">
+        <button className="btn small" onClick={exportCsv} data-tip="Export these rows as CSV" data-help-target="ledger-export">
           Export
         </button>
       </div>
