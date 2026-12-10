@@ -1,23 +1,24 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { useStore } from '../store';
-import { cleanNote, NOTE_COLORS, NOTE_MAX, randomNoteColor } from '../lib/notes';
+import { cleanNote, NOTE_COLORS, NOTE_MAX, noteSpot, randomNoteColor } from '../lib/notes';
 import { TRASH, type WallNote } from '../lib/types';
-import { addNote, deleteNote, fileNote, updateNote } from '../actions';
-import { beginNoteDrag, useNotes, wallEl } from '../noteDrag';
+import { deleteNote, fileNote, noteToHand, updateNote } from '../actions';
+import { beginNoteDrag, ghostEl, useNotes, wallEl } from '../noteDrag';
 import { openMenu } from './overlays';
 
 /**
- * A pad of sticky notes stuck to the wall. Drag the top sheet off to peel it, drop it anywhere on
- * the wall, and write on it. Each sheet is a different color.
+ * A stack of blank sticky notes lying on the floor by the hand. Drag the top sheet off it: stick it on
+ * the wall (it becomes a note there, ready to write on), take it into your hand, or throw it in a bin.
+ * Each sheet is a different color.
  */
 export function NotePad() {
   const [next, setNext] = useState(() => randomNoteColor());
   const peeling = useNotes((s) => s.ghost?.id === null);
   const top = useRef<HTMLDivElement>(null);
   return (
-    <div className="note-pad" data-help-target="note-pad" data-tip={"Sticky notes\nDrag one onto the wall and write on it"}>
-      {[4, 3, 2, 1].map((i) => (
+    <div className="note-pad" data-help-target="note-pad" data-tip={"Sticky notes\nDrag a sheet onto the wall, into your hand or into a bin"}>
+      {[5, 4, 3, 2, 1].map((i) => (
         <span key={i} className="np-sheet" style={{ '--c': NOTE_COLORS[(NOTE_COLORS.indexOf(next as (typeof NOTE_COLORS)[number]) + i) % NOTE_COLORS.length], '--i': i } as CSSProperties} />
       ))}
       <div
@@ -41,7 +42,6 @@ export function NotePad() {
 export function WallNotes() {
   const notes = useStore((s) => s.state.notes);
   const ghost = useNotes((s) => s.ghost);
-  const draft = useNotes((s) => s.draft);
   const editing = useNotes((s) => s.editing);
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -50,26 +50,16 @@ export function WallNotes() {
       if (wallEl.current === ref.current) wallEl.current = null;
     };
   }, []);
-  const onWall = notes.filter((n) => !n.binId);
+  const onWall = notes.filter((n) => noteSpot(n) === 'wall');
   return (
     <div ref={ref} className="wall-notes">
       {onWall.map((n) => (
         <Note key={n.id} n={n} hidden={ghost?.id === n.id} editing={editing === n.id} />
       ))}
-      {draft && (
-        <div className="wall-note just-stuck" style={place(draft)}>
-          <NoteEditor
-            initial=""
-            onDone={(text) => {
-              useNotes.setState({ draft: null });
-              if (text) addNote({ text, color: draft.color, x: draft.x, y: draft.y, rot: draft.rot });
-            }}
-          />
-        </div>
-      )}
       {ghost &&
         createPortal(
           <div
+            ref={ghostEl}
             className={`wall-note ghost ${ghost.id === null ? 'peel' : ''} ${ghost.flat ? '' : 'balled'}`}
             style={{ '--c': ghost.color, '--r': `${ghost.rot}deg`, left: ghost.x, top: ghost.y } as CSSProperties}
           >
@@ -106,6 +96,7 @@ function Note({ n, hidden, editing }: { n: WallNote; hidden: boolean; editing: b
       onContextMenu={(e) =>
         openMenu(e, [
           { label: 'Write on it', run: edit },
+          { label: 'Take it in hand', run: () => noteToHand(n.id) },
           { label: 'Change color', run: () => updateNote(n.id, { color: randomNoteColor(n.color) }, 'changed note color') },
           { separator: true, label: '' },
           { label: 'Throw in the trash', run: () => fileNote(n.id, TRASH, useStore.getState().ui.month) },
@@ -118,8 +109,8 @@ function Note({ n, hidden, editing }: { n: WallNote; hidden: boolean; editing: b
           initial={n.text}
           onDone={(text) => {
             useNotes.setState({ editing: null });
-            if (!text) deleteNote(n.id);
-            else if (text !== n.text) updateNote(n.id, { text });
+            // Clearing the text leaves a blank note: it stays.
+            if (text !== n.text) updateNote(n.id, { text });
           }}
         />
       ) : (

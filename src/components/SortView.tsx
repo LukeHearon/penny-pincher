@@ -219,7 +219,6 @@ export function SortView() {
       <RoomBackdrop />
       <div className="wall">
         <div className="wall-side left">
-          <NotePad />
           <WallCalendar month={month} />
           <VoiceSign />
         </div>
@@ -294,6 +293,7 @@ export function SortView() {
           empty={empty}
         />
         <div className="hand-side right">
+          <NotePad />
           <UnsortedStat month={month} count={queue.length} amount={queue.reduce((a, t) => a + t.amount, 0)} others={otherMonths.map((m) => [m, unsortedByMonth.get(m) ?? 0] as const)} />
           <RolloverToggle />
         </div>

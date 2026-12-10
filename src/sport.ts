@@ -29,6 +29,8 @@ export interface Shot {
   vel: { x: number; y: number };
   learn?: LearnMode;
   wind: Wind;
+  /** A sticky note, not a receipt: it holds no money, and the ball is tinted its color. */
+  note?: { id: string; color: string };
 }
 
 export interface Callout {
@@ -83,6 +85,17 @@ export function shoot(txn: Txn, from: { x: number; y: number }, vel: { x: number
   if (ui.focusId === txn.id) focusTxn(null);
 }
 
+/** Throws a sticky note from the hand, as a receipt is thrown. A miss leaves it in the hand. */
+export function shootNote(note: { id: string; text: string; color: string }, from: { x: number; y: number }, vel: { x: number; y: number }, ball: Ball) {
+  const s = useSport.getState();
+  const key = `note:${note.id}`;
+  const txn = { id: key, description: note.text, amount: 0, date: '' } as Txn;
+  useSport.setState({
+    shots: [...s.shots, { id: ++shotId, txn, ball, from, vel, wind: s.wind, note: { id: note.id, color: note.color } }],
+    flying: { ...s.flying, [key]: true },
+  });
+}
+
 export function finishShot(id: number, txnId: string, result: { hit: boolean; x: number; y: number; label: string }) {
   const s = useSport.getState();
   const flying = { ...s.flying };
@@ -101,5 +114,5 @@ export function finishShot(id: number, txnId: string, result: { hit: boolean; x:
     callouts: [...s.callouts.slice(-4), c],
   });
   setTimeout(() => useSport.setState((st) => ({ callouts: st.callouts.filter((x) => x.id !== c.id) })), 1300);
-  if (!result.hit && !useStore.getState().ui.focusId) focusTxn(txnId);
+  if (!result.hit && !txnId.startsWith('note:') && !useStore.getState().ui.focusId) focusTxn(txnId);
 }

@@ -8,14 +8,15 @@
   --note-size: 84px;
 }
 
-/* ------------------------------------------------------------ the pad */
+/* ------------------------------------------- the stack of blank notes on the floor */
 .note-pad {
   position: relative;
   flex: none;
-  width: 70px;
-  height: 70px;
-  margin: 0 4px 8px 0;
-  transform: rotate(-4deg);
+  width: var(--note-size);
+  height: var(--note-size);
+  /* Room for the sheets that show below and to the right. */
+  margin: 0 8px 10px 0;
+  transform: rotate(3deg);
 }
 .np-sheet {
   position: absolute;
@@ -23,14 +24,15 @@
   border-radius: 1px;
   background: var(--c);
   /* The sheets below show as a striped edge at the bottom and right, like a cube pad. */
-  transform: translate(calc(var(--i) * 1.3px), calc(var(--i) * 1.8px));
+  transform: translate(calc(var(--i) * 1px), calc(var(--i) * 1.5px));
   box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.12);
 }
 .np-sheet:not(.top) {
   filter: brightness(0.93);
 }
 .np-sheet:nth-child(1) {
-  box-shadow: 3px 6px 9px rgba(0, 0, 0, 0.42);
+  /* Lying on the floor: a short, soft shadow all around. */
+  box-shadow: 2px 4px 10px rgba(0, 0, 0, 0.5);
 }
 .np-sheet.top {
   cursor: grab;
@@ -177,6 +179,50 @@
 }
 body.is-dragging .wall-note:not(.ghost) {
   pointer-events: none;
+}
+
+/* ------------------------------------------------- a note held in the hand */
+.hand-notes {
+  position: absolute;
+  right: 8px;
+  bottom: 14px;
+  height: var(--note-size);
+  z-index: 2;
+}
+.hand-note {
+  position: absolute;
+  top: 0;
+  width: var(--note-size);
+  height: var(--note-size);
+  padding: 8px 6px 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: grab;
+  touch-action: none;
+  border-radius: 1px;
+  background:
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.2), transparent 22%),
+    linear-gradient(to top, rgba(110, 80, 0, 0.13), transparent 45%),
+    var(--c);
+  color: var(--note-ink);
+  font-family: var(--note-font);
+  font-size: 14px;
+  line-height: 1.2;
+  text-align: center;
+  overflow-wrap: anywhere;
+  transform: rotate(var(--r));
+  box-shadow:
+    0 1px 1px rgba(0, 0, 0, 0.2),
+    -3px 3px 8px rgba(0, 0, 0, 0.4);
+  transition: transform 0.2s var(--spring);
+}
+.hand-note:hover {
+  transform: rotate(var(--r)) translateY(-8px);
+  z-index: 1;
+}
+.hand-note.lifted {
+  visibility: hidden;
 }
 
 /* ------------------------------------------- a note thrown into a bin */

@@ -65,7 +65,7 @@ function posePaper(paper: Paper, rect: Rect, grab: { x: number; y: number }, x: 
   paper.center = { x, y };
 }
 
-function overHand(x: number, y: number) {
+export function overHand(x: number, y: number) {
   // The whole bottom strip (hand plus its side columns) accepts cards back.
   const el = handEl.current?.closest('.hand-area') ?? handEl.current;
   if (!el) return false;

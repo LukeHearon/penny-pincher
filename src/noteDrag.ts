@@ -1,47 +1,43 @@
 import { create } from 'zustand';
 import { sound } from './lib/sound';
 import { TRASH, type WallNote } from './lib/types';
-import { BALL, binAt, launchCard, pickTarget } from './fx';
+import { BALL, binAt, handTop, launchCard, pickTarget } from './fx';
 import { addPaper, removePaper, type Paper } from './paper';
-import { clampOnWall, NOTE_SIZE, noteTexture, randomTilt } from './lib/notes';
-import { useDrag } from './drag';
+import { clampOnWall, NOTE_SIZE, noteSpot, noteTexture, randomTilt } from './lib/notes';
+import { overHand, QUEUE, useDrag } from './drag';
 import { useStore } from './store';
-import { fileNote, placeNote } from './actions';
+import { addNote, fileNote, noteToHand, placeNote } from './actions';
+import { shootNote } from './sport';
+import { uid } from './lib/id';
 
 /**
- * Dragging sticky notes. A fresh one is peeled off the pad (WallNotes.tsx) and stuck anywhere on
- * the wall, where it waits to be written on. One already on the wall moves to wherever it's dropped
- * on the wall; pulled down off the wall it crumples into a ball (the same paper mesh as a receipt,
- * src/paper.ts) and can be dropped or flicked into a bin or the trash.
+ * Dragging sticky notes. A note is a sheet of paper like a receipt, and moves like one (the same
+ * paper mesh in src/paper.ts, the same flight into a bin in fx.ts, the same sport shot in sport.ts).
+ * A sheet starts from the stack of blank notes on the floor (WallNotes.tsx), from the wall, or from
+ * the hand (HandNotes.tsx). It stays flat over the wall and over the hand, where it can be set down;
+ * anywhere else it crumples into a ball, which can be dropped or flicked into a bin or the trash.
  */
 
 /** The wall's notes layer: note positions are fractions of its box. */
 export const wallEl: { current: HTMLElement | null } = { current: null };
+/** The flat sheet that follows the pointer (moved directly, so a drag doesn't re-render the notes). */
+export const ghostEl: { current: HTMLDivElement | null } = { current: null };
 
 export interface NoteGhost {
-  /** The note being moved; null for a fresh sheet off the pad. */
+  /** The note being moved; null for a fresh sheet off the stack. */
   id: string | null;
   color: string;
   text: string;
   rot: number;
-  /** Top-left on screen. */
+  /** Top-left on screen when the drag began. */
   x: number;
   y: number;
   /** Flat sheet shown (else it's a ball on the paper canvas). */
   flat: boolean;
 }
 
-/** A fresh note stuck on the wall and being written on; it's saved once it has words. */
-export interface NoteDraft {
-  x: number;
-  y: number;
-  color: string;
-  rot: number;
-}
-
-export const useNotes = create<{ ghost: NoteGhost | null; draft: NoteDraft | null; editing: string | null }>(() => ({
+export const useNotes = create<{ ghost: NoteGhost | null; editing: string | null }>(() => ({
   ghost: null,
-  draft: null,
   editing: null,
 }));
 
@@ -61,23 +57,29 @@ function wallSpot(x: number, y: number): { x: number; y: number } | null {
 export function beginNoteDrag(
   e: React.PointerEvent,
   opts: {
+    /** The note being moved, or null for a fresh sheet off the stack. */
     note: WallNote | null;
     color: string;
-    /** The sheet on screen (the note, or the pad's top sheet). */
+    /** The sheet on screen (the note, or the stack's top sheet). */
     rect: DOMRect;
     onClick?: () => void;
-    /** A fresh sheet was stuck on the wall. */
+    /** A fresh sheet left the stack and became a note. */
     onPlaced?: () => void;
   },
 ) {
   if (e.button !== 0) return;
   e.preventDefault();
   const { note, color, rect } = opts;
+  const origin = note ? noteSpot(note) : 'stack';
+  const id = note?.id ?? uid('n-');
+  const text = note?.text ?? '';
   const startX = e.clientX;
   const startY = e.clientY;
   const grab = { x: startX - rect.left, y: startY - rect.top };
   const samples: { x: number; y: number; t: number }[] = [{ x: startX, y: startY, t: performance.now() }];
   const rot = note?.rot ?? randomTilt();
+  // Sport mode: a sheet from the hand is thrown for real, as a receipt is.
+  const sport = origin === 'hand' && useStore.getState().state.settings.sportMode;
   let dragging = false;
   let paper: Paper | null = null;
   let shown: string | null = null;
@@ -92,8 +94,9 @@ export function beginNoteDrag(
     return { x: (b.x - a.x) / dt, y: (b.y - a.y) / dt };
   };
 
-  /** Bin a note pulled off the wall is going to: under the pointer, or where it's flicked. */
+  /** Bin a sheet is going to: under the pointer, or where it's flicked. Not in sport mode: there it's physics. */
   const aim = (x: number, y: number, release: boolean): string | null => {
+    if (sport) return null;
     const direct = binAt(x, y);
     if (direct) return direct;
     const v = velocity();
@@ -101,6 +104,9 @@ export function beginNoteDrag(
     if (Math.hypot(v.x, v.y) > 450 && Math.hypot(x - startX, y - startY) > 24) return pickTarget(center, v);
     return release ? shown : null;
   };
+
+  /** Over the wall or the hand a sheet can be set down, so it stays flat. */
+  const flatAt = (x: number, y: number) => !!wallSpot(x - grab.x, y - grab.y) || overHand(x, y);
 
   const pose = (x: number, y: number) => {
     if (!paper) return;
@@ -116,31 +122,34 @@ export function beginNoteDrag(
       dragging = true;
       document.body.classList.add('is-dragging');
       sound.slide();
-      if (note) {
-        // The sheet that crumples if it leaves the wall.
-        paper = addPaper(NOTE_TXN(note), { x: rect.left, y: rect.top, w: NOTE_SIZE, h: NOTE_SIZE }, { tex: noteTexture(note.color, note.text), back: note.color, radius: BALL * 0.3 });
-        paper.hidden = true;
-        paper.onFlat = (flat) => {
-          if (!paper) return;
-          paper.hidden = flat;
-          const g = useNotes.getState().ghost;
-          if (g) useNotes.setState({ ghost: { ...g, flat } });
-          if (!flat) sound.crumple(0);
-        };
-      }
-      useNotes.setState({ ghost: { id: note?.id ?? null, color, text: note?.text ?? '', rot, x: rect.left, y: rect.top, flat: true }, editing: null });
+      // The sheet that crumples when it leaves the wall and the hand.
+      paper = addPaper(NOTE_TXN({ id, text }), { x: rect.left, y: rect.top, w: NOTE_SIZE, h: NOTE_SIZE }, { tex: noteTexture(color, text), back: color, radius: BALL * 0.3 });
+      paper.hidden = true;
+      paper.onFlat = (flat) => {
+        if (!paper) return;
+        paper.hidden = flat;
+        const g = useNotes.getState().ghost;
+        if (g) useNotes.setState({ ghost: { ...g, flat } });
+        if (!flat) sound.crumple(0);
+      };
+      useNotes.setState({ ghost: { id: note?.id ?? null, color, text, rot, x: rect.left, y: rect.top, flat: true }, editing: null });
     }
     const x = ev.clientX - grab.x;
     const y = ev.clientY - grab.y;
-    const onWall = !!wallSpot(x, y);
+    const flat = flatAt(ev.clientX, ev.clientY);
     if (paper) {
-      paper.pTarget = onWall ? 0 : 1;
+      paper.pTarget = flat ? 0 : 1;
       pose(ev.clientX, ev.clientY);
     }
-    shown = note && !onWall ? aim(ev.clientX, ev.clientY, false) : null;
-    if (useDrag.getState().target !== shown) useDrag.setState({ target: shown });
-    const g = useNotes.getState().ghost;
-    if (g) useNotes.setState({ ghost: { ...g, x, y } });
+    // Where it is heading: over a bin, or flicked toward one. A sheet set down on the wall isn't heading anywhere.
+    shown = wallSpot(x, y) ? null : aim(ev.clientX, ev.clientY, false);
+    // The hand lights up where a sheet from elsewhere would be taken in.
+    const hover = shown ?? (origin !== 'hand' && overHand(ev.clientX, ev.clientY) ? QUEUE : null);
+    if (useDrag.getState().target !== hover) useDrag.setState({ target: hover });
+    if (ghostEl.current) {
+      ghostEl.current.style.left = `${x}px`;
+      ghostEl.current.style.top = `${y}px`;
+    }
   };
 
   const finish = () => {
@@ -160,40 +169,68 @@ export function beginNoteDrag(
     }
     const x = ev.clientX - grab.x;
     const y = ev.clientY - grab.y;
-    const spot = cancelled ? null : wallSpot(x, y);
-    if (spot) {
+    const v = velocity();
+    const drop = () => {
       removePaper(paper);
+      useNotes.setState({ ghost: null });
+    };
+    // Released above the hand or flicked up: a real throw (sport mode). A slow release onto the wall sticks it there.
+    const spot = cancelled ? null : wallSpot(x, y);
+    if (sport && !cancelled && paper && (ev.clientY < handTop() || v.y < -300) && !(spot && v.y >= -300)) {
+      const ball = paper.ball;
+      drop();
+      shootNote({ id, text, color }, { x: ev.clientX, y: ev.clientY }, v, ball);
+      return;
+    }
+    if (spot) {
+      drop();
       sound.knock(true, 0);
       if (note) placeNote(note.id, spot.x, spot.y);
       else {
-        useNotes.setState({ draft: { ...spot, color, rot } });
+        // A fresh sheet becomes a note at once, blank, and is ready to be written on.
+        addNote({ id, text: '', color, rot, ...spot });
+        useNotes.setState({ editing: id });
         opts.onPlaced?.();
       }
-      useNotes.setState({ ghost: null });
       return;
     }
-    const target = note && !cancelled ? aim(ev.clientX, ev.clientY, true) : null;
-    if (note && target && paper) {
+    const target = cancelled ? null : aim(ev.clientX, ev.clientY, true);
+    if (target && paper) {
       paper.onFlat = undefined;
       paper.pTarget = undefined;
       paper.hidden = false;
       useNotes.setState({ ghost: null });
-      const direct = binAt(ev.clientX, ev.clientY) === target;
+      const directHit = binAt(ev.clientX, ev.clientY) === target;
       const month = useStore.getState().ui.month;
-      launchCard(NOTE_TXN(note), target, target === TRASH ? '#77738a' : color, {
+      launchCard(NOTE_TXN({ id, text }), target, target === TRASH ? '#77738a' : color, {
         from: { x, y, w: NOTE_SIZE, h: NOTE_SIZE },
-        vel: velocity(),
+        vel: v,
         paper,
-        release: direct ? { x: ev.clientX, y: ev.clientY } : undefined,
+        release: directHit ? { x: ev.clientX, y: ev.clientY } : undefined,
         note: true,
       });
-      fileNote(note.id, target, month);
+      if (note) fileNote(id, target, month);
+      else {
+        addNote({ id, text: '', color, rot, x: 0.5, y: 0.5, binId: target, month });
+        opts.onPlaced?.();
+      }
       return;
     }
-    // Dropped on nothing: it goes back where it was (a fresh sheet back onto the pad).
+    // Set down in the hand (but not back onto the stack it came from).
+    const onStack = !note && ev.clientX >= rect.left && ev.clientX <= rect.right && ev.clientY >= rect.top && ev.clientY <= rect.bottom;
+    if (!cancelled && origin !== 'hand' && !onStack && overHand(ev.clientX, ev.clientY)) {
+      drop();
+      sound.slide();
+      if (note) noteToHand(id);
+      else {
+        addNote({ id, text: '', color, rot, x: 0.5, y: 0.5, inHand: true });
+        opts.onPlaced?.();
+      }
+      return;
+    }
+    // Dropped on nothing: it goes back where it was (a fresh sheet back onto the stack).
     sound.slide();
-    removePaper(paper);
-    useNotes.setState({ ghost: null });
+    drop();
   };
   const up = (ev: PointerEvent) => end(ev, false);
   const cancel = (ev: PointerEvent) => end(ev, true);

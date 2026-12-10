@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { Suggestion, Txn } from '../lib/types';
 import { CardFace } from './CardFace';
 import { beginDrag, deckEl, handEl, QUEUE, useDrag } from '../drag';
@@ -6,6 +6,8 @@ import { cardEl } from '../fx';
 import { focusTxn, skipTxn } from '../actions';
 import { binLabel } from '../lib/rules';
 import { useStore } from '../store';
+import { HandNotes } from './HandNotes';
+import { handNoteFan, noteSpot } from '../lib/notes';
 
 const CW = 168;
 const CH = 264;
@@ -35,6 +37,11 @@ export function Hand({
   // Render again once mounted, so the first cards know where the stack is and are dealt from it.
   const [, setMounted] = useState(false);
   const bins = useStore((s) => s.state.bins);
+  const allNotes = useStore((s) => s.state.notes);
+  // Sticky notes held in the hand sit in a fan at its right edge; the cards use the room left over.
+  const notes = useMemo(() => allNotes.filter((n) => noteSpot(n) === 'hand'), [allNotes]);
+  const fan = handNoteFan(notes.length, 230);
+  const reserve = notes.length ? fan.width + 16 : 0;
   const dragId = useDrag((s) => s.session?.txn.id);
   const dropHere = useDrag((s) => s.target === QUEUE);
 
@@ -66,9 +73,9 @@ export function Hand({
   const hiddenAfter = queue.length - start - visible.length;
   const n = visible.length;
   const pad = 90;
-  const spacing = n > 1 ? Math.min(CW + 14, (width - pad * 2 - CW) / (n - 1)) : 0;
+  const spacing = n > 1 ? Math.min(CW + 14, (width - reserve - pad * 2 - CW) / (n - 1)) : 0;
   const total = spacing * (n - 1) + CW;
-  const x0 = (width - total) / 2;
+  const x0 = (width - reserve - total) / 2;
   const mid = (n - 1) / 2;
   // Everything left of the active card shifts left, everything right shifts right, so it shows in full.
   const activeVis = visible.findIndex((t) => t.id === (activeId ?? visible[0]?.id));
@@ -144,6 +151,7 @@ export function Hand({
           />
         );
       })}
+      {notes.length > 0 && <HandNotes notes={notes} step={fan.step} />}
       {hiddenAfter > 0 && (
         <div className="hand-more right" data-tip={`${hiddenAfter} more in the queue`} onClick={() => focusTxn(queue[start + n].id)}>
           <div className="deck-stack" />

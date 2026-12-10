@@ -102,7 +102,7 @@ export const GUIDE: Part[] = [
             items: [
               'A [calendar](calendar) for the month in view. Click it to browse months. See [Months](@months#browse).',
               'A [chalkboard](scoreboard) with the month’s numbers. See [The month’s money](@months).',
-              'A [pad of sticky notes](note-pad) and a [to-do list](todo). See [Notes and the to-do list](@notes).',
+              'A [to-do list](todo), and the sticky notes you stick up. See [Notes and the to-do list](@notes).',
               'A [+ Bin](new-bin) sticky note that adds a bin for this month only. See [One-month bins](@budget-tab#one-month).',
               'A [light switch](snap) for snap to grid. See [Moving bins](@arranging).',
               'A [sign](voice-sign) with what to say, when voice is on. See [Voice sorting](@voice).',
@@ -114,6 +114,7 @@ export const GUIDE: Part[] = [
             items: [
               '[Your hand](hand): the receipts to sort. Point at one and its neighbours slide aside to show it.',
               'The [stack](deck): the receipts not yet dealt into your hand.',
+              'A [stack of blank sticky notes](note-pad) on the floor. See [Notes and the to-do list](@notes).',
               '[Sport mode](sport) and the [microphone](mic). See [Sport mode](@sport) and [Voice sorting](@voice).',
               '[Unsorted](unsorted): what is still in your hand this month. It does not count until you file it.',
               '[Roll over](rollover): sends this month’s leftover into next month. See [Rolling over](@rollover).',
@@ -278,7 +279,7 @@ export const GUIDE: Part[] = [
         blocks: [
           {
             kind: 'p',
-            text: 'Sport mode turns off aim assist. A receipt you release above your hand, or flick upward, is thrown at your hand’s speed. It lands wherever physics puts it. A desk fan blows it sideways and changes after every throw. A miss bounces and comes back to your hand.',
+            text: 'Sport mode turns off aim assist. A receipt you release above your hand, or flick upward, is thrown at your hand’s speed. It lands wherever physics puts it. A desk fan blows it sideways and changes after every throw. A miss bounces and comes back to your hand. Sticky notes in your hand are thrown the same way.',
           },
           { kind: 'live', control: 'sport' },
           { kind: 'note', text: 'While it is on, the button shows your streak and how many throws went in.' },
@@ -325,13 +326,14 @@ export const GUIDE: Part[] = [
           { kind: 'h', id: 'sticky', text: 'Sticky notes' },
           {
             kind: 'p',
-            text: 'Drag a note off the [pad](note-pad) and stick it anywhere on the wall, even over something else. Each one is a different color. Write a short line on it.',
+            text: 'A [stack of blank notes](note-pad) lies on the floor, by your hand. Drag the top sheet off it and stick it anywhere on the wall, even over something else. The note is made when you let go, with nothing written on it. Each sheet is a different color.',
           },
           {
             kind: 'ul',
             items: [
-              'Click a note to change what it says. Drag it to move it. Right-click it for its color.',
-              'Pull a note down off the wall and it crumples into a ball. Throw it into a bin or the trash like a receipt. It holds no money.',
+              'Click a note on the wall to write on it. Press Enter or click away to keep it. A note with nothing written on it is kept too, so you can leave one blank. Drag a note to move it. Right-click it for its color.',
+              'A note is paper, like a receipt. Drag a note, or a sheet off the stack, into your hand: it sits at the right edge of the hand, beside the cards. Drag it from there like a card.',
+              'A note stays flat over the wall and over your hand. Anywhere else it crumples into a ball. Drop it on a bin or the trash, or flick it toward one, like a receipt. It holds no money.',
               'A bin’s list shows a note as a note. Click it there to stick it back on the wall.',
             ],
           },

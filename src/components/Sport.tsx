@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, type CSSProperties } from 'react';
 import { finishShot, useSport, type Shot } from '../sport';
 import { BALL, binEls, emitCatch } from '../fx';
-import { fileTxn } from '../actions';
+import { fileNote, fileTxn } from '../actions';
 import { PaperBall } from './PaperBall';
 import { markLanding } from '../pile';
 import { TRASH } from '../lib/types';
@@ -82,8 +82,9 @@ function FlyingBall({ shot }: { shot: Shot }) {
         const st = useSport.getState();
         label = binId === TRASH ? 'Trashed' : st.streak >= 1 ? `Swish! ×${st.streak + 1}` : 'Swish!';
         markLanding(shot.txn.id, x, y);
-        fileTxn(shot.txn.id, binId, binId === TRASH ? undefined : shot.learn);
-        emitCatch(binId, shot.txn.amount);
+        if (shot.note) fileNote(shot.note.id, binId, useStore.getState().ui.month);
+        else fileTxn(shot.txn.id, binId, binId === TRASH ? undefined : shot.learn);
+        emitCatch(binId, shot.txn.amount, !!shot.note);
       }
       landed = { hit: !!binId, label, x, y: y - 30 };
     };
@@ -203,7 +204,7 @@ function FlyingBall({ shot }: { shot: Shot }) {
     <>
       <div ref={shadowRef} className="sport-shadow" />
       <div ref={ballRef} className="sport-ball">
-        <PaperBall ball={shot.ball} size={BALL} />
+        <PaperBall ball={shot.ball} size={BALL} tint={shot.note?.color} />
       </div>
     </>
   );
