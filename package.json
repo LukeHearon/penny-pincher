@@ -3,6 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "description": "Throw your card transactions into monthly budget bins.",
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "start": "node server/index.mjs",
