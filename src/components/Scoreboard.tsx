@@ -33,13 +33,19 @@ export function Tween({ value, format }: { value: number; format: (v: number) =>
 
 const whole = (v: number) => money(v, { round: true });
 
-export function Scoreboard({ onCash }: { onCash: (rect: DOMRect, mode: 'add' | 'peek') => void }) {
+/** What is still unsorted: in the month in view, and per other month (for the tooltip). */
+export interface Unsorted {
+  count: number;
+  amount: number;
+  others: (readonly [string, number])[];
+}
+
+export function Scoreboard({ onCash, unsorted }: { onCash: (rect: DOMRect, mode: 'add' | 'peek') => void; unsorted: Unsorted }) {
   const month = useStore((s) => s.ui.month);
   const rolls = useStore((s) => !!s.state.rollover[month]);
   const sum = useMonthSummary(month);
   const prev = addMonths(month, -1);
   const positive = sum.left >= 0;
-  const used = sum.available > 0 ? Math.min(1, Math.max(0, sum.spent / sum.available)) : sum.spent > 0 ? 1 : 0;
   const tip = [
     `Available ${money(sum.available)}`,
     `Income ${money(sum.income)}`,
@@ -81,13 +87,44 @@ export function Scoreboard({ onCash }: { onCash: (rect: DOMRect, mode: 'add' | '
         </div>
       </div>
       <div className="stat-op">=</div>
-      <div className={`stat surplus ${positive ? 'pos' : 'neg'}`} data-tip={`${positive ? 'Left' : 'Over'} ${money(sum.left, { signed: true })}\n${rolls ? 'Rolls into' : 'Stays here, not rolled into'} ${monthLabel(addMonths(month, 1), 'short')}`}>
-        <label>{positive ? 'Left' : 'Over'}</label>
+      <div
+        className={`stat surplus ${positive ? 'pos' : 'neg'}`}
+        data-tip={`${positive ? `${money(sum.left)} remaining of ${money(sum.available)}` : `${money(-sum.left)} over ${money(sum.available)}`}\n${rolls ? 'Rolls into' : 'Stays here, not rolled into'} ${monthLabel(addMonths(month, 1), 'short')}`}
+      >
+        <label>{positive ? 'Remaining' : 'Over'}</label>
         <div className="stat-value big">
           <Tween value={sum.left} format={(v) => money(v, { signed: true, round: true })} />
         </div>
-        <div className="gauge">
-          <span style={{ transform: `scaleX(${used})` }} />
+        <div className="stat-note">
+          {positive ? 'of' : 'over'} {whole(sum.available)}
+        </div>
+      </div>
+      <UnsortedSlip month={month} {...unsorted} />
+    </div>
+  );
+}
+
+/**
+ * The running total of unsorted receipts, on a slip of receipt paper taped to the chalkboard.
+ * It doesn't count toward Spent or Remaining until the receipts are filed.
+ */
+function UnsortedSlip({ month, count, amount, others }: Unsorted & { month: string }) {
+  const elsewhere = others.reduce((a, [, n]) => a + n, 0);
+  if (!count && !elsewhere) return null;
+  const tip = [
+    `${count} unsorted in ${monthLabel(month)}`,
+    'Not counted in Spent or Remaining until you file them',
+    ...others.slice(-6).reverse().map(([m, n]) => `${monthLabel(m, 'short')}: ${n}`),
+  ].join('\n');
+  return (
+    <div className="unsorted-slip" data-tip={tip} data-help-target="unsorted">
+      <span className="us-tape" />
+      <div className="us-paper">
+        <label>Unsorted</label>
+        <div className="us-value">
+          <span key={amount} className="tick">
+            {money(amount, { round: true })}
+          </span>
         </div>
       </div>
     </div>

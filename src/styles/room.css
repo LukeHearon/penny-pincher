@@ -188,17 +188,59 @@
   border-color: #fff;
   border-style: solid;
 }
-.wall .gauge {
-  top: calc(100% + 6px);
-  height: 3px;
-  background: rgba(255, 255, 255, 0.1);
+.wall .stat-note {
+  top: calc(100% - 2px);
+  font-family: var(--chalk-font);
+  font-size: 12px;
+  color: var(--chalk-dim);
 }
-.wall .gauge span {
-  background: #bdf0c6;
-  opacity: 0.85;
+
+/* The unsorted total: a slip of thermal receipt paper taped to the chalkboard, right of Remaining. */
+.unsorted-slip {
+  position: relative;
+  align-self: center;
+  margin: 6px -6px 0 4px;
+  transform: rotate(3deg);
+  filter: drop-shadow(1px 3px 3px rgba(0, 0, 0, 0.45));
+  animation: pop-in 0.3s var(--spring) both;
 }
-.wall .stat.surplus.neg .gauge span {
-  background: #ffb4b0;
+.us-paper {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 9px 12px 12px;
+  background: linear-gradient(180deg, #f7f6f1, #ecebe4);
+  /* Torn (zigzag) bottom edge, like the receipts. */
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 4px), 92% 100%, 84% calc(100% - 4px), 76% 100%, 68% calc(100% - 4px), 60% 100%, 52% calc(100% - 4px), 44% 100%, 36% calc(100% - 4px), 28% 100%, 20% calc(100% - 4px), 12% 100%, 4% calc(100% - 4px), 0 100%);
+  color: var(--rc-ink);
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  text-transform: uppercase;
+  text-shadow: none;
+}
+.us-paper label {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  opacity: 0.7;
+}
+.us-paper .us-value {
+  font-size: 17px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  opacity: 0.88;
+}
+.us-tape {
+  position: absolute;
+  z-index: 1;
+  top: -6px;
+  left: 50%;
+  width: 34px;
+  height: 12px;
+  margin-left: -17px;
+  transform: rotate(-5deg);
+  background: rgba(255, 255, 255, 0.45);
+  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.12);
 }
 
 /* A nail, for things that hang. */
@@ -681,13 +723,8 @@ body.is-dragging .sticky-note {
   border-top: none;
   background: none;
 }
-.sort-view .unsorted-stat label,
-.sort-view .us-sub,
 .sort-view .rollover-toggle {
   color: rgba(255, 240, 220, 0.6);
-}
-.sort-view .us-value {
-  color: rgba(255, 245, 230, 0.85);
 }
 .sort-view .hand-side {
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);

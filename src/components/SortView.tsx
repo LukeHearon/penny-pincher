@@ -15,7 +15,6 @@ import { BinPeek, NewBinPopover, NotePopover, QuickAdd } from './BinPeek';
 import { binEls, throwTxn, throwMany, cardEl, splitAndThrow } from '../fx';
 import { DECK, deckEl, useDrag } from '../drag';
 import { deleteBin, focusTxn, resetLayout, skipTxn } from '../actions';
-import { money } from '../lib/money';
 import { binLive } from '../lib/budget';
 import { isTypingTarget, keyFromEvent } from '../lib/keys';
 import { addMonths, monthLabel } from '../lib/dates';
@@ -222,7 +221,14 @@ export function SortView() {
           <WallCalendar month={month} />
           <VoiceSign />
         </div>
-        <Scoreboard onCash={(rect, mode) => setPop(mode === 'add' ? { kind: 'add', binId: CASH, rect } : { kind: 'peek', binId: CASH, rect })} />
+        <Scoreboard
+          onCash={(rect, mode) => setPop(mode === 'add' ? { kind: 'add', binId: CASH, rect } : { kind: 'peek', binId: CASH, rect })}
+          unsorted={{
+            count: queue.length,
+            amount: queue.reduce((a, t) => a + t.amount, 0),
+            others: otherMonths.map((m) => [m, unsortedByMonth.get(m) ?? 0] as const),
+          }}
+        />
         <div className="wall-side right">
           <TodoPad />
           <StickyNote month={month} label={monthLabel(month)} onClick={onNewBin} />
@@ -294,7 +300,6 @@ export function SortView() {
         />
         <div className="hand-side right">
           <NotePad />
-          <UnsortedStat month={month} count={queue.length} amount={queue.reduce((a, t) => a + t.amount, 0)} others={otherMonths.map((m) => [m, unsortedByMonth.get(m) ?? 0] as const)} />
           <RolloverToggle />
         </div>
       </div>
@@ -314,29 +319,6 @@ export function SortView() {
       {pop?.kind === 'newbin' && <NewBinPopover month={month} anchor={pop.rect} onClose={() => setPop(null)} />}
       {pop?.kind === 'split' && <QuickSplit t={pop.txn} anchor={pop.rect} colorOf={colorOf} onClose={() => setPop(null)} />}
       {pop?.kind === 'note' && <NotePopover t={pop.txn} anchor={pop.rect} onClose={() => setPop(null)} />}
-    </div>
-  );
-}
-
-/** Bottom-bar summary of what's still unsorted. It doesn't count toward spent or left. */
-function UnsortedStat({ month, count, amount, others }: { month: string; count: number; amount: number; others: (readonly [string, number])[] }) {
-  const elsewhere = others.reduce((a, [, n]) => a + n, 0);
-  if (!count && !elsewhere) return null;
-  const tip = [
-    `${count} unsorted in ${monthLabel(month)}`,
-    "Not counted in Spent or Left until you file them",
-    ...others.slice(-6).reverse().map(([m, n]) => `${monthLabel(m, 'short')}: ${n}`),
-  ].join('\n');
-  return (
-    <div className="unsorted-stat" data-tip={tip} data-help-target="unsorted">
-      <label>Unsorted</label>
-      <div className="us-value">
-        <span key={amount} className="tick">{money(amount, { round: true })}</span>
-      </div>
-      <div className="us-sub">
-        {count} card{count === 1 ? '' : 's'}
-        {elsewhere > 0 && <> · {elsewhere} in other months</>}
-      </div>
     </div>
   );
 }

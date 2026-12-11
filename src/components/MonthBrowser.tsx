@@ -131,7 +131,7 @@ export function MonthBrowser({ anchor, onClose }: { anchor: DOMRect; onClose: ()
                 style={{ '--d': `${Math.min(Math.abs(i - sel), 12) * 14}ms` } as CSSProperties}
                 onClick={() => go(m)}
                 onPointerEnter={() => setPreview(m)}
-                data-tip={st ? `${monthLabel(m)}\n${st.left >= 0 ? 'Left' : 'Over'} ${money(st.left, { signed: true, round: true })}${unsorted ? `\n${unsorted} unsorted` : ''}` : undefined}
+                data-tip={st ? `${monthLabel(m)}\n${st.left >= 0 ? 'Remaining' : 'Over'} ${money(st.left, { signed: true, round: true })}${unsorted ? `\n${unsorted} unsorted` : ''}` : undefined}
               >
                 {(mo === '01' || i === 0) && <span className="mb-year">{y}</span>}
                 <span className="mb-name">{monthLabel(m, 'short').split(' ')[0]}</span>

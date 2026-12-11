@@ -106,6 +106,7 @@ export const GUIDE: Part[] = [
             items: [
               'A [calendar](calendar) for the month in view. Click it to browse months. See [Months](@months#browse).',
               'A [chalkboard](scoreboard) with the month’s numbers. See [The month’s money](@months).',
+              'A slip taped to the chalkboard with the [Unsorted](unsorted) total: what is still in your hand this month. It does not count until you file it.',
               'A [to-do list](todo), and the sticky notes you stick up. See [Notes and the to-do list](@notes).',
               'A [+ Bin](new-bin) sticky note that adds a bin for this month only. See [One-month bins](@budget-tab#one-month).',
               'A [light switch](snap) for snap to grid. See [Moving bins](@arranging).',
@@ -120,7 +121,6 @@ export const GUIDE: Part[] = [
               'The [stack](deck): the receipts not yet dealt into your hand.',
               'A [stack of blank sticky notes](note-pad) on the floor. See [Notes and the to-do list](@notes).',
               '[Sport mode](sport) and the [microphone](mic). See [Sport mode](@sport) and [Voice sorting](@voice).',
-              '[Unsorted](unsorted): what is still in your hand this month. It does not count until you file it.',
               '[Roll over](rollover): sends this month’s leftover into next month. See [Rolling over](@rollover).',
             ],
           },
@@ -369,7 +369,7 @@ export const GUIDE: Part[] = [
         blocks: [
           {
             kind: 'p',
-            text: 'Each month’s money is its income, plus last month’s leftover if it was rolled over, plus extra cash. The [chalkboard](scoreboard) on the wall shows what is available, what is spent and what is left.',
+            text: 'Each month’s money is its income, plus last month’s leftover if it was rolled over, plus extra cash. The [chalkboard](scoreboard) on the wall shows what is available, what is spent and what is remaining (for example “$600 remaining of $4,000”).',
           },
           {
             kind: 'ul',
@@ -381,7 +381,7 @@ export const GUIDE: Part[] = [
           },
           {
             kind: 'p',
-            text: 'Receipts in your hand do not count until you file them. Their total is shown at [Unsorted](unsorted).',
+            text: 'Receipts in your hand do not count until you file them. Their total is on the [Unsorted](unsorted) slip taped to the chalkboard.',
           },
           { kind: 'h', id: 'browse', text: 'Changing month' },
           {
