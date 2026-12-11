@@ -12,7 +12,7 @@ export type Modal =
   | { kind: 'txn'; id?: string }
   | { kind: 'split'; id: string }
   | { kind: 'data' }
-  | { kind: 'statement'; file: string }
+  | { kind: 'statement'; file: string; highlight?: string }
   | { kind: 'bin'; binId: string };
 
 export interface Toast {

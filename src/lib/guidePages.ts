@@ -216,7 +216,7 @@ export const GUIDE: Part[] = [
           {
             kind: 'ul',
             items: [
-              '**Edit**: double-click a receipt, or press `E`. You can change the description, amount and date. The statement file does not change.',
+              '**Edit**: double-click a receipt, or press `E`. You can change the description, amount and date. The statement file does not change. **View in statement** opens the statement file it came from, with its row highlighted.',
               '**Notes, splits, more**: right-click any receipt or row.',
               '**Add a transaction**: the **+** on a [bin](bin) adds one there. [+](new-txn) in the header, or `N`, adds one anywhere.',
               '**Money in**: start the amount with a plus sign, for example `+50` for a gift, a sale or a refund. A plain number is a cost. Money in that belongs to no bin goes to _Extra cash_.',
@@ -553,7 +553,7 @@ export const GUIDE: Part[] = [
         blocks: [
           {
             kind: 'p',
-            text: 'The [Statements tab](tab-statements) has one section per card. Each shows a calendar of which months its statements cover, with gaps marked, and how many receipts are still unsorted per month. The files are grouped by year. Click a file to see its transactions.',
+            text: 'The [Statements tab](tab-statements) has one section per card. Each shows a calendar of which months its statements cover, with gaps marked, and how many receipts are still unsorted per month. The files are grouped by year. Click a file to see its transactions. To jump to one transaction’s row, use **View in statement** in its edit window.',
           },
           {
             kind: 'p',
