@@ -31,8 +31,8 @@ export interface Model {
 
 /** A plastic storage tote. */
 export const TOTE: Model = { shape: 'box', topW: 150, topD: 92, floorW: 132, floorD: 76, rim: 36, wall: 3, lip: 5 };
-/** A metal garbage can. */
-export const CAN: Model = { shape: 'round', topW: 104, topD: 104, floorW: 84, floorD: 84, rim: 60, wall: 3, lip: 3 };
+/** A mesh office wastebasket: taller than wide, tapered, with a thin wall and a rolled rim (`lip` is the rim tube's radius). */
+export const CAN: Model = { shape: 'round', topW: 100, topD: 100, floorW: 78, floorD: 78, rim: 76, wall: 1.5, lip: 2.5 };
 
 /** The shared eye: how steeply it looks down (degrees above the horizon) and its vertical field of view, over the canvas's height. */
 export const EYE = { elevation: 45, fov: 30 };
@@ -47,7 +47,7 @@ const FILL = 0.94;
 
 /**
  * The slot (the HTML box a bin is fitted into) has extra room around it for things drawn
- * outside the bin: its shadow, balls spilling over, balls dropping in from above, the can's lid.
+ * outside the bin: its shadow, balls spilling over, balls dropping in from above.
  * Fractions of the slot's width.
  */
 export const MARGIN = { side: 0.28, top: 1.2, bottom: 0.3 };
