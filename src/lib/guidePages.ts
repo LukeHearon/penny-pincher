@@ -94,7 +94,7 @@ export const GUIDE: Part[] = [
         blocks: [
           {
             kind: 'p',
-            text: 'Sorting happens in a room on the [Sort tab](tab-sort). The [bins](bin) stand on an oak floor in front of a painted wall. Each bin is a 3D plastic tote, seen from above, and the [trash can](trash) stands after the last one.',
+            text: 'Sorting happens in a room on the [Sort tab](tab-sort). The [bins](bin) stand on an oak floor in front of a painted wall. Each bin is a 3D plastic tote, seen from above, and the [wastebasket](trash), a round steel-mesh office bin, stands after the last one.',
           },
           {
             kind: 'p',
@@ -150,7 +150,7 @@ export const GUIDE: Part[] = [
           {
             kind: 'ul',
             items: [
-              '**Trash**: drag to the [garbage can](trash), or press `Delete`. Its lid opens when something is coming. Trashed items do not count. Click the can to see them and restore one.',
+              '**Trash**: drag to the [wastebasket](trash), or press `Delete`. You can see the trashed receipts through its mesh. Trashed items do not count. Click the wastebasket to see them and restore one.',
               '**Skip**: press `Space` to send the selected receipt to the back of the queue. Or drop it on the [stack](deck) to put it at the bottom.',
               '**Select**: press `←` `→`, or point at a receipt. `Enter` then sorts the receipt under the pointer.',
               '**Accept all**: when several receipts have a suggestion, [Accept](accept-all) files them all into their suggested bins at once.',
@@ -262,7 +262,7 @@ export const GUIDE: Part[] = [
         blocks: [
           {
             kind: 'p',
-            text: 'Drag a [bin](bin), or the [trash can](trash), anywhere on the floor. From then on each bin stays where you put it, and the view zooms to fit them all. Drag one past the edge and the view pulls back to make room.',
+            text: 'Drag a [bin](bin), or the [wastebasket](trash), anywhere on the floor. From then on each bin stays where you put it, and the view zooms to fit them all. Drag one past the edge and the view pulls back to make room.',
           },
           {
             kind: 'p',

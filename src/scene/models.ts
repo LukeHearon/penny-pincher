@@ -5,7 +5,7 @@ import type { Model } from './view';
 import { noteTexture } from '../lib/notes';
 
 /**
- * The 3D models: plastic totes, the metal garbage can, and crumpled paper balls.
+ * The 3D models: plastic totes, the mesh wastebasket, and crumpled paper balls.
  * Built once per bin; materials take the bin's colour.
  */
 
@@ -112,8 +112,6 @@ export interface BinParts {
   setColor(color: string): void;
   /** Glow for hover / target / suggestion, 0..1. */
   setGlow(k: number): void;
-  /** The can's lid, opened by an angle in radians (cans only). */
-  lid?: THREE.Object3D;
 }
 
 export function buildTote(m: Model): BinParts {
@@ -204,69 +202,102 @@ export function buildTote(m: Model): BinParts {
   };
 }
 
+let meshTex: THREE.Texture | null = null;
+
+/**
+ * One cell of the wastebasket's steel mesh: a diamond made by two diagonal wires, white on
+ * black (an alpha map: white is wire, black is a hole). It tiles in both directions.
+ */
+function meshTexture(): THREE.Texture {
+  if (meshTex) return meshTex;
+  const S = 128;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#000';
+  g.fillRect(0, 0, S, S);
+  g.strokeStyle = '#fff';
+  g.lineWidth = S * 0.15;
+  g.lineCap = 'butt';
+  g.beginPath();
+  // Each diagonal also drawn one tile to each side, so the wires meet across the tile's edges.
+  for (const k of [-1, 0, 1]) {
+    g.moveTo(k * S, 0);
+    g.lineTo(k * S + S, S);
+    g.moveTo(k * S + S, 0);
+    g.lineTo(k * S, S);
+  }
+  g.stroke();
+  meshTex = new THREE.CanvasTexture(c);
+  meshTex.wrapS = meshTex.wrapT = THREE.RepeatWrapping;
+  meshTex.anisotropy = 8;
+  return meshTex;
+}
+
+/**
+ * A mesh home-office wastebasket: a round, open-top basket of dark gunmetal steel mesh, wider at
+ * the top, with a solid rolled rim and a solid band around the foot. The mesh is one see-through
+ * wall (an alpha-mapped cone, drawn from both sides), so the paper balls inside show through it.
+ */
 export function buildCan(m: Model): BinParts {
   const group = new THREE.Group();
-  const metal = new THREE.MeshStandardMaterial({ color: '#a19eb0', metalness: 0.85, roughness: 0.34, side: THREE.DoubleSide });
-  const inside = new THREE.MeshStandardMaterial({ color: '#2b2935', metalness: 0.6, roughness: 0.6, side: THREE.DoubleSide });
   const R = m.topW / 2;
   const r = m.floorW / 2;
-  // Corrugated sides: the radius ripples around the can.
-  const ribs = (i: number) => 1 + 0.022 * Math.max(0, Math.cos((i / 56) * Math.PI * 2 * 14)) ** 2;
-  const outer = new THREE.Mesh(loft(circle(r + m.wall), circle(R + m.wall), m.rim, ribs), metal);
-  outer.castShadow = true;
-  const inner = new THREE.Mesh(loft(circle(r), circle(R), m.rim), inside);
-  inner.receiveShadow = true;
-  const floor = new THREE.Mesh(flat(circle(r), 0.4), inside);
+  /** Radius of the wall's middle at height y. */
+  const at = (y: number) => r + (R - r) * (y / m.rim) + m.wall / 2;
+  const BAND = m.rim * 0.11;
+
+  // Painted gunmetal steel: dark, metallic enough to pick up the room's light on the wires and rim.
+  const steel = { color: '#3d3e46', metalness: 0.75, roughness: 0.42 };
+  const tex = meshTexture().clone();
+  // About 7 units a diamond around the middle, a little taller than wide.
+  const around = 44;
+  const cell = (Math.PI * 2 * at(m.rim / 2)) / around;
+  tex.repeat.set(around, Math.round((m.rim - BAND) / (cell * 1.25)));
+  tex.needsUpdate = true;
+  const meshMat = new THREE.MeshStandardMaterial({
+    ...steel,
+    alphaMap: tex,
+    // Smooth wire edges with the canvas's antialiasing; the small test drops the empty holes
+    // (and makes the shadow show the mesh pattern).
+    alphaToCoverage: true,
+    alphaTest: 0.05,
+    side: THREE.DoubleSide,
+    shadowSide: THREE.DoubleSide,
+  });
+  const solid = new THREE.MeshStandardMaterial({ ...steel, side: THREE.DoubleSide });
+  const rimMat = new THREE.MeshStandardMaterial({ ...steel, color: '#4a4b54', roughness: 0.3 });
+  const floorMat = new THREE.MeshStandardMaterial({ color: '#1d1d23', metalness: 0.55, roughness: 0.6 });
+
+  const wall = new THREE.Mesh(new THREE.CylinderGeometry(at(m.rim), at(BAND), m.rim - BAND, 88, 1, true), meshMat);
+  wall.position.y = (m.rim + BAND) / 2;
+  wall.castShadow = true;
+  wall.receiveShadow = true;
+
+  // The solid foot: a short band of sheet steel with a rolled edge on top, and the bottom inside.
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(at(BAND), at(0), BAND, 72, 1, true), solid);
+  band.position.y = BAND / 2;
+  band.castShadow = true;
+  band.receiveShadow = true;
+  const bandEdge = new THREE.Mesh(new THREE.TorusGeometry(at(BAND), 1.1, 6, 72), rimMat);
+  bandEdge.rotation.x = Math.PI / 2;
+  bandEdge.position.y = BAND;
+  const floor = new THREE.Mesh(flat(circle(r + m.wall / 2), 0.4), floorMat);
   floor.receiveShadow = true;
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(R + m.wall * 0.6, 3.2, 10, 72), metal);
+
+  // The rolled rim: a solid steel tube around the top of the mesh.
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(at(m.rim), m.lip, 12, 88), rimMat);
   rim.rotation.x = Math.PI / 2;
   rim.position.y = m.rim;
   rim.castShadow = true;
-  const band = new THREE.Mesh(new THREE.TorusGeometry(r + m.wall + 0.5, 2.4, 8, 64), metal);
-  band.rotation.x = Math.PI / 2;
-  band.position.y = 3;
-  for (const y of [0.36, 0.72]) {
-    const b = new THREE.Mesh(new THREE.TorusGeometry(r + (R - r) * y + m.wall + 1.6, 1.4, 6, 64), metal);
-    b.rotation.x = Math.PI / 2;
-    b.position.y = m.rim * y;
-    group.add(b);
-  }
-  group.add(outer, inner, floor, rim, band);
-
-  // Lid, hinged at the back of the rim.
-  const lid = new THREE.Group();
-  lid.position.set(0, m.rim + 1, -(R + m.wall));
-  const LR = R + m.wall + 4;
-  const disc = new THREE.Mesh(new THREE.CylinderGeometry(LR, LR, 3, 72), metal);
-  disc.position.set(0, 1.5, LR - 4);
-  disc.castShadow = true;
-  const dome = new THREE.Mesh(new THREE.SphereGeometry(LR * 0.92, 48, 12, 0, Math.PI * 2, 0, Math.PI * 0.18), metal);
-  dome.scale.set(1, 0.9, 1);
-  dome.position.set(0, 3 - LR * 0.92 * 0.9 * Math.cos(Math.PI * 0.18), LR - 4);
-  const handle = new THREE.Mesh(new THREE.TorusGeometry(10, 2, 8, 24, Math.PI), new THREE.MeshStandardMaterial({ color: '#3a3846', metalness: 0.7, roughness: 0.4 }));
-  handle.position.set(0, 3 + LR * 0.92 * 0.9 * (1 - Math.cos(Math.PI * 0.18)) + 0.5, LR - 4);
-  // The underside (what you see of a propped-open lid): a rolled edge and a darker pressed centre.
-  const edge = new THREE.Mesh(new THREE.TorusGeometry(LR - 1, 2.2, 8, 72), metal);
-  edge.rotation.x = Math.PI / 2;
-  edge.position.set(0, 0.2, LR - 4);
-  const under = new THREE.Mesh(
-    new THREE.CircleGeometry(LR * 0.78, 64),
-    new THREE.MeshStandardMaterial({ color: '#55525f', metalness: 0.75, roughness: 0.45 }),
-  );
-  under.rotation.x = Math.PI / 2;
-  under.position.set(0, -0.15, LR - 4);
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(LR * 0.78, 1.1, 6, 64), metal);
-  ring.rotation.x = Math.PI / 2;
-  ring.position.set(0, -0.2, LR - 4);
-  lid.add(disc, dome, handle, edge, under, ring);
-  group.add(lid);
+  rim.receiveShadow = true;
+  group.add(wall, band, bandEdge, floor, rim);
 
   return {
     group,
-    lid,
     setColor() {},
     setGlow(k) {
-      metal.emissive.set('#ffffff').multiplyScalar(k * 0.08);
+      for (const mat of [meshMat, solid, rimMat]) mat.emissive.set('#ffffff').multiplyScalar(k * 0.08);
     },
   };
 }

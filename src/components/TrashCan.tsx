@@ -7,13 +7,13 @@ import { BinPile } from './BinPile';
 import type { PileItem } from '../pile';
 import { CAN } from '../scene/view';
 
-/** The can is a little narrower than a tote, so with its lid it takes about the same room. */
+/** The wastebasket is a little narrower than a tote, and taller, so it takes about the same room. */
 const CAN_W = 140;
 
 /**
- * A round metal garbage can (a 3D model, see scene/models.ts), seen from the same angle as the
- * bins and the same width, so it sits on the board's grid as the last cluster. Trashed receipts
- * land inside it as paper balls. Its lid swings open while you drag.
+ * A round steel-mesh office wastebasket (a 3D model, see scene/models.ts), seen from the same
+ * angle as the bins, so it sits on the board's grid as the last cluster. Trashed receipts land
+ * inside it as paper balls, which show through the mesh.
  */
 export function TrashCan({
   items,

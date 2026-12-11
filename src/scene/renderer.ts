@@ -3,7 +3,6 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { getWorld, liveKeys, step, views, type Body, type View } from '../pile';
 import { aimShared, eyeLens, focal, viewRect, type Eye, type Model, type Rect } from './view';
 import { ballGeometry, ballMaterial, noteMaterial, buildCan, buildTote, type BinParts } from './models';
-import { landingAt } from '../fx';
 import { whenIdle, type Deadline } from '../lib/idle';
 
 /**
@@ -47,7 +46,6 @@ export interface Slot {
   drawn: Rect | null;
   clipEl: Element | null | undefined;
   glow: number;
-  lid: number;
   shadowDirty: boolean;
 }
 
@@ -178,7 +176,6 @@ export function addSlot(o: { key: string; binId: string; el: HTMLElement; model:
     drawn: null,
     clipEl: undefined,
     glow: 0,
-    lid: 0,
     shadowDirty: true,
   };
   slots.add(slot);
@@ -238,7 +235,6 @@ export function removeSlot(slot: Slot) {
   for (const bm of slot.balls.values()) slot.scene.remove(bm.mesh);
   slot.balls.clear();
   slot.parts.setGlow(0);
-  if (slot.parts.lid) slot.parts.lid.rotation.x = 0;
   let list = pool.get(slot.model);
   if (!list) pool.set(slot.model, (list = []));
   if (list.length < POOL_MAX) {
@@ -420,19 +416,15 @@ function makeBall(slot: Slot, b: Body): BallMesh {
 }
 
 /** How much a bin glows: targeted > hovered > suggested. */
-function lookOf(slot: Slot): { glow: number; lid: number; sig: string } {
+function lookOf(slot: Slot): { glow: number; sig: string } {
   const host = slot.el.closest<HTMLElement>('.bin, .can');
-  if (!host) return { glow: 0, lid: 0, sig: '' };
+  if (!host) return { glow: 0, sig: '' };
   const c = host.classList;
   const targeted = c.contains('targeted');
   const hover = host.matches(':hover');
   const suggested = !!host.closest('.suggested');
   const glow = targeted ? 1 : hover ? 0.35 : suggested ? 0.55 : 0;
-  // Lid: shut at rest (so the can takes no more room than a bin). It lifts a little under the
-  // pointer and swings open while you drag or while a card is on its way (and as it drops in).
-  const incoming = (landingAt.get(slot.binId) ?? 0) > performance.now() - 350;
-  const lid = targeted ? 2.05 : c.contains('awake') || incoming ? 1.9 : hover ? 0.45 : 0;
-  return { glow, lid, sig: `${targeted}${hover}${suggested}` };
+  return { glow, sig: `${targeted}${hover}${suggested}` };
 }
 
 function wake() {
@@ -479,13 +471,6 @@ function frame(now: number) {
       slot.glow += (look.glow - slot.glow) * Math.min(1, dt * 14);
       if (Math.abs(look.glow - slot.glow) <= 0.01) slot.glow = look.glow;
       slot.parts.setGlow(slot.glow);
-      slot.dirty = true;
-    }
-    if (slot.parts.lid && Math.abs(look.lid - slot.lid) > 0.002) {
-      slot.lid += (look.lid - slot.lid) * Math.min(1, dt * 12);
-      if (Math.abs(look.lid - slot.lid) <= 0.002) slot.lid = look.lid;
-      slot.parts.lid.rotation.x = -slot.lid;
-      slot.shadowDirty = true;
       slot.dirty = true;
     }
     const world = getWorld(slot.key);
