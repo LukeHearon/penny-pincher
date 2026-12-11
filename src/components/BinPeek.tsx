@@ -12,6 +12,7 @@ import type { WallNote } from '../lib/types';
 import { CardFace, PeekAmount } from './CardFace';
 import { txnMenu } from './menus';
 import { toast, undo } from '../store';
+import { boardApi } from './Board';
 
 /** The transactions filed in a bin (or the trash) this month. Rows can be dragged to other bins. */
 export function BinPeek({
@@ -304,7 +305,8 @@ export function QuickAdd({
 }
 
 /** Form for a one-month bin: a name, a budget and the category it joins. */
-export function NewBinPopover({ month, anchor, onClose }: { month: string; anchor: DOMRect; onClose: () => void }) {
+/** Names a new one-month bin. `at`: the screen point it was dragged out of the closet to, where it stands on the floor. */
+export function NewBinPopover({ month, anchor, at, onClose }: { month: string; anchor: DOMRect; at?: { x: number; y: number }; onClose: () => void }) {
   const { state } = useDerived();
   const [name, setName] = useState('');
   const [amt, setAmt] = useState('');
@@ -315,7 +317,7 @@ export function NewBinPopover({ month, anchor, onClose }: { month: string; ancho
   useEffect(() => nameRef.current?.focus(), []);
   const submit = () => {
     if (!valid) return;
-    addBin(groupId, { name: name.trim(), budget: budget!, month });
+    addBin(groupId, { name: name.trim(), budget: budget!, month }, at && ((id) => boardApi.current?.layoutWithNew(id, at.x, at.y) ?? null));
     onClose();
   };
   return (

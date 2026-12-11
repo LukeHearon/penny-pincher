@@ -6,7 +6,7 @@ import { TrashCan } from './TrashCan';
 import { binLive } from '../lib/budget';
 import { TRASH, type BinPos, type Month } from '../lib/types';
 import { makeGrid, placeAll, snapAll, type Box, type Camera, type Size } from '../lib/layout';
-import { cameraFor, dropInView, keepInView, minScale, toBoard, viewSize } from '../lib/viewport';
+import { cameraFor, dropInView, dropNewItem, keepInView, minScale, toBoard, viewSize } from '../lib/viewport';
 import { resetLayout, setLayout, setSettings } from '../actions';
 import { beginMove, endMove, moveBy } from '../spill';
 import type { PileItem } from '../pile';
@@ -38,9 +38,13 @@ interface BoardApi {
   setSnap(on: boolean): void;
   /** Put every bin back in its category row. */
   reset(): void;
+  /** Whether a screen point is over the bins' floor. */
+  contains(x: number, y: number): boolean;
+  /** The layout with a new bin `key` dropped at screen point (x, y): every bin stays where it is now. */
+  layoutWithNew(key: string, x: number, y: number): Record<string, BinPos> | null;
 }
 
-/** The month in view's board, for the snap switch on the wall (Room.tsx). */
+/** The month in view's board, for the snap switch and the bin closet on the wall (Room.tsx). */
 export const boardApi: { current: BoardApi | null } = { current: null };
 
 /**
@@ -282,8 +286,27 @@ const BoardMonth = memo(function BoardMonth({
   // The toolbar's snap button: turning it on puts every bin on the grid.
   useEffect(() => {
     if (ghost) return;
+    const layerEl = () => (freeRef.current ?? ref.current)?.parentElement ?? null;
     const mine: BoardApi = {
       reset: resetLayout,
+      contains(x, y) {
+        const r = layerEl()?.getBoundingClientRect();
+        return !!r && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+      },
+      layoutWithNew(key, x, y) {
+        const layer = layerEl();
+        if (!layer) return null;
+        let { pos, sz } = here();
+        const c = cam.current;
+        if (!c) return null;
+        const size = live.map((b) => sz[b.id]).find(Boolean) ?? BIN_EST;
+        // With the grid on, a board still in category rows goes onto the grid first, as when a bin is dragged.
+        if (snap && !placed) pos = snapped(pos, sz);
+        const L = layer.getBoundingClientRect();
+        // Where the camera can show it, as for a bin dragged on the board.
+        const V = minSRef.current ? viewSize(minSRef.current, layer.clientWidth, layer.clientHeight) : { w: Infinity, h: Infinity };
+        return dropNewItem(key, toBoard(c, x - L.left, y - L.top), size, pos, sz, V, snap ? makeGrid(size) : null);
+      },
       setSnap(on) {
         setSettings({ snapGrid: on });
         if (!on) return;

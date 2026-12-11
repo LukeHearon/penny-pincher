@@ -108,7 +108,7 @@ export const GUIDE: Part[] = [
               'A [chalkboard](scoreboard) with the month’s numbers. See [The month’s money](@months).',
               'A slip taped to the chalkboard with the [Unsorted](unsorted) total: what is still in your hand this month. It does not count until you file it.',
               'A [to-do list](todo), and the sticky notes you stick up. See [Notes and the to-do list](@notes).',
-              'A [+ Bin](new-bin) sticky note that adds a bin for this month only. See [One-month bins](@budget-tab#one-month).',
+              'A [closet](new-bin) with a spare bin peeking out. It adds a bin for this month only. See [One-month bins](@budget-tab#one-month).',
               'A [light switch](snap) for snap to grid, and an outlet whose RESET button puts the bins back in rows. See [Moving bins](@arranging).',
               'A [sign](voice-sign) with what to say, when voice is on. See [Voice sorting](@voice).',
             ],
@@ -496,7 +496,7 @@ export const GUIDE: Part[] = [
           { kind: 'h', id: 'one-month', text: 'One-month bins' },
           {
             kind: 'p',
-            text: 'The [+ Bin](new-bin) sticky note on the wall adds a bin for the month in view only, for a wedding or a move. It shows and counts only in that month. Right-click it to delete it.',
+            text: 'The [closet](new-bin) in the wall adds a bin for the month in view only, for a wedding or a move. Click it to name the new bin, or drag the bin out of it onto the floor: it stands where you drop it (or in the nearest free spot) once you name it. It shows and counts only in that month. Right-click it to delete it.',
           },
           { kind: 'h', id: 'this-budget', text: 'This budget' },
           { kind: 'live', control: 'budget-settings' },

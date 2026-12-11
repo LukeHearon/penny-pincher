@@ -436,8 +436,15 @@ export function deleteRule(id: string) {
 
 const HOTKEY_POOL = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', '=', 'q', 'w', 'r', 't', 'y', 'o', 'p', 'a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l', 'z', 'c', 'v', 'b'];
 
-/** Add a bin. With `extra.month` it is a one-month bin: it only exists in that month. */
-export function addBin(groupId?: string, extra: Partial<Pick<Bin, 'name' | 'budget' | 'month' | 'icon'>> = {}): Bin {
+/**
+ * Add a bin. With `extra.month` it is a one-month bin: it only exists in that month. `layoutFor`, given
+ * the new bin's id, gives the board layout with the bin placed (one undo step with adding it).
+ */
+export function addBin(
+  groupId?: string,
+  extra: Partial<Pick<Bin, 'name' | 'budget' | 'month' | 'icon'>> = {},
+  layoutFor?: (id: string) => AppState['layout'] | null,
+): Bin {
   const s = getState();
   // A one-month bin only needs a key that's free in its month.
   const used = new Set(s.bins.filter((b) => (extra.month ? binLive(b, extra.month) : !b.archived)).map((b) => b.hotkey));
@@ -452,13 +459,14 @@ export function addBin(groupId?: string, extra: Partial<Pick<Bin, 'name' | 'budg
     ...extra,
   };
   if (!bin.month) delete bin.month;
+  const layout = layoutFor?.(bin.id);
   commit(extra.month ? `added ${bin.name}` : 'added bin', (st) => {
     const bins = [...st.bins];
     // Insert after the last bin of the same category.
     let at = -1;
     bins.forEach((b, i) => b.groupId === bin.groupId && (at = i));
     bins.splice(at === -1 ? bins.length : at + 1, 0, bin);
-    return { ...st, bins };
+    return layout ? { ...st, bins, layout } : { ...st, bins };
   });
   return bin;
 }

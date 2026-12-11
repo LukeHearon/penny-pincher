@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { bounds, makeGrid, overlaps, type Box, type Camera } from '../src/lib/layout';
-import { cameraFor, clampInto, compactScale, dropInView, keepInView, minScale, placeWindow, toBoard, viewSize } from '../src/lib/viewport';
+import { bounds, isOnGrid, makeGrid, overlaps, type Box, type Camera } from '../src/lib/layout';
+import { cameraFor, clampInto, compactScale, dropInView, dropNewItem, keepInView, minScale, placeWindow, toBoard, viewSize } from '../src/lib/viewport';
 
 const bin = { w: 160, h: 150 };
 const g = makeGrid(bin);
@@ -132,5 +132,31 @@ describe('helpers', () => {
     expect(inside(keep, w)).toBe(true);
     const left = placeWindow(keep, { x: -2000, y: 0, ...bin }, { w: 1000, h: 600 });
     expect(left.x).toBe(-600);
+  });
+});
+
+describe('dropNewItem', () => {
+  const open = { w: Infinity, h: Infinity };
+  it('puts a new bin under the pointer, held by the middle of its body', () => {
+    const out = dropNewItem('new', { x: 200, y: 150 }, bin, {}, {}, open, null);
+    expect(out.new).toEqual({ x: 200 - bin.w / 2, y: 150 - bin.h * 0.6 });
+  });
+  it('keeps every other item where it is and moves off one in the way', () => {
+    const all = { a: { x: 120, y: 60 } };
+    const out = dropNewItem('new', { x: 200, y: 150 }, bin, all, { a: bin }, open, null);
+    expect(out.a).toEqual(all.a);
+    expect(overlaps({ ...out.new, ...bin }, { ...all.a, ...bin })).toBe(false);
+  });
+  it('takes a free cell with the grid on', () => {
+    const out = dropNewItem('new', { x: 200, y: 150 }, bin, { a: { x: 0, y: 0 } }, { a: bin }, open, g);
+    expect(isOnGrid(out.new, bin, g)).toBe(true);
+    expect(out.new).not.toEqual({ x: 0, y: 0 });
+  });
+  it('lands where the camera can show it, however far off it was dropped', () => {
+    const V = { w: 600, h: 400 };
+    const out = dropNewItem('new', { x: 5000, y: 3000 }, bin, { a: { x: 0, y: 0 } }, { a: bin }, V, null);
+    const b = bounds([{ ...out.a, ...bin }, { ...out.new, ...bin }])!;
+    expect(b.w).toBeLessThanOrEqual(V.w + 0.5);
+    expect(b.h).toBeLessThanOrEqual(V.h + 0.5);
   });
 });

@@ -8,7 +8,7 @@ import { useSport } from '../sport';
 import { Board } from './Board';
 import { Hand } from './Hand';
 import { SceneLayer } from './SceneLayer';
-import { RoomBackdrop, SnapSwitch, StickyNote, WallCalendar, useRoomTextures } from './Room';
+import { BinCloset, RoomBackdrop, SnapSwitch, WallCalendar, useRoomTextures } from './Room';
 import { NotePad, WallNotes } from './WallNotes';
 import { TodoPad } from './TodoList';
 import { BinPeek, NewBinPopover, NotePopover, QuickAdd } from './BinPeek';
@@ -29,7 +29,7 @@ type Pop =
   | { kind: 'peek'; binId: string; rect: DOMRect }
   | { kind: 'add'; binId: string; rect: DOMRect; repeat?: boolean }
   | { kind: 'note'; txn: Txn; rect: DOMRect }
-  | { kind: 'newbin'; rect: DOMRect }
+  | { kind: 'newbin'; rect: DOMRect; at?: { x: number; y: number } }
   | { kind: 'split'; txn: Txn; rect: DOMRect }
   | null;
 
@@ -177,7 +177,7 @@ export function SortView() {
   );
 
   const onTrash = useCallback((rect: DOMRect) => setPop({ kind: 'peek', binId: TRASH, rect }), []);
-  const onNewBin = useCallback((rect: DOMRect) => setPop({ kind: 'newbin', rect }), []);
+  const onNewBin = useCallback((rect: DOMRect, at?: { x: number; y: number }) => setPop({ kind: 'newbin', rect, at }), []);
 
   const acceptable = queue.filter((t) => suggestions.get(t.id));
   const hasAnything = txns.length > 0 || useStore.getState().statements.length > 0;
@@ -231,7 +231,7 @@ export function SortView() {
         />
         <div className="wall-side right">
           <TodoPad />
-          <StickyNote month={month} label={monthLabel(month)} onClick={onNewBin} />
+          <BinCloset label={monthLabel(month)} onAdd={onNewBin} />
           <SnapSwitch />
         </div>
         <WallNotes />
@@ -316,7 +316,7 @@ export function SortView() {
       {pop?.kind === 'add' && (
         <QuickAdd binId={pop.binId} month={month} anchor={pop.rect} color={colorOf(pop.binId)} repeat={pop.repeat} onClose={() => setPop(null)} />
       )}
-      {pop?.kind === 'newbin' && <NewBinPopover month={month} anchor={pop.rect} onClose={() => setPop(null)} />}
+      {pop?.kind === 'newbin' && <NewBinPopover month={month} anchor={pop.rect} at={pop.at} onClose={() => setPop(null)} />}
       {pop?.kind === 'split' && <QuickSplit t={pop.txn} anchor={pop.rect} colorOf={colorOf} onClose={() => setPop(null)} />}
       {pop?.kind === 'note' && <NotePopover t={pop.txn} anchor={pop.rect} onClose={() => setPop(null)} />}
     </div>

@@ -134,3 +134,23 @@ export function keepInView(items: { key: string; pos: BinPos; size: Size }[], V:
   }
   return out;
 }
+
+/**
+ * A new bin dropped on the board with the pointer at board point `at`: where every item stands with
+ * the new one added under `key`. The pointer holds the bin by the middle of its body; it goes to the
+ * nearest free spot there that the camera can show (as dropInView), a free cell with the grid on.
+ */
+export function dropNewItem(
+  key: string,
+  at: BinPos,
+  size: Size,
+  all: Record<string, BinPos>,
+  sizes: Record<string, Size>,
+  V: Size,
+  g: Grid | null,
+): Record<string, BinPos> {
+  const want = { x: at.x - size.w / 2, y: at.y - size.h * 0.6 };
+  const others = Object.keys(all).map((k) => ({ ...all[k], ...(sizes[k] ?? size) }));
+  const p = dropInView(want, size, others, V, g);
+  return { ...all, [key]: { x: Math.round(p.x), y: Math.round(p.y) } };
+}
