@@ -10,12 +10,15 @@ import { pathToFileURL } from 'node:url';
 
 const SR = 48000;
 const RUNS = 21;
-/** One typical call per kind: a middling amount and fill. */
+/** A typical paper-ball impact (strength 0.7, see HIT in sound.ts). */
+const typical = (m) => m.HIT.min + 0.7 * (m.HIT.full - m.HIT.min);
+/** One typical call per kind: a middling amount and fill. `m` is the module (for paperHit). */
 const calls = {
   crumple: (s) => s.crumple(2500),
-  land: (s) => s.land(2500, 0.3),
-  trash: (s) => s.trash(2500),
-  bounce: (s) => s.bounce(0.7, 2500),
+  land: (s, m) => m.paperHit(typical(m), 2500, 'tote', 0.3),
+  trash: (s, m) => m.paperHit(typical(m), 2500, 'can'),
+  bounce: (s, m) => m.paperHit(typical(m), 2500, 'board'),
+  rustle: (s, m) => m.paperHit(typical(m), 2500, 'paper'),
   slide: (s) => s.slide(),
   tick: (s) => s.tick(true),
   knock: (s) => s.knock(true, 0.3),
@@ -48,7 +51,7 @@ for (const [kind, fn] of Object.entries(calls)) {
     // A fresh module each run: a fresh context, and no throttling from the run before.
     mod = await import(`${pathToFileURL(file)}?${n++}`);
     mod.setSoundVolume(1);
-    fn(mod.sound);
+    fn(mod.sound, mod);
     const d = (await ctx.startRendering()).getChannelData(0);
     const w = SR * 0.05;
     let acc = 0;

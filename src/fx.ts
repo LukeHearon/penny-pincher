@@ -1,6 +1,6 @@
 import { create } from 'zustand';
-import { sound } from './lib/sound';
-import { fillOf } from './pile';
+import { HIT, paperHit } from './lib/sound';
+import { fillOf, liveKeys } from './pile';
 import { TRASH, type Txn } from './lib/types';
 import { fileMany, fileTxn, splitSource, splitTxn, type LearnMode } from './actions';
 import { getTxns } from './derived';
@@ -60,8 +60,9 @@ export function onCatch(fn: CatchListener) {
   return () => void catchListeners.delete(fn);
 }
 export function emitCatch(binId: string, amount: number, note?: boolean) {
-  if (binId === TRASH) sound.trash(amount);
-  else sound.land(amount, fillOf(binId));
+  // The ball joins the bin's pile and sounds when it lands there (ballSound.ts). A bin with no
+  // live pile (not on screen) still answers with a typical landing.
+  if (!liveKeys.has(binId)) paperHit(HIT.full * 0.8, amount, binId === TRASH ? 'can' : 'tote', fillOf(binId));
   catchListeners.forEach((fn) => fn(binId, amount, note));
 }
 

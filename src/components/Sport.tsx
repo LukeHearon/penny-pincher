@@ -7,7 +7,7 @@ import { markLanding } from '../pile';
 import { TRASH } from '../lib/types';
 import { setSettings } from '../actions';
 import { useStore } from '../store';
-import { sound } from '../lib/sound';
+import { paperHit, toUnits } from '../lib/sound';
 
 const G = 2300; // gravity, px/s²
 const WIND = 950; // full-strength fan push, px/s²
@@ -158,7 +158,7 @@ function FlyingBall({ shot }: { shot: Shot }) {
         vy = hit * 0.42;
         vx *= 0.75;
         wallHit = now;
-        if (hit > 90) sound.bounce(Math.min(1, hit / 1400), shot.txn.amount);
+        paperHit(toUnits(hit, G), shot.txn.amount, 'board');
       }
       if (z <= 0 && vz < 0) {
         z = 0;

@@ -436,7 +436,10 @@ function wake() {
 function frame(now: number) {
   raf = 0;
   if (!slots.size) return;
-  const dt = Math.min(1 / 30, (now - last) / 1000);
+  // The piles get the real frame time (pile.ts cuts it into fixed steps and drops long stalls);
+  // the glow eases with a clamped one.
+  const frameDt = Math.max(0, (now - last) / 1000);
+  const dt = Math.min(1 / 30, frameDt);
   last = now;
   const eyeMoved = updateEye();
   let full = forced || eyeMoved;
@@ -474,7 +477,7 @@ function frame(now: number) {
       slot.dirty = true;
     }
     const world = getWorld(slot.key);
-    if (world && slot.live && step(world, dt)) slot.dirty = true;
+    if (world && slot.live && step(world, frameDt)) slot.dirty = true;
     if (syncBalls(slot)) {
       slot.shadowDirty = true;
       slot.dirty = true;

@@ -1,13 +1,11 @@
-import { G, dropIn, entryPoint, fillOf, getWorld, liveKeys, onSpill, shove, views, type Body, type World } from './pile';
-
-/** The amount a ball of radius r stands for (the inverse of radiusFor), for its sound. */
-const centsFor = (r: number) => Math.max(0, 10 ** ((r - 7) / 2.6) - 1) * 100;
-import { sound } from './lib/sound';
+import { G, dropIn, entryPoint, fillOf, getWorld, liveKeys, moveBin, onSpill, pickUpBin, putDownBin, shove, views, type Body, type World } from './pile';
+import { paperHit, sound } from './lib/sound';
+import { centsFor } from './ballSound';
 import { ballSprite } from './paper';
 
 /**
- * Moving a bin. While you drag a bin across the board, its balls feel the moves: a jolt sends
- * them sliding, a hard stop slops them up the walls, and some may fly out. Balls that fly out are
+ * Moving a bin. While you drag a bin across the board, its balls feel the moves (pile.ts moveBin):
+ * a jerk sends them sliding, a hard stop slops them up the walls, and some may fly out. Balls that fly out are
  * drawn in 2D on the page, fall onto the board and roll to a stop. When the bin is put down they
  * fly back to it and drop in from above the middle.
  */
@@ -40,8 +38,8 @@ interface Loose {
 const loose: Loose[] = [];
 /** Bins being moved (world keys): their balls wait on the board until the bin is put down. */
 const held = new Set<string>();
-/** Each moving bin's speed on screen (px/s) and in its world (units/s), for jolts and throws. */
-const motion = new Map<string, { sx: number; sy: number; wx: number; wy: number }>();
+/** Each moving bin's speed on screen (px/s), smoothed. */
+const motion = new Map<string, { sx: number; sy: number }>();
 let raf = 0;
 let last = 0;
 
@@ -66,7 +64,6 @@ onSpill((world, b, v) => {
   const p = view.toScreen(b.x, b.y, b.z);
   const ground = view.toScreen(b.x, b.y, 0);
   const s = p.scale;
-  const m = motion.get(world.key);
   const el = sprite(b, b.r * s);
   loose.push({
     world,
@@ -76,9 +73,9 @@ onSpill((world, b, v) => {
     gx: ground.x,
     gy: ground.y,
     h: Math.max(0, ground.y - p.y),
-    // Its speed in the bin, plus the bin's own speed across the screen.
-    vx: v.x * s + (m?.sx ?? 0),
-    vy: v.y * s * DEPTH + (m?.sy ?? 0),
+    // Its speed over the ground (the bin's included), on screen.
+    vx: v.x * s,
+    vy: v.y * s * DEPTH,
     vh: v.z * s * UP,
     scale: s,
     rot: b.rot,
@@ -118,7 +115,8 @@ function tick(now: number) {
       l.vh -= G * l.scale * UP * dt;
       l.h += l.vh * dt;
       if (l.h <= 0) {
-        if (l.vh < -60) sound.bounce(-l.vh / 900, centsFor(l.r));
+        // The board's gravity is G in px: speeds convert back to world units with scale * UP.
+        paperHit(-l.vh / (l.scale * UP), centsFor(l.r), 'board');
         l.h = 0;
         l.vh = Math.abs(l.vh) > 60 ? -l.vh * 0.3 : 0;
         const f = Math.exp(-5 * dt);
@@ -137,6 +135,7 @@ function tick(now: number) {
     const to = entryPoint(key);
     const k = Math.min(1, (now - l.home.t) / 460);
     if (!to || k >= 1) {
+      // It drops in (and lands with its own sound, from the pile).
       dropIn(key, l.id);
       l.el.remove();
       loose.splice(i, 1);
@@ -161,15 +160,13 @@ function scaleOf(key: string): number {
   return v.toScreen(w.model.topW / 2, w.model.topD / 2, w.model.rim / 2).scale;
 }
 
-/** Largest jolt in one frame (units/s), so a stutter in the pointer doesn't fire the whole pile. */
-const MAX_JOLT = 1100;
-
 /** A bin started moving (by its bin id, TRASH for the can). */
 export function beginMove(binId: string) {
   const key = liveKeys.get(binId);
   if (!key) return;
   held.add(key);
-  motion.set(key, { sx: 0, sy: 0, wx: 0, wy: 0 });
+  motion.set(key, { sx: 0, sy: 0 });
+  pickUpBin(key);
   sound.knock(false, fillOf(binId));
 }
 
@@ -179,30 +176,20 @@ export function moveBy(binId: string, dx: number, dy: number, dt: number) {
   const m = key && motion.get(key);
   const s = key ? scaleOf(key) : 0;
   if (!key || !m || !s || dt <= 0) return;
-  // Smooth the pointer a little: its speed arrives in uneven steps.
-  const a = Math.min(1, dt * 22);
+  // Smooth the pointer a little: its speed arrives in uneven steps. (The same smoothing per
+  // second at any frame rate.) The pile turns the speed into pushes on the balls.
+  const a = 1 - Math.exp(-dt * 22);
   m.sx += (dx / dt - m.sx) * a;
   m.sy += (dy / dt - m.sy) * a;
-  const wx = m.sx / s;
-  const wy = m.sy / (s * DEPTH);
-  jolt(key, wx - m.wx, wy - m.wy);
-  m.wx = wx;
-  m.wy = wy;
-}
-
-function jolt(key: string, dx: number, dy: number) {
-  const n = Math.hypot(dx, dy);
-  const k = n > MAX_JOLT ? MAX_JOLT / n : 1;
-  if (n > 1) shove(key, { x: dx * k, y: dy * k });
+  moveBin(key, { x: m.sx / s, y: m.sy / (s * DEPTH) });
 }
 
 /** The bin was put down: it stops (the balls lurch on), lands with a small thump, and spilled balls come home. */
 export function endMove(binId: string) {
   const key = liveKeys.get(binId);
   if (!key) return;
-  const m = motion.get(key);
-  if (m) jolt(key, -m.wx, -m.wy);
-  shove(key, { x: 0, y: 0, z: -90 });
+  putDownBin(key);
+  shove(key, { x: 0, y: 0, z: -60 });
   sound.knock(true, fillOf(binId));
   motion.delete(key);
   held.delete(key);

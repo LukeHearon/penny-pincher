@@ -49,10 +49,18 @@ export interface World {
   acc: number;
   /** Bumped whenever bodies are added or removed or shown/hidden, so the scene redraws. */
   rev: number;
-  /** Until this time (performance.now) the bin is being moved: balls can slosh up the walls and fly out. */
+  /** The bin is being carried (see moveBin): balls can slosh up the walls and fly out. */
+  held: boolean;
+  /** Seconds of simulation left after the bin was put down in which balls can still fly out. */
   loose: number;
+  /** The bin's velocity as the balls feel it (units/s, in its own axes): follows `target` with at most ACCEL. */
+  vel: { x: number; y: number };
+  /** The bin's velocity as the pointer moves it. */
+  target: { x: number; y: number };
   /** Balls that flew out of the bin while it moved; they come back when it's put down (spill.ts). */
   out: Map<string, Body>;
+  /** Balls that came back since the bin was last picked up: they stay in, whatever the bin does. */
+  captured: Set<string>;
 }
 
 /**
@@ -69,7 +77,19 @@ export interface View {
 }
 
 export const G = 1400;
-const DT = 1 / 120;
+/** The fixed simulation step, seconds. Frames of any length are cut into steps of this size. */
+export const DT = 1 / 120;
+/** Most simulated time per frame, seconds: after a long stall (a hidden tab) the rest is dropped. */
+const MAX_FRAME = 0.1;
+/** Fastest a ball moves relative to its bin, units/s. A fast drop lands at about 600. */
+export const VMAX = 750;
+/** Fastest the balls feel the bin move (units/s), and its sharpest change of speed (units/s²). */
+export const BIN_VMAX = 700;
+export const ACCEL = 3000;
+/** Paper on the bin's floor: it slides once the bin pushes harder than this share of gravity. */
+const FRICTION = 0.5;
+/** Seconds after a bin is put down in which balls can still fly out over the rim. */
+const LOOSE_AFTER = 0.3;
 
 const worlds = new Map<string, World>();
 /** Where a thrown ball comes in (world coordinates), by transaction. */
@@ -106,7 +126,22 @@ export function worldFor(key: string, model?: Model): World {
   let w = worlds.get(key);
   if (!w) {
     if (!model) throw new Error(`no world ${key}`);
-    w = { key, model, bodies: new Map(), quiet: 0, calm: 0, lifted: false, acc: 0, rev: 0, loose: 0, out: new Map() };
+    w = {
+      key,
+      model,
+      bodies: new Map(),
+      quiet: 0,
+      calm: 0,
+      lifted: false,
+      acc: 0,
+      rev: 0,
+      held: false,
+      loose: 0,
+      vel: { x: 0, y: 0 },
+      target: { x: 0, y: 0 },
+      out: new Map(),
+      captured: new Set(),
+    };
     worlds.set(key, w);
   }
   if (model) w.model = model;
@@ -218,6 +253,7 @@ export function syncWorld(key: string, items: PileItem[], model: Model): boolean
     }
   }
   for (const id of [...world.out.keys()]) if (!ids.has(id)) world.out.delete(id);
+  for (const id of [...world.captured]) if (!ids.has(id)) world.captured.delete(id);
   const fresh = world.bodies.size === 0 && items.length > 1;
   let n = 0;
   for (const it of items) {
@@ -261,42 +297,87 @@ export function syncWorld(key: string, items: PileItem[], model: Model): boolean
     world.rev++;
   }
   if (fresh) {
-    for (let i = 0; i < 360; i++) substep(world, false, []);
+    for (let i = 0; i < 360; i++) substep(world, false, [], null);
     for (const b of world.bodies.values()) (b.px = b.x), (b.py = b.y), (b.pz = b.z);
   }
   return changed;
 }
 
 /** Speed (units/s) a ball must hit the wall of a moving bin with to slosh up it. */
-const SLOSH = 150;
+const SLOSH = 220;
 
-/** A ball hitting a wall of a moving bin rides up it, keeping some of its speed to carry it over. */
-function slosh(b: Body, vx: number, vy: number) {
-  const v = Math.hypot(vx, vy);
-  if (v / DT < SLOSH) return;
-  b.pz = Math.min(b.pz, b.z) - v * 0.62;
-  b.fling = { x: vx * 0.75, y: vy * 0.75 };
+/** What a ball hit: the bin's floor, one of its walls, or another ball. */
+export type Surface = 'floor' | 'wall' | 'ball';
+/** The hardest hit of each ball over one frame: impact speed (units/s) and what it hit. */
+type Hits = Map<Body, { speed: number; surface: Surface }>;
+
+function record(hits: Hits | null, b: Body, speed: number, surface: Surface) {
+  if (!hits || speed <= 0) return;
+  const h = hits.get(b);
+  if (!h || speed > h.speed) hits.set(b, { speed, surface });
 }
 
-function substep(world: World, loose: boolean, spilled: Body[]) {
+/**
+ * A ball hitting a wall of a moving bin rides up it, keeping some of its speed to carry it over.
+ * `vn` is its speed into the wall (units/s) along the outward normal (nx, ny). The rise is a
+ * fraction of the speed, so a hard stop slops the top of the pile over and a nudge does nothing.
+ */
+function slosh(b: Body, vn: number, nx: number, ny: number) {
+  if (vn < SLOSH) return;
+  const up = (vn - SLOSH / 2) * 0.35 * DT;
+  b.pz = Math.min(b.pz, b.z) - up;
+  b.fling = { x: nx * vn * 0.4 * DT, y: ny * vn * 0.4 * DT };
+}
+
+/**
+ * One fixed step of DT seconds. `loose`: the bin is moving, so balls over the rim can fly out
+ * (into `spilled`). `hits` collects each ball's hardest impact, for sounds (null: silent).
+ */
+function substep(world: World, loose: boolean, spilled: Body[], hits: Hits | null) {
   const bodies = [...world.bodies.values()];
   const m = world.model;
   const rim = m.rim;
   const cx = m.topW / 2;
   const cy = m.topD / 2;
-  // Integrate (Verlet, with a little air drag).
-  for (const b of bodies) {
-    const vx = (b.x - b.px) * 0.996;
-    const vy = (b.y - b.py) * 0.996;
-    const vz = (b.z - b.pz) * 0.996;
+  // The bin speeds up or slows down, at most ACCEL. Seen from the bin (the balls' frame), every
+  // ball changes speed by the opposite amount: inertia. Spread over steps like this, a jerk of
+  // the pointer is a push the walls can absorb, not a teleport that launches the pile.
+  const tx = world.target.x - world.vel.x;
+  const ty = world.target.y - world.vel.y;
+  const tn = Math.hypot(tx, ty);
+  const k = tn > ACCEL * DT ? (ACCEL * DT) / tn : 1;
+  const ax = tx * k;
+  const ay = ty * k;
+  world.vel.x += ax;
+  world.vel.y += ay;
+  // Integrate (Verlet, with a little air drag), and no faster than VMAX.
+  const lim = VMAX * DT;
+  const v = new Float64Array(bodies.length * 3);
+  for (let i = 0; i < bodies.length; i++) {
+    const b = bodies[i];
+    let vx = (b.x - b.px) * 0.996 - ax * DT;
+    let vy = (b.y - b.py) * 0.996 - ay * DT;
+    let vz = (b.z - b.pz) * 0.996 - G * DT * DT;
+    const s = Math.hypot(vx, vy, vz);
+    if (s > lim) {
+      vx *= lim / s;
+      vy *= lim / s;
+      vz *= lim / s;
+    }
     b.px = b.x;
     b.py = b.y;
     b.pz = b.z;
     b.x += vx;
     b.y += vy;
-    b.z += vz - G * DT * DT;
+    b.z += vz;
     b.rot += vx * 6;
+    // Velocity as it came into this step's contacts (units/s): what each impact is measured with.
+    v[i * 3] = vx / DT;
+    v[i * 3 + 1] = vy / DT;
+    v[i * 3 + 2] = vz / DT;
   }
+  const onFloor = new Uint8Array(bodies.length);
+  const onWall = new Uint8Array(bodies.length);
   for (let pass = 0; pass < 4; pass++) {
     // Balls push each other apart (paper squashes, so they may overlap a little), and the one
     // on top rides along with the one below instead of sliding off (friction).
@@ -322,33 +403,39 @@ function substep(world: World, loose: boolean, spilled: Body[]) {
         c.y += ny * push;
         c.z += nz * push;
         if (pass === 0) {
+          // How fast they came together.
+          const vn = (v[i * 3] - v[j * 3]) * nx + (v[i * 3 + 1] - v[j * 3 + 1]) * ny + (v[i * 3 + 2] - v[j * 3 + 2]) * nz;
+          record(hits, a, vn, 'ball');
+          record(hits, c, vn, 'ball');
           // Friction: share sideways motion.
-          const ax = a.x - a.px, ay = a.y - a.py;
+          const ax2 = a.x - a.px, ay2 = a.y - a.py;
           const bx = c.x - c.px, by = c.y - c.py;
-          const mx = (ax + bx) / 2, my = (ay + by) / 2;
-          const k = 0.55;
-          a.x -= (ax - mx) * k;
-          a.y -= (ay - my) * k;
-          c.x -= (bx - mx) * k;
-          c.y -= (by - my) * k;
+          const mx = (ax2 + bx) / 2, my = (ay2 + by) / 2;
+          const f = 0.55;
+          a.x -= (ax2 - mx) * f;
+          a.y -= (ay2 - my) * f;
+          c.x -= (bx - mx) * f;
+          c.y -= (by - my) * f;
         }
       }
     }
-    for (const b of bodies) {
+    for (let i = 0; i < bodies.length; i++) {
+      const b = bodies[i];
       const inIt = overOpening(m, b.x, b.y);
       const floor = (inIt ? 0 : rim + 2) + b.r * 0.85;
       if (b.z < floor) {
         b.z = floor;
         b.fling = undefined;
-        // Paper doesn't bounce, and it catches on the floor.
+        // Paper doesn't bounce.
         b.pz = Math.max(b.pz, b.z);
-        b.x = b.px + (b.x - b.px) * 0.5;
-        b.y = b.py + (b.y - b.py) * 0.5;
+        if (!onFloor[i]) record(hits, b, -v[i * 3 + 2], 'floor');
+        onFloor[i] = 1;
       }
       // The sloped walls hold balls in. Above the rim the pile still keeps to the opening: it
-      // mounds up rather than spilling off the bin.
+      // mounds up rather than spilling off the bin. A ball that came back (captured) stays in.
+      const free = loose && !world.captured.has(b.id);
       const above = b.z - b.r * 0.6 >= rim;
-      if (above && loose) {
+      if (above && free) {
         // Over the rim of a moving bin: nothing holds it in. A ball that slid up the wall flies on.
         if (b.fling) {
           b.px = b.x - b.fling.x;
@@ -362,27 +449,63 @@ function substep(world: World, loose: boolean, spilled: Body[]) {
         continue;
       }
       const { hw, hd } = above ? { hw: m.topW / 2 + b.r * 0.5, hd: m.topD / 2 + b.r * 0.5 } : halfAt(m, Math.max(0, b.z - b.r * 0.5));
+      // The wall's outward normal where the ball touches it, if it does.
+      let nx = 0;
+      let ny = 0;
       if (m.shape === 'round') {
         const dx = b.x - cx;
         const dy = b.y - cy;
         const d = Math.hypot(dx, dy) || 0.01;
         const max = hw - b.r * 0.9;
         if (d > max) {
-          if (loose && pass === 0) {
-            // Only the part of the motion toward the wall.
-            const vr = ((b.x - b.px) * dx + (b.y - b.py) * dy) / d;
-            if (vr > 0) slosh(b, (dx / d) * vr, (dy / d) * vr);
-          }
-          b.x = cx + (dx / d) * max;
-          b.y = cy + (dy / d) * max;
+          nx = dx / d;
+          ny = dy / d;
+          b.x = cx + nx * max;
+          b.y = cy + ny * max;
         }
       } else {
         const x = Math.max(cx - hw + b.r * 0.9, Math.min(cx + hw - b.r * 0.9, b.x));
         const y = Math.max(cy - hd + b.r * 0.9, Math.min(cy + hd - b.r * 0.9, b.y));
-        if (loose && pass === 0 && (x !== b.x || y !== b.y)) slosh(b, x !== b.x ? b.x - b.px : 0, y !== b.y ? b.y - b.py : 0);
+        if (x !== b.x) nx = Math.sign(b.x - x);
+        if (y !== b.y) ny = Math.sign(b.y - y);
+        const n = Math.hypot(nx, ny);
+        if (n > 1) (nx /= n), (ny /= n);
         b.x = x;
         b.y = y;
       }
+      if (nx || ny) {
+        // Paper doesn't bounce off the wall either: it loses its speed into the wall. (Moving
+        // the ball back without this would leave that speed in, to hit the wall again next step.)
+        const into = (b.x - b.px) * nx + (b.y - b.py) * ny;
+        if (into > 0) {
+          b.px += nx * into;
+          b.py += ny * into;
+        }
+      }
+      if ((nx || ny) && !onWall[i]) {
+        onWall[i] = 1;
+        const vn = v[i * 3] * nx + v[i * 3 + 1] * ny;
+        record(hits, b, vn, 'wall');
+        if (free) slosh(b, vn, nx, ny);
+      }
+    }
+  }
+  // Paper on the floor catches: it loses a fixed amount of sideways speed each step (dry
+  // friction), so it holds still in a gently moved bin and slides when the bin is jerked.
+  const fr = FRICTION * G * DT * DT;
+  for (let i = 0; i < bodies.length; i++) {
+    if (!onFloor[i]) continue;
+    const b = bodies[i];
+    const dx = b.x - b.px;
+    const dy = b.y - b.py;
+    const s = Math.hypot(dx, dy);
+    // Taken off this step's move, so a held ball doesn't creep.
+    if (s <= fr) {
+      b.x = b.px;
+      b.y = b.py;
+    } else {
+      b.x -= (dx / s) * fr;
+      b.y -= (dy / s) * fr;
     }
   }
 }
@@ -400,27 +523,43 @@ function wakeWorld(w: World) {
   w.calm = 0;
 }
 
-/** Advance by dt seconds. Returns true while anything is still moving. */
+/** Is the bin moving, as the balls feel it? */
+const binMoving = (w: World) => w.held || w.loose > 0 || Math.hypot(w.vel.x, w.vel.y) > 0.5 || Math.hypot(w.target.x, w.target.y) > 0.5;
+
+/**
+ * Advance by dt seconds, in fixed steps of DT whatever the frame rate (time left over carries to
+ * the next frame). Returns true while anything is still moving.
+ */
 export function step(world: World, dt: number): boolean {
   if (world.quiet < 0) return false;
-  world.acc = Math.min(0.1, world.acc + dt);
+  world.acc = Math.min(MAX_FRAME, world.acc + dt);
   let moved = 0;
-  const loose = world.loose > performance.now();
   const spilled: Body[] = [];
-  while (world.acc >= DT) {
+  const hits: Hits = new Map();
+  // (A hair of slack, so float error in the sum of frame times never drops a step.)
+  while (world.acc >= DT - 1e-9) {
     world.acc -= DT;
-    substep(world, loose, spilled);
+    // While the bin is carried and moving, balls can fly out; and for a moment after it stops.
+    if (world.held && Math.hypot(world.vel.x, world.vel.y) > 30) world.loose = LOOSE_AFTER;
+    const loose = world.loose > 0;
+    world.loose = Math.max(0, world.loose - DT);
+    substep(world, loose, spilled, hits);
     for (const b of spilled) {
       if (!world.bodies.delete(b.id)) continue;
+      hits.delete(b);
       world.out.set(b.id, b);
       world.rev++;
-      for (const fn of spillListeners) fn(world, b, { x: (b.x - b.px) / DT, y: (b.y - b.py) / DT, z: (b.z - b.pz) / DT });
+      // Its speed over the ground: its speed in the bin plus the bin's.
+      const v = { x: (b.x - b.px) / DT + world.vel.x, y: (b.y - b.py) / DT + world.vel.y, z: (b.z - b.pz) / DT };
+      for (const fn of spillListeners) fn(world, b, v);
     }
     spilled.length = 0;
     for (const b of world.bodies.values()) moved = Math.max(moved, Math.abs(b.x - b.px) + Math.abs(b.y - b.py) + Math.abs(b.z - b.pz));
   }
+  for (const [b, h] of hits) for (const fn of hitListeners) fn(world, b, h.speed, h.surface);
   const moving = moved > 0.02;
-  world.calm = moved < SLEEP.move && !loose ? world.calm + dt : 0;
+  const shaken = binMoving(world);
+  world.calm = moved < SLEEP.move && !shaken ? world.calm + dt : 0;
   if (world.calm > SLEEP.after) {
     for (const b of world.bodies.values()) {
       b.px = b.x;
@@ -430,24 +569,62 @@ export function step(world: World, dt: number): boolean {
     world.quiet = -1;
     return true;
   }
-  world.quiet = moving ? 0 : world.quiet + 1;
+  world.quiet = moving || shaken ? 0 : world.quiet + 1;
   return moving || world.quiet < 10;
 }
 
 type SpillListener = (world: World, b: Body, v: { x: number; y: number; z: number }) => void;
 const spillListeners = new Set<SpillListener>();
 
-/** Hear about balls flying out of a moving bin (velocity in units/s, relative to the bin). */
+/** Hear about balls flying out of a moving bin (velocity in units/s over the ground, in the bin's axes). */
 export function onSpill(fn: SpillListener): () => void {
   spillListeners.add(fn);
   return () => spillListeners.delete(fn);
 }
 
+type HitListener = (world: World, b: Body, speed: number, surface: Surface) => void;
+const hitListeners = new Set<HitListener>();
+
 /**
- * The bin was jolted: its velocity changed by dv (units/s, in its own axes). The balls keep
- * going, so relative to the bin they change by −dv. While it keeps moving (and a little after),
- * they can slosh up the walls and out.
+ * Hear about balls hitting the bin or each other: at most once per ball per frame, its hardest
+ * impact (speed in units/s along the contact). Resting contacts report a few units/s, so a
+ * listener should ignore slow ones.
  */
+export function onHit(fn: HitListener): () => void {
+  hitListeners.add(fn);
+  return () => hitListeners.delete(fn);
+}
+
+/** The bin was picked up: from now on its moves are felt (moveBin), and returned balls may spill again. */
+export function pickUpBin(key: string) {
+  const w = worlds.get(key);
+  if (!w) return;
+  w.held = true;
+  w.captured.clear();
+  wakeWorld(w);
+}
+
+/** The carried bin moves at velocity v (units/s, in its own axes). The balls feel it through ACCEL. */
+export function moveBin(key: string, v: { x: number; y: number }) {
+  const w = worlds.get(key);
+  if (!w || !w.held) return;
+  const n = Math.hypot(v.x, v.y);
+  const k = n > BIN_VMAX ? BIN_VMAX / n : 1;
+  w.target = { x: v.x * k, y: v.y * k };
+  wakeWorld(w);
+}
+
+/** The bin was put down: it stops (the balls lurch on and settle), and can spill only until they catch up. */
+export function putDownBin(key: string) {
+  const w = worlds.get(key);
+  if (!w) return;
+  w.held = false;
+  w.target = { x: 0, y: 0 };
+  w.loose = LOOSE_AFTER + Math.hypot(w.vel.x, w.vel.y) / ACCEL;
+  wakeWorld(w);
+}
+
+/** A small jolt to every ball (units/s, in the bin's axes): a bin set down with a thump. */
 export function shove(key: string, dv: { x: number; y: number; z?: number }) {
   const w = worlds.get(key);
   if (!w) return;
@@ -456,7 +633,6 @@ export function shove(key: string, dv: { x: number; y: number; z?: number }) {
     b.py += dv.y * DT;
     b.pz += (dv.z ?? 0) * DT;
   }
-  w.loose = performance.now() + 700;
   wakeWorld(w);
 }
 
@@ -468,22 +644,34 @@ export function entryPoint(key: string): { x: number; y: number; scale: number }
   return v.toScreen(w.model.topW / 2, w.model.topD / 2, dropHeight(w.model));
 }
 
-/** A ball that flew out comes back: it drops in from above the middle of the bin. */
+/**
+ * Where a returning ball comes in (the bin's own coordinates): above the middle of the opening,
+ * a little off centre so returns don't stack, and inside the floor, so it falls straight in. It
+ * starts falling at `vz` (units/s, negative is down) with no sideways speed.
+ */
+export function returnSpot(m: Model, id: string, r: number): { x: number; y: number; z: number; vz: number } {
+  const seed = hash(id);
+  const p = clampFloor(m, m.topW / 2 + ((seed % 100) / 100 - 0.5) * 10, m.topD / 2 + (((seed >> 8) % 100) / 100 - 0.5) * 10, r);
+  return { ...p, z: dropHeight(m), vz: -200 };
+}
+
+/**
+ * A ball that flew out comes back: it drops in from above the middle of the bin, wherever the
+ * bin is now. It counts as captured: it can't fly out again until the bin is next picked up.
+ */
 export function dropIn(key: string, id: string) {
   const w = worlds.get(key);
   const b = w?.out.get(id);
   if (!w || !b) return;
   w.out.delete(id);
-  const m = w.model;
-  const seed = hash(id);
-  b.x = m.topW / 2 + ((seed % 100) / 100 - 0.5) * 10;
-  b.y = m.topD / 2 + (((seed >> 8) % 100) / 100 - 0.5) * 10;
-  b.z = dropHeight(m);
-  b.px = b.x;
-  b.py = b.y;
-  b.pz = b.z + 200 * DT;
+  const s = returnSpot(w.model, id, b.r);
+  b.x = b.px = s.x;
+  b.y = b.py = s.y;
+  b.z = s.z;
+  b.pz = b.z - s.vz * DT;
   b.fling = undefined;
   w.bodies.set(id, b);
+  w.captured.add(id);
   wakeWorld(w);
   w.rev++;
 }

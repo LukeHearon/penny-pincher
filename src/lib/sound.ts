@@ -15,18 +15,19 @@ let enabled = true;
 let volume = 0.8;
 const last = new Map<string, number>();
 
-type Kind = 'crumple' | 'land' | 'trash' | 'bounce' | 'slide' | 'tick' | 'knock' | 'page' | 'undo' | 'done' | 'nope';
+type Kind = 'crumple' | 'land' | 'trash' | 'bounce' | 'rustle' | 'slide' | 'tick' | 'knock' | 'page' | 'undo' | 'done' | 'nope';
 
 /** Loudness target of each kind at full volume, dBFS RMS over 50 ms. Main events loudest, small ones under them. */
 export const LEVEL: Record<Kind, number> = {
   land: -14, trash: -14, knock: -16, done: -16, nope: -16,
   crumple: -20, bounce: -20, undo: -20,
   tick: -22, slide: -22, page: -22,
+  rustle: -24,
 };
 
 /** dB the raw shapes below need to reach LEVEL; from `npm run sound-levels`. */
 export const CALIBRATION: Record<Kind, number> = {
-  crumple: 48, land: 31.2, trash: 29.9, bounce: 43.5, slide: 51.1, tick: 42.4, knock: 30.2, page: 50.4, undo: 41.3, done: 35.1, nope: 32,
+  crumple: 48, land: 31.2, trash: 29.9, bounce: 40.6, rustle: 51, slide: 51.1, tick: 42.4, knock: 30.2, page: 50.4, undo: 41.3, done: 35.1, nope: 32,
 };
 
 /** Where the sound being made goes: a gain set to its kind's level, made by `play`. */
@@ -156,6 +157,102 @@ function crackles(c: AudioContext, at: number, n: number, span: number, o: { fre
   }
 }
 
+/**
+ * What a paper ball hit: the plastic tote, the metal-mesh wastebasket, another paper ball, or the
+ * board (the floor of the room).
+ */
+export type Surface = 'tote' | 'can' | 'paper' | 'board';
+
+/**
+ * Impact speeds for paper sounds, in the bins' world units per second (pile.ts; a screen-space
+ * caller converts with its gravity, see `toUnits`). Below `min` a hit is silent: a ball resting on
+ * another one reports a few units/s every frame. At `full` and over it is as loud as it gets.
+ */
+export const HIT = { min: 70, full: 600 };
+
+/** How hard a hit was, 0 (silent) .. 1, from its impact speed in world units/s. */
+export function hitStrength(speed: number): number {
+  return clamp01((speed - HIT.min) / (HIT.full - HIT.min));
+}
+
+/** A speed in px/s, measured where gravity is `g` px/s², as world units/s (pile.ts: 1400 units/s²). */
+export function toUnits(speedPx: number, g: number): number {
+  return (speedPx * 1400) / g;
+}
+
+/**
+ * Lets only so many paper hits sound at once: at most `max` in any `window` ms, at least `gap` ms
+ * apart. Once half the window is used, only firm hits (strength ≥ `firm`) get through, so a spill
+ * of thirty balls is a handful of distinct taps, not a wall of noise.
+ */
+export function voiceLimiter(o: { max: number; window: number; gap: number; firm: number }) {
+  const times: number[] = [];
+  return (now: number, strength: number): boolean => {
+    while (times.length && now - times[0] >= o.window) times.shift();
+    if (times.length >= o.max) return false;
+    if (times.length && now - times[times.length - 1] < o.gap) return false;
+    if (times.length >= o.max / 2 && strength < o.firm) return false;
+    times.push(now);
+    return true;
+  };
+}
+
+const hitVoices = voiceLimiter({ max: 4, window: 140, gap: 18, firm: 0.35 });
+
+/** Loudness and pitch of a hit of strength s, relative to a typical one (s = 0.7). */
+const hitGain = (s: number) => (0.25 + 0.75 * s) / 0.775;
+const hitPitch = (s: number) => (0.9 + 0.15 * s) / 1.005;
+
+/**
+ * A paper ball hit something. Every paper-ball collision makes its sound through here: a ball
+ * landing in a bin or on the pile, sliding into a wall, bouncing on the board after a spill,
+ * coming back into its bin, or hitting the wall in sport mode.
+ *
+ * `speed` is the impact speed in world units/s (see HIT). Faster is louder and a little higher.
+ * Bigger amounts (`cents`) are bigger balls: lower and firmer. `fill` (0..1) is how full the bin
+ * is: an empty tote rings, a full one muffles the tap.
+ */
+export function paperHit(speed: number, cents: number, surface: Surface, fill = 0) {
+  const s = hitStrength(speed);
+  if (s <= 0 || volume <= 0 || !enabled) return;
+  if (!hitVoices(performance.now(), s)) return;
+  const kind: Kind = surface === 'tote' ? 'land' : surface === 'can' ? 'trash' : surface === 'paper' ? 'rustle' : 'bounce';
+  const c = play(kind, 0, 'hit');
+  if (!c) return;
+  const t = c.currentTime;
+  const w = weightOf(cents);
+  const g = hitGain(s);
+  const p = hitPitch(s);
+  if (surface === 'tote') {
+    const f = clamp01(fill);
+    const k = (0.45 + w * 0.55) * g;
+    // The thump of the ball.
+    const base = vary(185 - w * 85, 0.07) * p;
+    tone(c, t, { freq: base, to: base * rand(0.55, 0.65), dur: 0.07 + w * 0.06, gain: 0.15 * k * (1 - f * 0.35) });
+    // The paper itself: brighter for small balls, duller on a full pile.
+    burst(c, t + rand(0, 0.004), { freq: vary(1700 - w * 500 - f * 500, 0.15) * p, q: rand(0.7, 1.1), dur: rand(0.045, 0.07), gain: 0.07 * k });
+    // An empty tote rings a little.
+    if (f < 0.4) tone(c, t + 0.002, { freq: vary(310 - w * 60, 0.05) * p, dur: 0.12, gain: 0.03 * (1 - f / 0.4) * k });
+    // A few settling crinkles for bigger balls.
+    if (w > 0.4) crackles(c, t + 0.03, Math.round(w * 3), 0.08, { freq: 2200 * p, gain: 0.025 * w * g });
+  } else if (surface === 'can') {
+    // A paper tap and a faint ring of the thin metal can (two inharmonic partials that drift a little).
+    tone(c, t, { freq: vary(135 - w * 45) * p, to: 75, dur: 0.08 + w * 0.05, gain: (0.08 + w * 0.06) * g });
+    burst(c, t, { freq: vary(1600, 0.15) * p, q: 0.9, dur: 0.05, gain: 0.05 * g });
+    const ring = vary(1870 - w * 300, 0.04);
+    tone(c, t + 0.005, { freq: ring, dur: rand(0.28, 0.4), gain: (0.012 + w * 0.012) * g });
+    tone(c, t + 0.005, { freq: ring * rand(1.55, 1.62), dur: rand(0.16, 0.24), gain: (0.007 + w * 0.006) * g });
+  } else if (surface === 'paper') {
+    // Paper on paper: a soft, dry rustle with no body.
+    burst(c, t, { freq: vary(2000 - w * 700, 0.2) * p, q: rand(0.6, 1), dur: rand(0.03, 0.05), gain: 0.05 * g });
+    if (w > 0.3) crackles(c, t + 0.01, 1 + Math.round(w * 2), 0.05, { freq: 2600 * p, gain: 0.02 * g });
+  } else {
+    // On the board: a tap, with a little body when it hits hard.
+    burst(c, t, { freq: vary(1300 - w * 600, 0.2) * p, q: rand(0.9, 1.5), dur: rand(0.03, 0.05), gain: 0.06 * g });
+    if (s > 0.5) tone(c, t, { freq: vary(220 - w * 80) * p, dur: 0.05, gain: 0.04 * g });
+  }
+}
+
 export const sound = {
   /** A card is picked up and crumples. Bigger amounts are bigger sheets: more, lower crackles. */
   crumple(cents = 0) {
@@ -163,52 +260,6 @@ export const sound = {
     if (!c) return;
     const w = weightOf(cents);
     crackles(c, c.currentTime, Math.round(rand(4, 6) + w * 4), 0.09 + w * 0.08, { freq: 3000 - w * 1100, gain: 0.05 + w * 0.02 });
-  },
-
-  /**
-   * A paper ball lands in a bin. A bigger amount lands lower and firmer. An empty bin answers with
-   * its hollow plastic floor; a full one muffles the tap (the ball lands on other paper).
-   */
-  land(cents: number, fill = 0) {
-    const c = play('land', 45);
-    if (!c) return;
-    const t = c.currentTime;
-    const w = weightOf(cents);
-    const f = clamp01(fill);
-    const k = 0.45 + w * 0.55;
-    // The thump of the ball.
-    const base = vary(185 - w * 85, 0.07);
-    tone(c, t, { freq: base, to: base * rand(0.55, 0.65), dur: 0.07 + w * 0.06, gain: 0.15 * k * (1 - f * 0.35) });
-    // The paper itself: brighter for small balls, duller on a full pile.
-    burst(c, t + rand(0, 0.004), { freq: vary(1700 - w * 500 - f * 500, 0.15), q: rand(0.7, 1.1), dur: rand(0.045, 0.07), gain: 0.07 * k });
-    // An empty tote rings a little.
-    if (f < 0.4) tone(c, t + 0.002, { freq: vary(310 - w * 60, 0.05), dur: 0.12, gain: 0.03 * (1 - f / 0.4) * k });
-    // A few settling crinkles for bigger balls.
-    if (w > 0.4) crackles(c, t + 0.03, Math.round(w * 3), 0.08, { freq: 2200, gain: 0.025 * w });
-  },
-
-  /** A ball lands in the metal garbage can: a paper tap and a faint ring, heavier for bigger amounts. */
-  trash(cents = 0) {
-    const c = play('trash', 45, 'land');
-    if (!c) return;
-    const t = c.currentTime;
-    const w = weightOf(cents);
-    tone(c, t, { freq: vary(135 - w * 45), to: 75, dur: 0.08 + w * 0.05, gain: 0.08 + w * 0.06 });
-    burst(c, t, { freq: vary(1600, 0.15), q: 0.9, dur: 0.05, gain: 0.05 });
-    // Two inharmonic partials of a thin metal can; their ratio drifts a little each time.
-    const ring = vary(1870 - w * 300, 0.04);
-    tone(c, t + 0.005, { freq: ring, dur: rand(0.28, 0.4), gain: 0.012 + w * 0.012 });
-    tone(c, t + 0.005, { freq: ring * rand(1.55, 1.62), dur: rand(0.16, 0.24), gain: 0.007 + w * 0.006 });
-  },
-
-  /** A ball bounces on the board. `strength` 0..1 from how fast it hit; bigger balls sound lower. */
-  bounce(strength = 0.5, cents = 0) {
-    const c = play('bounce', 30);
-    if (!c) return;
-    const k = Math.max(0.15, clamp01(strength));
-    const w = weightOf(cents);
-    burst(c, c.currentTime, { freq: vary(1300 - w * 600, 0.2), q: rand(0.9, 1.5), dur: rand(0.03, 0.05), gain: 0.06 * k });
-    if (k > 0.5) tone(c, c.currentTime, { freq: vary(220 - w * 80), dur: 0.05, gain: 0.04 * k });
   },
 
   /** A card goes back to the hand, or onto the stack: a short slide. */

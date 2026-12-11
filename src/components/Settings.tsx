@@ -5,7 +5,7 @@ import { downloadFile } from '../lib/backend';
 import { ask, tell } from '../lib/dialogs';
 import { normalizeState } from '../lib/defaults';
 import { todayISO } from '../lib/dates';
-import { sound } from '../lib/sound';
+import { HIT, paperHit } from '../lib/sound';
 import type { AppState } from '../lib/types';
 
 // Sections of the Backup & settings dialog. The guide embeds them too (components/guide/LiveControls.tsx).
@@ -43,7 +43,7 @@ export function BehaviorSettings() {
             disabled={!settings.sounds}
             onChange={(e) => {
               setSettings({ soundVolume: Number(e.target.value) });
-              sound.land(2500, 0.3);
+              paperHit(HIT.full * 0.8, 2500, 'tote', 0.3);
             }}
           />
         </label>

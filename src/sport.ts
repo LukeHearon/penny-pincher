@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { sound } from './lib/sound';
+import { HIT, paperHit } from './lib/sound';
 import type { Txn } from './lib/types';
 import type { Ball } from './lib/crumple';
 import type { LearnMode } from './actions';
@@ -94,7 +94,8 @@ export function finishShot(id: number, txnId: string, result: { hit: boolean; x:
   const flying = { ...s.flying };
   delete flying[txnId];
   const streak = result.hit ? s.streak + 1 : 0;
-  if (!result.hit) sound.bounce(0.7, s.shots.find((x) => x.id === id)?.txn.amount ?? 0);
+  // A miss: it lands on the board.
+  if (!result.hit) paperHit(HIT.full * 0.75, s.shots.find((x) => x.id === id)?.txn.amount ?? 0, 'board');
   const c: Callout = { id: ++calloutId, x: result.x, y: result.y, text: result.label, good: result.hit };
   useSport.setState({
     shots: s.shots.filter((x) => x.id !== id),

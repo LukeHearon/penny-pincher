@@ -89,7 +89,9 @@ Code map:
 - `src/fx.ts`, `src/drag.ts`: throwing, aim assist, card flights, dragging
 - `src/lib/crumple.ts`, `src/lib/receiptTexture.ts`, `src/paper.ts`: the receipt drawn on a canvas,
   folded by a mesh into a crumpled ball; one canvas layer for everything dragged or thrown
-- `src/pile.ts`: the paper-ball pile in each bin (gravity, stacking, sloped walls)
+- `src/pile.ts`: the paper-ball pile in each bin (gravity, stacking, sloped walls, a carried bin's
+  inertia), in fixed steps; `src/spill.ts`: balls that fly out of a moving bin and come back
+- `src/ballSound.ts`, `paperHit` in `src/lib/sound.ts`: every paper-ball collision sound goes through `paperHit`
 - `src/scene/`: the 3D bins (three.js). `view.ts` holds the bin sizes and the camera, `models.ts`
   builds the totes, the can and the balls, `renderer.ts` draws every bin on one canvas behind the board
 - `src/components/`: the UI

@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import { syncWorld, type PileItem } from '../pile';
+import '../ballSound';
 import { inFlight, onCatch } from '../fx';
 import { addSlot, removeSlot, setSlotColor, setSlotLive, type Slot } from '../scene/renderer';
 import { fitOf, type Model } from '../scene/view';
