@@ -5,7 +5,8 @@ import { BIN_W, BinTile } from './BinTile';
 import { TrashCan } from './TrashCan';
 import { binLive } from '../lib/budget';
 import { TRASH, type BinPos, type Month } from '../lib/types';
-import { bounds, fitCamera, freeSpot, makeGrid, placeAll, snapAll, type Box, type Camera, type Size } from '../lib/layout';
+import { makeGrid, placeAll, snapAll, type Box, type Camera, type Size } from '../lib/layout';
+import { cameraFor, dropInView, keepInView, minScale, toBoard, viewSize } from '../lib/viewport';
 import { resetLayout, setLayout, setSettings } from '../actions';
 import { beginMove, endMove, moveBy } from '../spill';
 import type { PileItem } from '../pile';
@@ -135,7 +136,36 @@ const BoardMonth = memo(function BoardMonth({
   const sizeOf = (key: string): Size => sizes[key] ?? (key === TRASH ? CAN_EST : BIN_EST);
   const grid = makeGrid(live.map((b) => sizes[b.id]).find(Boolean) ?? BIN_EST);
   const source = draft ?? layout;
-  const placed = free ? placeAll(items.map((it) => ({ ...it, size: sizeOf(it.key), pos: source[it.key] })), snap ? grid : null) : null;
+  // The board's size, for how far the camera may zoom out.
+  const [area, setArea] = useState<Size | null>(null);
+  const areaKey = free ? 'free' : 'auto';
+  useLayoutEffect(() => {
+    const layer = (freeRef.current ?? ref.current)?.parentElement;
+    if (!layer) return;
+    const read = () => {
+      const w = layer.clientWidth;
+      const h = layer.clientHeight;
+      if (w && h) setArea((a) => (a && a.w === w && a.h === h ? a : { w, h }));
+    };
+    read();
+    const ro = new ResizeObserver(read);
+    ro.observe(layer);
+    return () => ro.disconnect();
+  }, [areaKey]);
+  // The camera zooms out at most two rows of bins past a tidy grid of them all. One more cell per
+  // category after the first allows for the part-filled rows of the category layout.
+  const groupCount = state.groups.filter((g) => live.some((b) => b.groupId === g.id)).length;
+  const minS = area ? minScale(items.length + Math.max(0, groupCount - 1), grid, area.w, area.h, MAX_ZOOM) : 0;
+  const minSRef = useRef(minS);
+  minSRef.current = minS;
+  let placed = free ? placeAll(items.map((it) => ({ ...it, size: sizeOf(it.key), pos: source[it.key] })), snap ? grid : null) : null;
+  // A saved layout with bins the camera can't reach (an older layout, or a smaller window): show them at the nearest spot it can.
+  if (placed && !draft && area && minS)
+    placed = keepInView(
+      items.map((it) => ({ key: it.key, pos: placed!.get(it.key)!, size: sizeOf(it.key) })),
+      viewSize(minS, area.w, area.h),
+      snap ? grid : null,
+    );
   const boxes: Box[] = placed ? items.map((it) => ({ ...placed.get(it.key)!, ...sizeOf(it.key) })) : [];
 
   // ---- camera (free layout): fits all the bins, glides when they move ----
@@ -155,8 +185,7 @@ const BoardMonth = memo(function BoardMonth({
       const c = cam.current;
       const g = goal.current;
       if (!c || !g) return;
-      // Gentler while a bin is held past the edge, so the board doesn't rush away.
-      const k = Math.min(1, ((now - last) / 1000) * (drag.current ? 3 : 7));
+      const k = Math.min(1, ((now - last) / 1000) * 7);
       last = now;
       c.s += (g.s - c.s) * k;
       c.tx += (g.tx - c.tx) * k;
@@ -183,11 +212,11 @@ const BoardMonth = memo(function BoardMonth({
     }
     applyCam();
     refit.current = (animate) => {
-      const b = bounds(boxesRef.current);
-      const W = layer.clientWidth;
-      const H = layer.clientHeight;
-      if (drag.current || !b || !W || !H) return;
-      goal.current = fitCamera(b, W, H, MAX_ZOOM);
+      // Never while a bin is held: the camera stays put, so the bin stays under the pointer.
+      if (drag.current) return;
+      const next = cameraFor(boxesRef.current, layer.clientWidth, layer.clientHeight, { maxZoom: MAX_ZOOM, minScale: minSRef.current });
+      if (!next) return;
+      goal.current = next;
       if (!cam.current || !animate) {
         cam.current = { ...goal.current };
         applyCam();
@@ -300,10 +329,10 @@ const BoardMonth = memo(function BoardMonth({
   const start = (key: string, sx: number, sy: number): Drag => {
     let { pos, sz } = here();
     const c = cam.current!;
-    // While dragging, the view may zoom out by one row of bins at most.
-    const layerH = (freeRef.current ?? ref.current)!.parentElement!.clientHeight;
-    const rowH = Math.max(...Object.values(sz).map((z) => z.h)) + 26;
-    const minZoom = layerH / (layerH / c.s + rowH);
+    // The camera holds still for the whole drag (a glide still running stops where it is).
+    cancelAnimationFrame(camRaf.current);
+    camRaf.current = 0;
+    goal.current = { ...c };
     if (snap && !placed) {
       // The grid starts at the top-left bin: move the camera with the shift so nothing jumps.
       const next = snapped(pos, sz);
@@ -316,16 +345,16 @@ const BoardMonth = memo(function BoardMonth({
       pos = next;
     }
     const L = (freeRef.current ?? ref.current)!.parentElement!.getBoundingClientRect();
+    const at = toBoard(c, sx - L.left, sy - L.top);
     const d: Drag = {
       key,
-      grab: { x: (sx - L.left - c.tx) / c.s - pos[key].x, y: (sy - L.top - c.ty) / c.s - pos[key].y },
+      grab: { x: at.x - pos[key].x, y: at.y - pos[key].y },
       px: sx,
       py: sy,
       pos: pos[key],
       size: sz[key],
       all: pos,
       sizes: sz,
-      minZoom,
       last: null,
       t: performance.now(),
       raf: 0,
@@ -344,21 +373,11 @@ const BoardMonth = memo(function BoardMonth({
       const node = el?.querySelector<HTMLElement>(`:scope > [data-key="${CSS.escape(key)}"]`);
       const cc = cam.current;
       if (!el || !node || !cc) return; // the free layout hasn't rendered yet
-      const layer = el.parentElement!;
-      const Lr = layer.getBoundingClientRect();
-      d.pos = { x: (d.px - Lr.left - cc.tx) / cc.s - d.grab.x, y: (d.py - Lr.top - cc.ty) / cc.s - d.grab.y };
+      const Lr = el.parentElement!.getBoundingClientRect();
+      const p = toBoard(cc, d.px - Lr.left, d.py - Lr.top);
+      d.pos = { x: p.x - d.grab.x, y: p.y - d.grab.y };
       node.style.left = `${d.pos.x}px`;
       node.style.top = `${d.pos.y}px`;
-      // Past the edge of the board: the camera pulls back to make room.
-      const W = layer.clientWidth;
-      const H = layer.clientHeight;
-      const view = { x: -cc.tx / cc.s, y: -cc.ty / cc.s, w: W / cc.s, h: H / cc.s };
-      const m = 10 / cc.s;
-      const B = { ...d.pos, ...d.size };
-      if (B.x < view.x + m || B.y < view.y + m * 2 || B.x + B.w > view.x + view.w - m || B.y + B.h > view.y + view.h - m) {
-        goal.current = fitCamera(bounds([view, B])!, W, H, Infinity, { top: 22, right: 14, bottom: 14, left: 14 }, d.minZoom);
-        runCam();
-      }
       // The balls feel the bin move.
       const r = node.getBoundingClientRect();
       if (d.last) moveBy(key, r.left - d.last.x, r.top - d.last.y, dt);
@@ -375,7 +394,10 @@ const BoardMonth = memo(function BoardMonth({
       .filter((k) => k !== d.key)
       .map((k) => ({ ...d.all[k], ...(d.sizes[k] ?? sizeOf(k)) }));
     const g = snap ? makeGrid(live.map((b) => d.sizes[b.id]).find(Boolean) ?? BIN_EST) : null;
-    const at = freeSpot(d.pos, d.size, others, g);
+    // The nearest free spot the camera can show; the bin glides there (the CSS transition on left/top).
+    const layer = freeRef.current?.parentElement;
+    const V = layer && minSRef.current ? viewSize(minSRef.current, layer.clientWidth, layer.clientHeight) : { w: Infinity, h: Infinity };
+    const at = dropInView(d.pos, d.size, others, V, g);
     endMove(d.key);
     const name = d.key === TRASH ? 'the trash can' : (live.find((b) => b.id === d.key)?.name ?? 'bin');
     setLayout({ ...useStore.getState().state.layout, ...d.all, [d.key]: { x: Math.round(at.x), y: Math.round(at.y) } }, `moved ${name}`);
@@ -480,8 +502,6 @@ interface Drag {
   /** Where everything stood when the drag began. */
   all: Record<string, BinPos>;
   sizes: Record<string, Size>;
-  /** The smallest zoom the camera may reach during this drag. */
-  minZoom: number;
   /** The item's screen spot last frame, for its speed. */
   last: { x: number; y: number } | null;
   t: number;

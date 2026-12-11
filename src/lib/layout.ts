@@ -53,9 +53,12 @@ export function snapPos(p: BinPos, s: Size, g: Grid): BinPos {
 /**
  * The nearest spot to `want` where an item of size s doesn't touch any of `others`.
  * On the grid it is the nearest free cell; off the grid it searches outward in small steps.
+ * With `area`, the spot must also lie wholly inside it (if none does, it returns as if there were none).
  */
-export function freeSpot(want: BinPos, s: Size, others: Box[], g: Grid | null): BinPos {
-  const fits = (p: BinPos) => !others.some((o) => overlaps({ ...p, ...s }, o, g ? 0 : PAD));
+export function freeSpot(want: BinPos, s: Size, others: Box[], g: Grid | null, area?: Box): BinPos {
+  const inside = (p: BinPos) =>
+    !area || (p.x >= area.x - 0.5 && p.y >= area.y - 0.5 && p.x + s.w <= area.x + area.w + 0.5 && p.y + s.h <= area.y + area.h + 0.5);
+  const fits = (p: BinPos) => inside(p) && !others.some((o) => overlaps({ ...p, ...s }, o, g ? 0 : PAD));
   if (g) {
     const { cx, cy } = cellOf(want, s, g);
     const cands: { cx: number; cy: number; d: number }[] = [];
