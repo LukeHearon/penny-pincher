@@ -11,6 +11,7 @@ import { openFolder } from './budgets';
 import { sound } from './lib/sound';
 import { titleCase } from './lib/text';
 import { onlyInFile } from './lib/derive';
+import { moveToIndex, placeBin as placeBinIn } from './lib/reorder';
 
 const binName = (s: AppState, id: string) =>
   id === TRASH ? 'Trash' : id === CASH ? 'Extra cash' : (s.bins.find((b) => b.id === id)?.name ?? 'bin');
@@ -475,17 +476,14 @@ export function updateBin(id: string, patch: Partial<Bin>) {
   );
 }
 
-export function moveBin(id: string, dir: -1 | 1) {
-  commit('reordered bins', (s) => {
-    const bins = [...s.bins];
-    const i = bins.findIndex((b) => b.id === id);
-    const gid = bins[i]?.groupId;
-    let j = i + dir;
-    while (j >= 0 && j < bins.length && bins[j].groupId !== gid) j += dir;
-    if (i < 0 || j < 0 || j >= bins.length) return s;
-    [bins[i], bins[j]] = [bins[j], bins[i]];
-    return { ...s, bins };
-  });
+/** Move a bin into category `groupId`, just before bin `beforeId` (null: after the category's last bin). */
+export function placeBin(id: string, groupId: string, beforeId: string | null) {
+  const s = getState();
+  const moved = s.bins.find((b) => b.id === id)?.groupId !== groupId;
+  commit(moved ? `moved ${binName(s, id)} to ${s.groups.find((g) => g.id === groupId)?.name ?? 'category'}` : 'reordered bins', (st) => ({
+    ...st,
+    bins: placeBinIn(st.bins, id, groupId, beforeId),
+  }));
 }
 
 export function deleteBin(id: string) {
@@ -528,14 +526,12 @@ export function updateGroup(id: string, patch: Partial<Group>) {
   });
 }
 
-export function moveGroup(id: string, dir: -1 | 1) {
+/** Move a category to position `to` among the others. */
+export function placeGroup(id: string, to: number) {
   commit('reordered categories', (s) => {
-    const groups = [...s.groups];
-    const i = groups.findIndex((g) => g.id === id);
-    const j = i + dir;
-    if (i < 0 || j < 0 || j >= groups.length) return s;
-    [groups[i], groups[j]] = [groups[j], groups[i]];
-    return { ...s, groups };
+    const from = s.groups.findIndex((g) => g.id === id);
+    if (from < 0 || from === to) return s;
+    return { ...s, groups: moveToIndex(s.groups, from, to) };
   });
 }
 

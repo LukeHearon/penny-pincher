@@ -480,6 +480,15 @@ export const GUIDE: Part[] = [
               '**Voice nicknames**: other ways to say the bin. See [Voice sorting](@voice#which).',
             ],
           },
+          { kind: 'h', id: 'order', text: 'Changing the order' },
+          {
+            kind: 'p',
+            text: 'Drag a bin by its color bar to move it up or down, or into another category. Drag a category by the ⠿ grip before its color. While you drag a category, every category folds to its name, so the list is short. The rows move as you drag to show where the drop lands. Press `Escape` to cancel. Each move is one step to undo.',
+          },
+          {
+            kind: 'p',
+            text: 'With the keyboard: click the color bar or the grip (or move to it with `Tab`), then press `↑` or `↓`. A bin at the top or bottom of its category moves into the next category.',
+          },
           {
             kind: 'p',
             text: 'The [line under the table](budget-foot) compares what you planned with your income, and shows how much is not given to any bin yet.',

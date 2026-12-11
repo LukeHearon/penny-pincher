@@ -1,5 +1,5 @@
 import '../styles/budget.css';
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useDerived, useMonthSummary } from '../derived';
 import { useStore } from '../store';
 import { cardLabel, type Bin, type Card, type Group, type IncomeSource, type Recurring } from '../lib/types';
@@ -18,8 +18,8 @@ import {
   deleteBin,
   deleteGroup,
   deleteRecurring,
-  moveBin,
-  moveGroup,
+  placeBin,
+  placeGroup,
   setBudget,
   setSettings,
   setRecurringAmount,
@@ -34,6 +34,8 @@ import {
   updateGroup,
   updateRecurring,
 } from '../actions';
+import { applySlot, groupedSlot, listIndex, moveToIndex, sameSlot, slotOf, stepSlot, type GroupSpans, type Slot } from '../lib/reorder';
+import { arrowStep, refocusHandle, scrollParent, useReorderDrag } from './useReorderDrag';
 
 /** Money input that commits on blur/Enter and follows outside changes. */
 function MoneyInput({ value, onCommit, className = '', signed = false, tip }: { value: number; onCommit: (c: number) => void; className?: string; signed?: boolean; tip?: string }) {
@@ -102,11 +104,82 @@ export function HotkeyInput({ value, onChange }: { value?: string; onChange: (k:
   );
 }
 
+/** Client-pixel span of an element. */
+const spanOf = (el: Element) => {
+  const r = el.getBoundingClientRect();
+  return { top: r.top, bottom: r.bottom };
+};
+
+/** The categories' areas and, inside each, the spans of its bins other than `dragged`. */
+function readGroupSpans(list: HTMLElement | null, dragged: string): GroupSpans[] {
+  if (!list) return [];
+  return [...list.querySelectorAll<HTMLElement>(':scope > [data-reorder-group]')].map((sec) => ({
+    ...spanOf(sec),
+    items: [...sec.querySelectorAll<HTMLElement>(':scope > [data-reorder-bin]')].filter((el) => el.dataset.reorderBin !== dragged).map(spanOf),
+  }));
+}
+
 export function BudgetView() {
   const month = useStore((s) => s.ui.month);
   const { state, colors } = useDerived();
   const summary = useMonthSummary(month);
   const stats = new Map(summary.stats.map((s) => [s.bin.id, s]));
+  const listRef = useRef<HTMLDivElement>(null);
+
+  // Per category (in order), the ids of the bins shown this month.
+  const layout = state.groups.map((g) => state.bins.filter((b) => b.groupId === g.id && binLive(b, month)).map((b) => b.id));
+  const binById = new Map(state.bins.map((b) => [b.id, b]));
+
+  /** Drop bin `id` at `slot` (category, position among the others): one undoable step, none if it stays put. */
+  const dropBin = (id: string, slot: Slot) => {
+    const from = slotOf(layout, id);
+    const group = state.groups[slot.group];
+    if (!from || !group || sameSlot(from, slot)) return;
+    const ids = applySlot(layout, id, slot)[slot.group];
+    placeBin(id, group.id, ids[ids.indexOf(id) + 1] ?? null);
+  };
+  const binDrag = useReorderDrag<Slot>({
+    resolve: (id, y) => groupedSlot(readGroupSpans(listRef.current, id), y),
+    same: sameSlot,
+    onDrop: dropBin,
+  });
+
+  // Dragging a category folds every category to its header, so the list is short. The fold (and the
+  // unfold at the end) moves the dragged header; `keepPut` scrolls so it stays under the pointer.
+  const keep = useRef<{ id: string; top: number } | null>(null);
+  const keepPut = (id: string) => {
+    const el = handleEl(id);
+    keep.current = el ? { id, top: el.getBoundingClientRect().top } : null;
+  };
+  const groupDrag = useReorderDrag<number>({
+    resolve: (id, y) =>
+      listIndex(
+        [...(listRef.current?.querySelectorAll<HTMLElement>(':scope > [data-reorder-group]') ?? [])].filter((el) => el.dataset.reorderGroup !== id).map(spanOf),
+        y,
+      ),
+    same: (a, b) => a === b,
+    onStart: keepPut,
+    onEnd: keepPut,
+    onDrop: (id, to) => placeGroup(id, to),
+  });
+  const folded = groupDrag.drag !== null;
+  useLayoutEffect(() => {
+    const k = keep.current;
+    if (!k) return;
+    keep.current = null;
+    const el = handleEl(k.id);
+    const sc = scrollParent(listRef.current);
+    if (el && sc) sc.scrollTop += el.getBoundingClientRect().top - k.top;
+  }, [folded]);
+
+  // While dragging, the rows are drawn where the drop would put them.
+  const shown = binDrag.drag?.target ? applySlot(layout, binDrag.drag.id, binDrag.drag.target) : layout;
+  const gd = groupDrag.drag;
+  const groupOrder =
+    gd && gd.target !== null ? moveToIndex(state.groups, state.groups.findIndex((g) => g.id === gd.id), gd.target) : state.groups;
+  const draggedBin = binDrag.drag ? binById.get(binDrag.drag.id) : undefined;
+  const draggedGroup = gd ? state.groups.find((g) => g.id === gd.id) : undefined;
+
   return (
     <div className="page budget">
       <div className="toolbar">
@@ -129,22 +202,73 @@ export function BudgetView() {
         <span>Leftover</span>
         <span>Category</span>
       </div>
-      <div className="budget-groups">
-        {state.groups.map((g, gi) => (
-          <GroupBlock
-            key={g.id}
-            g={g}
-            first={gi === 0}
-            last={gi === state.groups.length - 1}
-            bins={state.bins.filter((b) => b.groupId === g.id && binLive(b, month))}
-            groups={state.groups}
-            colors={colors}
-            month={month}
-            stats={stats}
-          />
-        ))}
+      <div className={`budget-groups ${folded ? 'folded' : ''}`} ref={listRef}>
+        {groupOrder.map((g) => {
+          const gi = state.groups.indexOf(g);
+          return (
+            <GroupBlock
+              key={g.id}
+              g={g}
+              bins={(shown[gi] ?? []).map((id) => binById.get(id)!).filter(Boolean)}
+              groups={state.groups}
+              colors={colors}
+              month={month}
+              stats={stats}
+              dragging={gd?.id === g.id}
+              holdsDrag={!!binDrag.drag && shown[gi]?.includes(binDrag.drag.id)}
+              draggedBin={binDrag.drag?.id}
+              handle={
+                <button
+                  className="drag-grip"
+                  {...groupDrag.handleProps(g.id)}
+                  aria-label={`Move category ${g.name}`}
+                  data-tip="Drag to move the category (or focus and press ↑ ↓)"
+                  onKeyDown={(e) => {
+                    const dir = arrowStep(e);
+                    if (!dir) return;
+                    e.preventDefault();
+                    const to = gi + dir;
+                    if (to < 0 || to >= state.groups.length) return;
+                    placeGroup(g.id, to);
+                    refocusHandle(g.id);
+                  }}
+                >
+                  ⠿
+                </button>
+              }
+              binHandle={(b, color) => (
+                <button
+                  className="brow-grip c-sw"
+                  style={{ '--sw': color } as CSSProperties}
+                  {...binDrag.handleProps(b.id)}
+                  aria-label={`Move ${b.name}`}
+                  data-tip="Drag to move the bin, also into another category (or focus and press ↑ ↓)"
+                  onKeyDown={(e) => {
+                    const dir = arrowStep(e);
+                    if (!dir) return;
+                    e.preventDefault();
+                    const to = stepSlot(layout, b.id, dir);
+                    if (!to) return;
+                    dropBin(b.id, to);
+                    refocusHandle(b.id);
+                  }}
+                />
+              )}
+            />
+          );
+        })}
       </div>
       </div>
+      {draggedBin && (
+        <div className="reorder-chip" ref={binDrag.chipRef}>
+          {draggedBin.icon} {draggedBin.name}
+        </div>
+      )}
+      {draggedGroup && (
+        <div className="reorder-chip" ref={groupDrag.chipRef} style={{ color: draggedGroup.color }}>
+          {draggedGroup.name}
+        </div>
+      )}
       <div className="budget-foot" data-help-target="budget-foot">
         <button className="btn" onClick={() => addGroup()}>
           + Category
@@ -168,40 +292,45 @@ export function BudgetView() {
   );
 }
 
+const handleEl = (id: string) => document.querySelector<HTMLElement>(`[data-reorder-handle="${CSS.escape(id)}"]`);
+
 function GroupBlock({
   g,
-  first,
-  last,
   bins,
   groups,
   colors,
   month,
   stats,
+  dragging,
+  holdsDrag,
+  draggedBin,
+  handle,
+  binHandle,
 }: {
   g: Group;
-  first: boolean;
-  last: boolean;
   bins: Bin[];
   groups: Group[];
   colors: Map<string, string>;
   month: string;
   stats: Map<string, { spent: number }>;
+  /** This category is being dragged. */
+  dragging: boolean;
+  /** A dragged bin would land in this category. */
+  holdsDrag: boolean;
+  draggedBin?: string;
+  handle: ReactNode;
+  binHandle: (b: Bin, color: string) => ReactNode;
 }) {
   const state = useStore((s) => s.state);
   const total = bins.reduce((a, b) => a + (b.kind === 'spend' ? budgetFor(state, b, month) : 0), 0);
   return (
-    <section className="bgroup" style={{ '--g': g.color } as CSSProperties}>
+    <section className={`bgroup ${dragging ? 'dragging' : ''} ${holdsDrag ? 'drop-into' : ''}`} style={{ '--g': g.color } as CSSProperties} data-reorder-group={g.id}>
       <div className="bgroup-head">
+        {handle}
         <input type="color" className="swatch" value={g.color} onChange={(e) => updateGroup(g.id, { color: e.target.value })} data-tip="Category color" />
         <input className="bgroup-name" value={g.name} onChange={(e) => updateGroup(g.id, { name: e.target.value })} />
         <span className="grow" />
         <span className="muted">{money(total)}</span>
-        <button className="icon-btn" disabled={first} onClick={() => moveGroup(g.id, -1)} data-tip="Move up">
-          ↑
-        </button>
-        <button className="icon-btn" disabled={last} onClick={() => moveGroup(g.id, 1)} data-tip="Move down">
-          ↓
-        </button>
         <button className="icon-btn" onClick={() => addBin(g.id)} data-tip="Add a bin">
           +
         </button>
@@ -209,14 +338,19 @@ function GroupBlock({
           ×
         </button>
       </div>
-      {bins.map((b, i) => (
-        <BinRow key={b.id} b={b} i={i} n={bins.length} color={colors.get(b.id) ?? g.color} base={g.color} groups={groups} month={month} spent={stats.get(b.id)?.spent ?? 0} />
-      ))}
+      {bins.map((b, i) => {
+        const color = colors.get(b.id) ?? g.color;
+        return (
+          <div key={b.id} className={`bin-block ${draggedBin === b.id ? 'dragging' : ''}`} data-reorder-bin={b.id}>
+            <BinRow b={b} i={i} n={bins.length} base={g.color} groups={groups} month={month} spent={stats.get(b.id)?.spent ?? 0} handle={binHandle(b, color)} />
+          </div>
+        );
+      })}
     </section>
   );
 }
 
-function BinRow({ b, i, n, color, base, groups, month, spent }: { b: Bin; i: number; n: number; color: string; base: string; groups: Group[]; month: string; spent: number }) {
+function BinRow({ b, i, n, base, groups, month, spent, handle }: { b: Bin; i: number; n: number; base: string; groups: Group[]; month: string; spent: number; handle: ReactNode }) {
   const state = useStore((s) => s.state);
   const items = state.recurring.filter((r) => r.binId === b.id && !r.followBudget);
   const shade = b.shade ?? autoShade(i, n);
@@ -224,7 +358,7 @@ function BinRow({ b, i, n, color, base, groups, month, spent }: { b: Bin; i: num
     <>
     <div className="brow">
       <div className="brow-main">
-        <span className="brow-swatch c-sw" style={{ background: color }} />
+        {handle}
         <input className="brow-icon c-ic" value={b.icon ?? ''} onChange={(e) => updateBin(b.id, { icon: [...e.target.value].slice(-2).join('') })} data-tip="Icon (an emoji)" />
         <input className="brow-name c-nm" value={b.name} onChange={(e) => updateBin(b.id, { name: e.target.value })} />
         <span className="c-hk">
@@ -294,12 +428,6 @@ function BinRow({ b, i, n, color, base, groups, month, spent }: { b: Bin; i: num
             </option>
           ))}
         </select>
-        <button className="icon-btn c-up" disabled={i === 0} onClick={() => moveBin(b.id, -1)}>
-          ↑
-        </button>
-        <button className="icon-btn c-dn" disabled={i === n - 1} onClick={() => moveBin(b.id, 1)}>
-          ↓
-        </button>
         <button className="icon-btn c-dl" onClick={() => deleteBin(b.id)} data-tip="Delete bin (its transactions go back to the queue)">
           ×
         </button>
