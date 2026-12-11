@@ -1,58 +1,32 @@
 import '../styles/statements.css';
 import { useMemo, useState } from 'react';
-import { useStore, openModal, setMonth, setView } from '../store';
+import { useStore, openModal, commit } from '../store';
 import { getBase, useTxns } from '../derived';
 import { allFormats, type FileReport } from '../lib/derive';
-import { monthLabel, monthRange } from '../lib/dates';
-import { removeStatement, statementRemovalImpact, refreshStatements, deleteFormat, setFileFormat } from '../actions';
+import { countTxns, coverage, fileYear, groupByCard, UNRECOGNIZED, type Count } from '../lib/coverage';
+import { cardLabel, type Card } from '../lib/types';
+import { monthLabel } from '../lib/dates';
+import { removeStatement, statementRemovalImpact, refreshStatements, deleteFormat, setFileFormat, addCard } from '../actions';
 import { budgetDir } from '../budgets';
 import { ask } from '../lib/dialogs';
 
-interface Count {
-  total: number;
-  unsorted: number;
-}
-const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const UNRECOGNIZED = '\u0000unrecognized';
-
-const bump = (m: Map<string, Count>, key: string, unsorted: boolean) => {
-  const c = m.get(key) ?? { total: 0, unsorted: 0 };
-  c.total++;
-  if (unsorted) c.unsorted++;
-  m.set(key, c);
-};
-
-const span = (months: string[]) =>
+export const span = (months: string[]) =>
   months.length === 0 ? '' : months.length === 1 ? monthLabel(months[0], 'short') : `${monthLabel(months[0], 'short')} – ${monthLabel(months[months.length - 1], 'short')}`;
+
+/** Newest file first. */
+export const byNewest = (a: FileReport, b: FileReport) =>
+  (b.months[b.months.length - 1] ?? '').localeCompare(a.months[a.months.length - 1] ?? '') || b.name.localeCompare(a.name);
 
 export function StatementsView() {
   const statements = useStore((s) => s.statements);
   const state = useStore((s) => s.state);
+  const onDisk = useStore((s) => s.platform?.kind !== 'browser');
   const txns = useTxns();
   const { reports } = getBase({ statements, state });
   const [query, setQuery] = useState('');
 
-  const { fileCounts, monthCounts } = useMemo(() => {
-    const fileCounts = new Map<string, Count>();
-    const monthCounts = new Map<string, Count>(); // key: account|month
-    for (const t of txns) {
-      if (!t.file) continue;
-      const un = !t.binId;
-      bump(fileCounts, t.file, un);
-      bump(monthCounts, `${t.account ?? ''}|${t.date.slice(0, 7)}`, un);
-    }
-    return { fileCounts, monthCounts };
-  }, [txns]);
-
-  const groups = useMemo(() => {
-    const map = new Map<string, FileReport[]>();
-    for (const r of reports) {
-      const key = r.format ? (r.account ?? r.format.name) : UNRECOGNIZED;
-      map.set(key, [...(map.get(key) ?? []), r]);
-    }
-    const keys = [...map.keys()].sort((a, b) => (a === UNRECOGNIZED ? -1 : b === UNRECOGNIZED ? 1 : a.localeCompare(b)));
-    return keys.map((k) => [k, map.get(k)!] as const);
-  }, [reports]);
+  const { fileCounts } = useMemo(() => countTxns(txns), [txns]);
+  const groups = useMemo(() => groupByCard(reports), [reports]);
 
   const q = query.trim().toLowerCase();
   const matches = (r: FileReport, account: string) => {
@@ -73,11 +47,11 @@ export function StatementsView() {
             Import statements…
           </button>
         </div>
+        <CardList />
       </div>
     );
   }
 
-  const onDisk = useStore((s) => s.platform?.kind !== 'browser');
   return (
     <div className="page st-page">
       <div className="toolbar st-toolbar">
@@ -95,27 +69,25 @@ export function StatementsView() {
             Rescan
           </button>
         )}
-        <button className="btn" onClick={() => openModal({ kind: 'import' })}>
-          Import…
-        </button>
       </div>
 
       {shown.length === 0 && <div className="muted st-none">No files match “{query}”.</div>}
       {shown.map(([key, rs], i) => (
-        <CardSection
-          key={key}
-          index={i}
-          account={key === UNRECOGNIZED ? null : key}
-          reports={rs}
-          query={q}
-          matches={matches}
-          fileCounts={fileCounts}
-          monthCounts={monthCounts}
-        />
+        <CardSection key={key} index={i} account={key === UNRECOGNIZED ? null : key} reports={rs} query={q} matches={matches} fileCounts={fileCounts} />
       ))}
 
+      <CardList />
       <SavedFormats />
     </div>
+  );
+}
+
+/** Opens the import window for one card: every file picked there is imported to it. */
+export function ImportToCard({ account }: { account: string }) {
+  return (
+    <button className="btn small" data-help-target="card-import" data-tip={`Import statements from ${account}`} onClick={() => openModal({ kind: 'import', account })}>
+      Import…
+    </button>
   );
 }
 
@@ -126,7 +98,6 @@ function CardSection({
   query,
   matches,
   fileCounts,
-  monthCounts,
 }: {
   account: string | null;
   reports: FileReport[];
@@ -134,18 +105,11 @@ function CardSection({
   query: string;
   matches: (r: FileReport, account: string) => boolean;
   fileCounts: Map<string, Count>;
-  monthCounts: Map<string, Count>;
 }) {
-  const [picked, setPicked] = useState<string | null>(null);
   const [openYears, setOpenYears] = useState<Record<string, boolean>>({});
 
   const info = useMemo(() => {
-    const cover = new Map<string, number>();
-    for (const r of reports) for (const m of r.months) cover.set(m, (cover.get(m) ?? 0) + 1);
-    const all = [...cover.keys()].sort();
-    const first = all[0];
-    const last = all[all.length - 1];
-    const years = first ? [...new Set(monthRange(first, last).map((m) => m.slice(0, 4)))].sort().reverse() : [];
+    const { first, last } = coverage(reports);
     let total = 0;
     let unsorted = 0;
     for (const r of reports) {
@@ -155,18 +119,15 @@ function CardSection({
         unsorted += c.unsorted;
       }
     }
-    return { cover, first, last, years, total, unsorted };
+    return { first, last, total, unsorted };
   }, [reports, fileCounts]);
 
-  const visible = reports.filter((r) => matches(r, account ?? '') && (!picked || r.months.includes(picked)));
+  const visible = reports.filter((r) => matches(r, account ?? ''));
   const byYear = new Map<string, FileReport[]>();
-  for (const r of visible) {
-    const y = (r.months[r.months.length - 1] ?? '----').slice(0, 4);
-    byYear.set(y, [...(byYear.get(y) ?? []), r]);
-  }
+  for (const r of visible) byYear.set(fileYear(r), [...(byYear.get(fileYear(r)) ?? []), r]);
   const yearKeys = [...byYear.keys()].sort().reverse();
-  const forceOpen = !!picked || !!query;
-  const isOpen = (y: string) => forceOpen || (openYears[y] ?? y === yearKeys[0]);
+  // Years start collapsed; a search opens them so the matches show.
+  const isOpen = (y: string) => !!query || !!openYears[y];
   const formatName = reports.find((r) => r.format)?.format?.name;
 
   return (
@@ -195,63 +156,8 @@ function CardSection({
             </span>
           </span>
         )}
+        {account !== null && <ImportToCard account={account} />}
       </div>
-
-      {account !== null && info.first && (
-        <div className="st-cal">
-          {info.years.map((y) => (
-            <div key={y} className="st-cal-row">
-              <span className="st-cal-year mono">{y}</span>
-              {MONTH_NAMES.map((name, i) => {
-                const m = `${y}-${String(i + 1).padStart(2, '0')}`;
-                if (m < info.first! || m > info.last!) return <span key={m} className="st-cell off" />;
-                const n = info.cover.get(m) ?? 0;
-                const c = monthCounts.get(`${account}|${m}`);
-                const cls = n === 0 ? 'gap' : n > 1 ? 'multi' : 'ok';
-                return (
-                  <button
-                    key={m}
-                    className={`st-cell ${cls} ${picked === m ? 'picked' : ''}`}
-                    style={{ animationDelay: `${(i % 12) * 12}ms` }}
-                    disabled={n === 0}
-                    onClick={() => setPicked(picked === m ? null : m)}
-                    data-tip={
-                      n === 0
-                        ? `${monthLabel(m)}: no statement (gap)`
-                        : `${monthLabel(m)}: ${n} file${n === 1 ? '' : 's'}, ${c ? `${c.total - c.unsorted}/${c.total} sorted` : 'no transactions'}`
-                    }
-                  >
-                    <span>{name}</span>
-                    {n > 1 && <em className="st-overlap">×{n}</em>}
-                    {!!c?.unsorted && <b className="st-unsorted">{c.unsorted}</b>}
-                    {n === 0 && <i>?</i>}
-                  </button>
-                );
-              })}
-            </div>
-          ))}
-          <div className="st-cal-legend muted">
-            <span className="st-key ok" /> covered <span className="st-key gap" /> gap <b className="st-unsorted">3</b> unsorted
-            {picked && (
-              <span className="st-picked">
-                Showing {monthLabel(picked)}
-                <button
-                  className="btn small"
-                  onClick={() => {
-                    setMonth(picked);
-                    setView('sort');
-                  }}
-                >
-                  Sort this month
-                </button>
-                <button className="btn small" onClick={() => setPicked(null)}>
-                  Clear
-                </button>
-              </span>
-            )}
-          </div>
-        </div>
-      )}
 
       <div className="st-years">
         {visible.length === 0 && <div className="muted st-none">No files.</div>}
@@ -269,7 +175,7 @@ function CardSection({
               </button>
               <div className="st-year-body">
                 <div className="st-year-inner">
-                  {rs.slice().sort((a, b) => (b.months[b.months.length - 1] ?? '').localeCompare(a.months[a.months.length - 1] ?? '') || b.name.localeCompare(a.name)).map((r) => (
+                  {rs.slice().sort(byNewest).map((r) => (
                     <FileRow key={r.name} r={r} count={fileCounts.get(r.name)} />
                   ))}
                 </div>
@@ -282,7 +188,7 @@ function CardSection({
   );
 }
 
-function FileRow({ r, count }: { r: FileReport; count?: Count }) {
+export function FileRow({ r, count }: { r: FileReport; count?: Count }) {
   const state = useStore((s) => s.state);
   const meta = state.files[r.name];
   const formats = allFormats(state);
@@ -358,6 +264,75 @@ function SavedFormats() {
           </div>
         );
       })}
+    </section>
+  );
+}
+
+/** Saved cards: their layout, an Import button each, and a form to add one. */
+export function CardList() {
+  const state = useStore((s) => s.state);
+  const formats = allFormats(state);
+  const [bank, setBank] = useState('');
+  const [last4, setLast4] = useState('');
+  const [formatId, setFormatId] = useState(formats[0]?.id ?? '');
+  const valid = bank.trim() && /^\d{4}$/.test(last4.trim());
+  const update = (c: Card, patch: Partial<Card>) =>
+    commit('edited card', (st) => ({ ...st, cards: st.cards.map((x) => (x.id === c.id ? { ...x, ...patch } : x)) }), { coalesce: `card-${c.id}` });
+  return (
+    <section className="st-card st-cards" data-help-target="cards">
+      <div className="st-card-head">
+        <h3>Cards</h3>
+        <span className="muted small">The name is part of each imported transaction's identity, so it can't change after you import from a card.</span>
+      </div>
+      {state.cards.map((c) => {
+        const used = Object.values(state.files).some((f) => f.account === cardLabel(c));
+        return (
+          <div key={c.id} className="rrow">
+            <span className="card-chip">{cardLabel(c)}</span>
+            <select value={c.formatId ?? ''} onChange={(e) => update(c, { formatId: e.target.value || undefined })} data-tip="Statement layout this card exports">
+              <option value="">Any layout</option>
+              {formats.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.name}
+                </option>
+              ))}
+            </select>
+            <span className="grow" />
+            <ImportToCard account={cardLabel(c)} />
+            <button
+              className="icon-btn"
+              disabled={used}
+              data-tip={used ? 'Statements were imported from this card' : 'Remove card'}
+              onClick={() => commit('removed card', (st) => ({ ...st, cards: st.cards.filter((x) => x.id !== c.id) }))}
+            >
+              ×
+            </button>
+          </div>
+        );
+      })}
+      <form
+        className="rrow add-card"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!valid) return;
+          addCard({ bank: bank.trim(), last4: last4.trim(), formatId: formatId || undefined });
+          setBank('');
+          setLast4('');
+        }}
+      >
+        <input placeholder="Bank (Chase…)" value={bank} onChange={(e) => setBank(e.target.value)} />
+        <input className="last4" placeholder="Last 4" maxLength={4} inputMode="numeric" value={last4} onChange={(e) => setLast4(e.target.value.replace(/\D/g, ''))} />
+        <select value={formatId} onChange={(e) => setFormatId(e.target.value)}>
+          {formats.map((f) => (
+            <option key={f.id} value={f.id}>
+              {f.name}
+            </option>
+          ))}
+        </select>
+        <button className="btn small" disabled={!valid}>
+          + Card
+        </button>
+      </form>
     </section>
   );
 }

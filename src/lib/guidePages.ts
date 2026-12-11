@@ -73,7 +73,7 @@ export const GUIDE: Part[] = [
           },
           {
             kind: 'p',
-            text: 'Each file belongs to a card, named by bank and last 4 digits, for example “Chase 4821”. The name is part of each transaction’s identity, so it cannot change after you import from that card. Add cards on the [Budget tab](tab-budget) or while importing. See [Cards](@cards).',
+            text: 'Each file belongs to a card, named by bank and last 4 digits, for example “Chase 4821”. The name is part of each transaction’s identity, so it cannot change after you import from that card. Add cards on the [Statements tab](tab-statements) or while importing. To import straight into one card, use the [Import… button](card-import) beside it. See [Cards](@cards).',
           },
           {
             kind: 'note',
@@ -522,7 +522,7 @@ export const GUIDE: Part[] = [
       {
         id: 'cards',
         title: 'Cards',
-        view: 'budget',
+        view: 'statements',
         target: 'cards',
         blocks: [
           {
@@ -531,7 +531,7 @@ export const GUIDE: Part[] = [
           },
           {
             kind: 'p',
-            text: 'A card’s layout tells the importer which statement format the card exports, so files are matched to the right card.',
+            text: 'A card’s layout tells the importer which statement format the card exports, so files are matched to the right card. A card’s [Import… button](card-import) imports files to that card, whatever their layout.',
           },
           { kind: 'live', control: 'cards' },
         ],
@@ -568,11 +568,36 @@ export const GUIDE: Part[] = [
         blocks: [
           {
             kind: 'p',
-            text: 'The [Statements tab](tab-statements) has one section per card. Each shows a calendar of which months its statements cover, with gaps marked, and how many receipts are still unsorted per month. The files are grouped by year. Click a file to see its transactions. To jump to one transaction’s row, use **View in statement** in its edit window.',
+            text: 'The [Statements tab](tab-statements) has one section per card, with its files grouped by year. Click a year to open it, and click a file to see its transactions. To jump to one transaction’s row, use **View in statement** in its edit window. Your [cards](cards) are listed below the files, each with an [Import… button](card-import).',
           },
           {
             kind: 'p',
             text: 'Removing a file deletes the transactions that no other file has, with their sorting, edits and splits. The app asks first and says how many. Importing the file again brings them back unsorted.',
+          },
+        ],
+      },
+      {
+        id: 'calendar-tab',
+        title: 'The Calendar tab',
+        view: 'calendar',
+        target: 'tab-calendar',
+        blocks: [
+          {
+            kind: 'p',
+            text: 'The [Calendar tab](tab-calendar) shows, for each card, which months its statements cover. Each [box](calendar-grid) is one month. The [key](calendar-legend) at the top says what the boxes mean:',
+          },
+          {
+            kind: 'ul',
+            items: [
+              'A plain box: a statement covers that month.',
+              'A dashed red box with **?**: no statement covers that month, so its purchases are missing. Import that month’s statement.',
+              'An orange number: receipts from that month still to sort.',
+              '**×2**: two files cover that month. Overlapping files do not count twice.',
+            ],
+          },
+          {
+            kind: 'p',
+            text: 'Click a month to list the files that cover it, or to sort that month.',
           },
         ],
       },

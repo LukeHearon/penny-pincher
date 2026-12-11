@@ -35,7 +35,7 @@ function helpTargets(): Set<string> {
     const src = readFileSync(file, 'utf8');
     for (const m of src.matchAll(/data-help-target="([a-z0-9-]+)"/g)) found.add(m[1]);
     // The header tabs: data-help-target={`tab-${t.id}`}
-    if (src.includes('data-help-target={`tab-${t.id}`}')) for (const v of ['sort', 'ledger', 'statements', 'budget', 'rules']) found.add(`tab-${v}`);
+    if (src.includes('data-help-target={`tab-${t.id}`}')) for (const v of ['sort', 'ledger', 'statements', 'calendar', 'budget', 'rules']) found.add(`tab-${v}`);
   }
   return found;
 }

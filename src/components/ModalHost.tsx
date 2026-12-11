@@ -28,7 +28,7 @@ export function ModalHost() {
   let body: ReactNode = null;
   switch (modal.kind) {
     case 'import':
-      body = <ImportModal files={modal.files} text={modal.text} sample={modal.sample} />;
+      body = <ImportModal files={modal.files} text={modal.text} sample={modal.sample} account={modal.account} />;
       break;
     case 'txn':
       body = <TxnModal id={modal.id} />;

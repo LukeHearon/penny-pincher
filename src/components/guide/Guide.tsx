@@ -22,7 +22,7 @@ import { findTargets, setHighlight } from './Highlight';
 // outlines the parts of the app it talks about, and some pages embed the app's real controls.
 // Pages are data in lib/guidePages.ts.
 
-const VIEW_NAMES: Record<View, string> = { sort: 'Sort', ledger: 'Ledger', statements: 'Statements', budget: 'Budget', rules: 'Rules' };
+const VIEW_NAMES: Record<View, string> = { sort: 'Sort', ledger: 'Ledger', statements: 'Statements', calendar: 'Calendar', budget: 'Budget', rules: 'Rules' };
 
 const WIDTH_KEY = 'penny:guide-width';
 const NAV_KEY = 'penny:guide-nav';

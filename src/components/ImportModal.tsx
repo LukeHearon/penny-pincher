@@ -49,7 +49,8 @@ function makeJob(fileName: string, text: string, account?: string): Job {
   };
 }
 
-export function ImportModal({ files, text, sample }: { files?: File[]; text?: string; sample?: boolean }) {
+/** `account`: import into this card (the Import button on a card); each file can still be moved to another card. */
+export function ImportModal({ files, text, sample, account }: { files?: File[]; text?: string; sample?: boolean; account?: string }) {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [sel, setSel] = useState(0);
   const [paste, setPaste] = useState('');
@@ -59,14 +60,14 @@ export function ImportModal({ files, text, sample }: { files?: File[]; text?: st
   const state = useStore((s) => s.state);
 
   const addFiles = async (list: File[]) => {
-    const read = await Promise.all(list.map(async (f) => makeJob(f.name, await f.text())));
+    const read = await Promise.all(list.map(async (f) => makeJob(f.name, await f.text(), account)));
     setJobs((j) => [...j, ...read]);
   };
 
   useEffect(() => {
     const init: Job[] = [];
     if (sample) init.push(makeJob('sample-card-a.csv', SAMPLE_CARD_A, 'Sample A'), makeJob('sample-card-b.csv', SAMPLE_CARD_B, 'Sample B'));
-    if (text) init.push(makeJob(`pasted-${new Date().toISOString().slice(0, 10)}.csv`, text));
+    if (text) init.push(makeJob(`pasted-${new Date().toISOString().slice(0, 10)}.csv`, text, account));
     setJobs(init);
     if (files?.length) void addFiles(files);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -110,7 +111,7 @@ export function ImportModal({ files, text, sample }: { files?: File[]; text?: st
   return (
     <div className="modal import-modal">
       <div className="modal-head">
-        <h2>Import statements</h2>
+        <h2>{account ? `Import statements for ${account}` : 'Import statements'}</h2>
         <button className="icon-btn" onClick={closeModal} aria-label="Close">
           ×
         </button>
@@ -130,14 +131,11 @@ export function ImportModal({ files, text, sample }: { files?: File[]; text?: st
             rows={6}
           />
           <div className="modal-foot">
-            <button className="btn" onClick={() => setJobs([makeJob('sample-card-a.csv', SAMPLE_CARD_A, 'Sample A'), makeJob('sample-card-b.csv', SAMPLE_CARD_B, 'Sample B')])}>
-              Use sample statements
-            </button>
             <span className="grow" />
             <button
               className="btn primary"
               disabled={!paste.trim()}
-              onClick={() => setJobs([makeJob(`pasted-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.csv`, paste)])}
+              onClick={() => setJobs([makeJob(`pasted-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.csv`, paste, account)])}
             >
               Preview
             </button>

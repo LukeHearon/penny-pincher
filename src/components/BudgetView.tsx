@@ -2,12 +2,10 @@ import '../styles/budget.css';
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useDerived, useMonthSummary } from '../derived';
 import { useStore } from '../store';
-import { cardLabel, type Bin, type Card, type Group, type IncomeSource, type Recurring } from '../lib/types';
+import { type Bin, type Group, type IncomeSource, type Recurring } from '../lib/types';
 import { binLive, budgetFor, recurringAmount, scheduled } from '../lib/budget';
 import { centsToInput, entryText, money, parseEntry, parseMoney } from '../lib/money';
 import { addMonths, monthLabel } from '../lib/dates';
-import { allFormats } from '../lib/derive';
-import { commit } from '../store';
 import { keyFromEvent, keyLabel, RESERVED_KEYS } from '../lib/keys';
 import { parseAliases, similarity, spokenName } from '../lib/voice';
 import { autoShade, shadeColor } from '../lib/colors';
@@ -27,7 +25,6 @@ import {
   updateIncome,
   setIncomeAmount,
   deleteIncome,
-  addCard,
   setStartMonth,
   renameBudget,
   updateBin,
@@ -287,7 +284,6 @@ export function BudgetView() {
       </div>
 
       <IncomeList month={month} />
-      <CardList />
     </div>
   );
 }
@@ -518,73 +514,6 @@ function IncomeRow({ src, month }: { src: IncomeSource; month: string }) {
         ×
       </button>
     </div>
-  );
-}
-
-export function CardList() {
-  const state = useStore((s) => s.state);
-  const formats = allFormats(state);
-  const [bank, setBank] = useState('');
-  const [last4, setLast4] = useState('');
-  const [formatId, setFormatId] = useState(formats[0]?.id ?? '');
-  const valid = bank.trim() && /^\d{4}$/.test(last4.trim());
-  const update = (c: Card, patch: Partial<Card>) =>
-    commit('edited card', (st) => ({ ...st, cards: st.cards.map((x) => (x.id === c.id ? { ...x, ...patch } : x)) }), { coalesce: `card-${c.id}` });
-  return (
-    <section className="recurring" data-help-target="cards">
-      <div className="section-head">
-        <h3>Cards</h3>
-        <span className="muted small">The name is part of each imported transaction's identity, so it can't change after you import from a card.</span>
-      </div>
-      {state.cards.map((c) => {
-        const used = Object.values(state.files).some((f) => f.account === cardLabel(c));
-        return (
-          <div key={c.id} className="rrow">
-            <span className="card-chip">{cardLabel(c)}</span>
-            <select value={c.formatId ?? ''} onChange={(e) => update(c, { formatId: e.target.value || undefined })} data-tip="Statement layout this card exports">
-              <option value="">Any layout</option>
-              {formats.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.name}
-                </option>
-              ))}
-            </select>
-            <span className="grow" />
-            <button
-              className="icon-btn"
-              disabled={used}
-              data-tip={used ? 'Statements were imported from this card' : 'Remove card'}
-              onClick={() => commit('removed card', (st) => ({ ...st, cards: st.cards.filter((x) => x.id !== c.id) }))}
-            >
-              ×
-            </button>
-          </div>
-        );
-      })}
-      <form
-        className="rrow add-card"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!valid) return;
-          addCard({ bank: bank.trim(), last4: last4.trim(), formatId: formatId || undefined });
-          setBank('');
-          setLast4('');
-        }}
-      >
-        <input placeholder="Bank (Chase…)" value={bank} onChange={(e) => setBank(e.target.value)} />
-        <input className="last4" placeholder="Last 4" maxLength={4} inputMode="numeric" value={last4} onChange={(e) => setLast4(e.target.value.replace(/\D/g, ''))} />
-        <select value={formatId} onChange={(e) => setFormatId(e.target.value)}>
-          {formats.map((f) => (
-            <option key={f.id} value={f.id}>
-              {f.name}
-            </option>
-          ))}
-        </select>
-        <button className="btn small" disabled={!valid}>
-          + Card
-        </button>
-      </form>
-    </section>
   );
 }
 

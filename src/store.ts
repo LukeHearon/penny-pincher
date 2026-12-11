@@ -5,10 +5,10 @@ import { currentMonth } from './lib/dates';
 import type { BudgetInfo } from './lib/backend';
 import { sound } from './lib/sound';
 
-export type View = 'sort' | 'ledger' | 'statements' | 'budget' | 'rules';
+export type View = 'sort' | 'ledger' | 'statements' | 'calendar' | 'budget' | 'rules';
 
 export type Modal =
-  | { kind: 'import'; files?: File[]; text?: string; sample?: boolean }
+  | { kind: 'import'; files?: File[]; text?: string; sample?: boolean; account?: string }
   | { kind: 'txn'; id?: string }
   | { kind: 'split'; id: string }
   | { kind: 'data' }
@@ -86,7 +86,7 @@ export interface SyncStatus {
 
 const viewFromHash = (): View => {
   const h = (typeof location !== 'undefined' ? location.hash : '').replace(/^#\/?/, '');
-  return (['sort', 'ledger', 'statements', 'budget', 'rules'] as View[]).includes(h as View) ? (h as View) : 'sort';
+  return (['sort', 'ledger', 'statements', 'calendar', 'budget', 'rules'] as View[]).includes(h as View) ? (h as View) : 'sort';
 };
 
 export const useStore = create<Store>(() => ({

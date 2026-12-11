@@ -12,6 +12,7 @@ const TABS: { id: View; label: string }[] = [
   { id: 'sort', label: 'Sort' },
   { id: 'ledger', label: 'Ledger' },
   { id: 'statements', label: 'Statements' },
+  { id: 'calendar', label: 'Calendar' },
   { id: 'budget', label: 'Budget' },
   { id: 'rules', label: 'Rules' },
 ];

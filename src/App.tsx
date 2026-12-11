@@ -6,6 +6,7 @@ import { Setup } from './components/Setup';
 import { SortView } from './components/SortView';
 import { LedgerView } from './components/LedgerView';
 import { StatementsView } from './components/StatementsView';
+import { CalendarView } from './components/CalendarView';
 import { BudgetView } from './components/BudgetView';
 import { RulesView } from './components/RulesView';
 import { FlightLayer } from './components/FlightLayer';
@@ -103,6 +104,7 @@ export function App() {
         {view === 'sort' && <SortView />}
         {view === 'ledger' && <LedgerView />}
         {view === 'statements' && <StatementsView />}
+        {view === 'calendar' && <CalendarView />}
         {view === 'budget' && <BudgetView />}
         {view === 'rules' && <RulesView />}
       </main>

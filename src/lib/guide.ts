@@ -10,7 +10,7 @@
 import { GUIDE } from './guidePages';
 
 /** The app's tabs. Kept here (not imported from store.ts) so this module stays free of the app. */
-export type GuideView = 'sort' | 'ledger' | 'statements' | 'budget' | 'rules';
+export type GuideView = 'sort' | 'ledger' | 'statements' | 'calendar' | 'budget' | 'rules';
 
 /** A working copy of one of the app's controls, embedded in a page. See components/guide/LiveControls.tsx. */
 export type LiveControlId =
@@ -69,8 +69,10 @@ export const TARGET_VIEW: Record<string, GuideView> = {
   ...Object.fromEntries(
     ['calendar', 'note-pad', 'voice-sign', 'scoreboard', 'todo', 'new-bin', 'snap', 'board', 'bin', 'trash', 'hand', 'card-split', 'deck', 'sport', 'mic', 'accept-all', 'unsorted', 'rollover'].map((t) => [t, 'sort' as const]),
   ),
-  ...Object.fromEntries(['budget-scope', 'budget-settings', 'budget-table', 'budget-foot', 'income', 'cards'].map((t) => [t, 'budget' as const])),
+  ...Object.fromEntries(['budget-scope', 'budget-settings', 'budget-table', 'budget-foot', 'income'].map((t) => [t, 'budget' as const])),
   ...Object.fromEntries(['category-map', 'rule-list', 'rule-tester'].map((t) => [t, 'rules' as const])),
+  ...Object.fromEntries(['cards', 'card-import'].map((t) => [t, 'statements' as const])),
+  ...Object.fromEntries(['calendar-legend', 'calendar-grid'].map((t) => [t, 'calendar' as const])),
   'ledger-export': 'ledger',
 };
 
