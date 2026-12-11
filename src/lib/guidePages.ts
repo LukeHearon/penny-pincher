@@ -96,6 +96,10 @@ export const GUIDE: Part[] = [
             kind: 'p',
             text: 'Sorting happens in a room on the [Sort tab](tab-sort). The [bins](bin) stand on an oak floor in front of a painted wall. Each bin is a 3D plastic tote, seen from above, and the [trash can](trash) stands after the last one.',
           },
+          {
+            kind: 'p',
+            text: 'Each [bin](bin) has a label: what is left of its budget this month (for example “$280 left of $400”), and its key. A bin that is over its budget shows how much it is over in red.',
+          },
           { kind: 'h', id: 'wall', text: 'On the wall' },
           {
             kind: 'ul',
@@ -138,7 +142,7 @@ export const GUIDE: Part[] = [
             items: [
               '**Drag** the receipt onto a [bin](bin). The ball falls in where you let go.',
               '**Flick** it toward a bin. Aim assist picks the bin you are heading for, and the bin lights up before you let go.',
-              '**Press** the bin’s key. The ball drops near the middle of the bin. `Enter` throws into the suggested bin.',
+              '**Press** the bin’s key, shown as a key in the bin’s top right corner. The ball drops near the middle of the bin. `Enter` throws into the suggested bin.',
             ],
           },
           { kind: 'live', control: 'bin-keys' },

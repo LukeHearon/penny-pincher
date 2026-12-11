@@ -739,6 +739,8 @@ kbd {
 .board-area {
   position: relative;
   min-height: 0;
+  -webkit-user-select: none;
+  user-select: none;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
 }
@@ -930,6 +932,9 @@ body.moving-bin * {
 .bin {
   width: 160px;
   position: relative;
+  /* Dragging across bins must not select their text (WebKit, so the desktop app, needs the prefix). */
+  -webkit-user-select: none;
+  user-select: none;
   display: flex;
   flex-direction: column;
   cursor: pointer;
@@ -984,17 +989,28 @@ body.moving-bin * {
   gap: 6px;
   min-height: 18px;
 }
+/* The bin's hotkey, drawn as a keyboard keycap. It lights up while a receipt waits for a key. */
 .bin-key {
-  position: absolute;
-  top: 0;
-  right: 6px;
-  opacity: 0;
-  transform: scale(0.7);
-  transition: opacity 0.15s, transform 0.2s var(--spring);
+  flex: none;
+  margin-left: auto;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-bottom-width: 1px;
+  background: linear-gradient(to bottom, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.06));
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+  font-size: 10px;
+  text-shadow: none;
+  transition: transform 0.2s var(--spring), box-shadow 0.15s;
 }
 .bin-key.show {
-  opacity: 1;
-  transform: none;
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.45), 0 0 0 2px color-mix(in srgb, var(--c) 70%, transparent);
 }
 .bin-name {
   font-size: 12.5px;
@@ -1087,6 +1103,7 @@ body.moving-bin * {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+/* The trash can's item count. */
 .bin-count {
   margin-left: auto;
   min-width: 18px;

@@ -134,7 +134,6 @@ function BinTileImpl({
     >
       <div key={catching} className={`bin-inner ${catching ? 'catch' : ''}`}>
         <div className="bin-top">
-          {bin.hotkey && <kbd className={`bin-key ${keyboard && armed ? 'show' : ''}`}>{keyLabel(bin.hotkey)}</kbd>}
           <span className="bin-name">
             {bin.icon && <span className="bin-icon">{bin.icon}</span>}
             {bin.name}
@@ -142,7 +141,7 @@ function BinTileImpl({
           {fixed && <span className="bin-fixed">↻</span>}
           {bin.rollover === 'keep' && !bin.saving && <span className="bin-fixed" data-tip="Leftover rolls over into this bin">⤵</span>}
           {bin.month && <span className="bin-fixed bin-once">1×</span>}
-          {!isIgnore && count > 0 && <span className="bin-count">{count}</span>}
+          {bin.hotkey && <kbd className={`bin-key ${keyboard && armed ? 'show' : ''}`}>{keyLabel(bin.hotkey)}</kbd>}
         </div>
         <div className="bin-line">
           {isIgnore ? (
@@ -154,7 +153,7 @@ function BinTileImpl({
             <div className="bin-amount">
               {saved < 0 ? '−' : ''}
               {money(Math.abs(saved), { round: true })}
-              <small> / {money(stat.budget, { round: true })}</small>
+              <small> of {money(stat.budget, { round: true })}</small>
             </div>
           ) : (
             <div className="bin-amount">
@@ -173,7 +172,7 @@ function BinTileImpl({
               </span>
             ) : (
               <span>
-                {money(spent, { round: true })} / {money(stat.budget, { round: true })}
+                {over ? 'budget' : 'of'} {money(stat.budget, { round: true })}
               </span>
             )}
           </div>
@@ -215,7 +214,9 @@ function tip(stat: BinStat, spent: number, count: number, fixed: boolean | undef
     lines.push(`Balance ${money(stat.balance)} (carries over every month)`);
     lines.push('+ receipts add to it; costs are paid out of it');
   } else if (!ignore) {
-    lines.push(`${money(spent)} spent of ${money(stat.budget)}`);
+    const rest = stat.budget - spent;
+    lines.push(rest < 0 ? `${money(-rest)} over a budget of ${money(stat.budget)}` : `${money(rest)} remaining of ${money(stat.budget)}`);
+    lines.push(`${money(spent)} spent`);
     if (parts.cash || parts.carried) {
       lines.push(`Budget ${money(parts.base)}`);
       if (parts.cash) lines.push(`Extra cash ${money(parts.cash, { signed: true })}`);
