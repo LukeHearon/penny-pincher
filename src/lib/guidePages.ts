@@ -109,7 +109,7 @@ export const GUIDE: Part[] = [
               'A slip taped to the chalkboard with the [Unsorted](unsorted) total: what is still in your hand this month. It does not count until you file it.',
               'A [to-do list](todo), and the sticky notes you stick up. See [Notes and the to-do list](@notes).',
               'A [+ Bin](new-bin) sticky note that adds a bin for this month only. See [One-month bins](@budget-tab#one-month).',
-              'A [light switch](snap) for snap to grid. See [Moving bins](@arranging).',
+              'A [light switch](snap) for snap to grid, and an outlet whose RESET button puts the bins back in rows. See [Moving bins](@arranging).',
               'A [sign](voice-sign) with what to say, when voice is on. See [Voice sorting](@voice).',
             ],
           },
@@ -266,7 +266,7 @@ export const GUIDE: Part[] = [
           },
           {
             kind: 'p',
-            text: 'The [light switch](snap) puts bins on a grid. Turning it on moves every bin to the nearest free cell. The outlet under it puts every bin back in its category row, and so does right-click on a bin → _Arrange bins by category_.',
+            text: 'The [light switch](snap) puts bins on a grid. Turning it on moves every bin to the nearest free cell. The light switch is up when snap is on. Press RESET on the outlet low on the wall beside it to put every bin back in its category row (its light is red while any bin has been moved). So does right-click on a bin → _Arrange bins by category_.',
           },
           { kind: 'live', control: 'snap' },
           {

@@ -110,36 +110,110 @@ export function StickyNote({ month, label, onClick }: { month: string; label: st
   );
 }
 
-/** Snap to grid, as a light switch on the wall. */
+/** A screw in a wall plate, its slot at a slant. */
+function Screw({ x, y }: { x: number; y: number }) {
+  return (
+    <g>
+      <circle cx={x} cy={y} r={1.6} fill="url(#wp-screw)" stroke="rgba(0,0,0,0.3)" strokeWidth={0.25} />
+      <line x1={x - 1.1} y1={y + 0.5} x2={x + 1.1} y2={y - 0.5} stroke="rgba(0,0,0,0.5)" strokeWidth={0.4} />
+    </g>
+  );
+}
+
+/** The ivory plate both fixtures share (30 × 48 units), its top bevel catching the lamp. */
+function Plate() {
+  return (
+    <>
+      <defs>
+        <linearGradient id="wp-face" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#fbf8f0" />
+          <stop offset="1" stopColor="#ddd6c6" />
+        </linearGradient>
+        <linearGradient id="wp-screw" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#e2ddd2" />
+          <stop offset="1" stopColor="#99928a" />
+        </linearGradient>
+      </defs>
+      <rect x={0.5} y={0.5} width={29} height={47} rx={2.2} fill="url(#wp-face)" />
+      {/* The bevel round the edge: light along the top, in shade along the bottom. */}
+      <path d="M0.9 6 V2.6 A2 2 0 0 1 2.9 0.9 H27.1 A2 2 0 0 1 29.1 2.6 V6" fill="none" stroke="#fff" strokeWidth={0.9} />
+      <path d="M0.9 42 V45.4 A2 2 0 0 0 2.9 47.1 H27.1 A2 2 0 0 0 29.1 45.4 V42" fill="none" stroke="rgba(90,70,40,0.4)" strokeWidth={0.9} />
+    </>
+  );
+}
+
+/**
+ * Snap to grid, as a light switch, and a GFCI outlet whose RESET button puts every bin back in its
+ * category row. Both are plates on the wall, seen from above as the bins are: the switch at hand
+ * height, the outlet low by the baseboard.
+ */
 export function SnapSwitch() {
   const snap = useStore((s) => s.state.settings.snapGrid);
   const moved = useStore((s) => Object.keys(s.state.layout).length > 0);
   return (
     <div className="switch-wrap" data-help-target="snap">
       <button
-        className={`wall-switch ${snap ? 'on' : ''}`}
+        className={`wall-plate wall-switch ${snap ? 'on' : ''}`}
         role="switch"
         aria-checked={snap}
+        aria-label="Snap to grid"
         onClick={() => (boardApi.current ? boardApi.current.setSnap(!snap) : setSettings({ snapGrid: !snap }))}
         data-tip={snap ? 'Snap to grid: on\nDrag a bin to move it' : 'Snap to grid: off\nDrag a bin to move it'}
       >
-        <span className="ws-screw" />
-        <span className="ws-slot">
-          <span className="ws-toggle" />
-        </span>
-        <span className="ws-screw" />
+        <svg viewBox="0 0 30 48" aria-hidden>
+          <Plate />
+          <Screw x={15} y={5} />
+          <Screw x={15} y={43} />
+          {/* The slot and its toggle lever. Up is on. */}
+          <rect x={11.5} y={16} width={7} height={16} rx={1} fill="#c9c1b0" />
+          <rect x={12} y={16.6} width={6} height={14.8} rx={0.8} fill="#a69d8b" />
+          <g className="ws-lever">
+            <path d="M12.6 24 L17.4 24 L16.4 14.6 L13.6 14.6 Z" fill="#f4efe4" stroke="rgba(0,0,0,0.25)" strokeWidth={0.3} />
+            <path d="M13.6 14.6 L16.4 14.6 L16.2 16.2 L13.8 16.2 Z" fill="#fffdf8" />
+          </g>
+        </svg>
       </button>
       <button
-        className="gfci"
+        className={`wall-plate gfci ${moved ? 'tripped' : ''}`}
         disabled={!moved}
         onClick={() => (boardApi.current ? boardApi.current.reset() : resetLayout())}
-        data-tip="Reset\nPut every bin back in its category row"
+        data-tip={moved ? 'Reset\nPut every bin back in its category row' : 'Every bin is in its category row'}
         aria-label="Reset bin layout"
       >
-        <span className="gfci-test" />
-        <span className="gfci-reset" />
+        <svg viewBox="0 0 30 48" aria-hidden>
+          <Plate />
+          <Screw x={15} y={3.2} />
+          <Screw x={15} y={44.8} />
+          {/* The rectangular decorator opening and the receptacle's face in it. */}
+          <rect x={6} y={6} width={18} height={36} rx={1.4} fill="#b9b1a0" />
+          <rect x={6.6} y={6.8} width={16.8} height={34.6} rx={1.1} fill="#f6f2e8" />
+          <Receptacle y={8.6} />
+          <Receptacle y={30.6} />
+          {/* TEST and RESET between the two receptacles, and the status light. */}
+          <rect className="gfci-test" x={8.2} y={21.2} width={6} height={4.6} rx={0.6} fill="#2e2d31" />
+          <text x={11.2} y={24.3} fontSize={1.7} fontWeight={800} fill="#e9e6df" textAnchor="middle">
+            TEST
+          </text>
+          <g className="gfci-reset">
+            <rect x={15.2} y={21.2} width={6.8} height={4.6} rx={0.6} fill="#efeadf" stroke="rgba(0,0,0,0.3)" strokeWidth={0.3} />
+            <text x={18.6} y={24.3} fontSize={1.7} fontWeight={800} fill="#c9382f" textAnchor="middle">
+              RESET
+            </text>
+          </g>
+          <circle className="gfci-led" cx={21.2} cy={27.6} r={0.55} />
+        </svg>
       </button>
-      <span className="label-tape small">Snap {snap ? 'on' : 'off'}</span>
     </div>
+  );
+}
+
+/** One receptacle of a GFCI: the tall neutral slot, the hot slot, and the round-topped ground hole. */
+function Receptacle({ y }: { y: number }) {
+  return (
+    <g fill="#3a352c">
+      <rect x={10.3} y={y + 2} width={1.3} height={5} rx={0.3} />
+      <rect x={18.4} y={y + 2.4} width={1.3} height={4.2} rx={0.3} />
+      <path d={`M13.7 ${y + 10.2} L13.7 ${y + 9.1} A1.3 1.3 0 0 1 16.3 ${y + 9.1} L16.3 ${y + 10.2} Z`} />
+    </g>
   );
 }

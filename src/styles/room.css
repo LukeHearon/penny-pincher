@@ -469,123 +469,82 @@ body.is-dragging .sticky-note {
   pointer-events: none;
 }
 
-/* Snap to grid: a light switch. */
+/*
+ * Snap to grid (a light switch) and reset (a GFCI outlet): plates screwed to the wall. The eye
+ * that sees the bins is above, looking down (scene/view.ts), so a plate's top leans toward it a
+ * little: wider at the top than at the bottom, its top bevel lit, its shadow falling below.
+ */
 .switch-wrap {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-}
-.wall-switch {
-  width: 40px;
-  height: 64px;
-  padding: 5px 0;
-  border: none;
-  border-radius: 5px;
-  background: linear-gradient(135deg, #fbf8f0, #e2dccd);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: space-between;
-  box-shadow:
-    inset 0 1px 0 #fff,
-    inset 0 -2px 2px rgba(0, 0, 0, 0.12),
-    2px 5px 8px rgba(0, 0, 0, 0.42);
-  transition: transform 0.2s var(--spring);
-}
-.wall-switch:hover {
-  transform: translateY(-1px);
-}
-.ws-screw {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: linear-gradient(135deg, #d9d4c8, #9b958a);
-  box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.3);
   position: relative;
+  flex: none;
+  align-self: stretch;
+  width: 84px;
+  min-height: 118px;
+  /* Down to the baseboard: the outlet sits just above it. */
+  margin-bottom: -16px;
 }
-.ws-screw::after {
-  content: '';
+.wall-plate {
   position: absolute;
-  left: 1px;
-  right: 1px;
-  top: 2.5px;
-  height: 1px;
-  background: rgba(0, 0, 0, 0.45);
-  transform: rotate(30deg);
-}
-.ws-slot {
-  position: relative;
-  width: 14px;
-  height: 26px;
-  border-radius: 3px;
-  background: #b9b2a2;
-  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.45);
-}
-/* The paddle: tilted down (off) or up (on). */
-.ws-toggle {
-  position: absolute;
-  left: 2px;
-  right: 2px;
-  top: 12px;
-  height: 12px;
-  border-radius: 2px;
-  background: linear-gradient(to bottom, #e9e4d8, #fffdf7);
-  box-shadow: 0 -2px 2px rgba(0, 0, 0, 0.2), 0 1px 0 rgba(0, 0, 0, 0.15);
-  transition: top 0.18s var(--spring), background 0.18s, box-shadow 0.18s;
-}
-.wall-switch.on .ws-toggle {
-  top: 2px;
-  background: linear-gradient(to bottom, #fffdf7, #e9e4d8);
-  box-shadow: 0 2px 2px rgba(0, 0, 0, 0.25), 0 -1px 0 rgba(0, 0, 0, 0.1);
-}
-
-/* GFCI reset button under the switch: puts the bins back in rows. */
-.gfci {
-  width: 40px;
-  height: 36px;
-  padding: 4px 0;
+  width: 34px;
+  height: 56px;
+  padding: 0;
   border: none;
-  border-radius: 5px;
-  background: linear-gradient(135deg, #fbf8f0, #e2dccd);
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  align-items: center;
-  box-shadow: inset 0 1px 0 #fff, inset 0 -2px 2px rgba(0, 0, 0, 0.12), 2px 5px 8px rgba(0, 0, 0, 0.42);
+  background: none;
+  transform-origin: 50% 0;
+  transform: perspective(160px) rotateX(-16deg);
+  filter: drop-shadow(1px 4px 3px rgba(0, 0, 0, 0.42));
+  transition: transform 0.2s var(--spring), filter 0.2s;
 }
-.gfci span {
+.wall-plate svg {
   display: block;
-  width: 26px;
-  height: 11px;
-  border-radius: 2px;
-  font: 800 6px/11px 'Helvetica Neue', Arial, sans-serif;
-  letter-spacing: 0.1em;
-  text-align: center;
-  color: #fff;
-  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.35), 0 1px 2px rgba(0, 0, 0, 0.4);
-  transition: transform 0.1s;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
 }
-.gfci-test {
-  background: #3a3a3e;
+.wall-plate:not(:disabled):hover {
+  filter: drop-shadow(1px 5px 4px rgba(0, 0, 0, 0.45)) brightness(1.04);
 }
-.gfci-test::after {
-  content: 'TEST';
+/* The switch at hand height. */
+.wall-switch {
+  left: 4px;
+  top: 6px;
+}
+.ws-lever {
+  transform-box: view-box;
+  transform-origin: 15px 24px;
+  transform: scaleY(-0.78);
+  transition: transform 0.16s var(--spring);
+}
+.wall-switch.on .ws-lever {
+  transform: none;
+}
+/* The outlet, low on the wall. */
+.gfci {
+  right: 4px;
+  bottom: 14px;
 }
 .gfci-reset {
-  background: #c9382f;
+  transform-box: fill-box;
+  transition: transform 0.1s;
 }
-.gfci-reset::after {
-  content: 'RESET';
+/* Tripped (bins moved): RESET stands out and the light is red. Pressing it puts the bins back. */
+.gfci.tripped .gfci-reset {
+  transform: translate(-0.3px, -0.5px);
+  filter: drop-shadow(0.3px 0.6px 0.3px rgba(0, 0, 0, 0.45));
 }
-.gfci:not(:disabled):hover .gfci-reset {
-  background: #e0453a;
+.gfci.tripped:active .gfci-reset {
+  transform: none;
+  filter: none;
 }
-.gfci:not(:disabled):active .gfci-reset {
-  transform: translateY(1px);
+.gfci-led {
+  fill: #3f7d4a;
+}
+.gfci.tripped .gfci-led {
+  fill: #ff4a3a;
+  filter: drop-shadow(0 0 0.8px #ff4a3a);
 }
 .gfci:disabled {
-  opacity: 0.55;
+  cursor: default;
 }
 
 /* Label-maker tape: raised white letters on a coloured strip. */
@@ -606,10 +565,6 @@ body.is-dragging .sticky-note {
     0 1px 0 rgba(255, 255, 255, 0.25);
   box-shadow: 1px 2px 3px rgba(0, 0, 0, 0.45);
   opacity: 1;
-}
-.label-tape.small {
-  font-size: 8.5px;
-  padding: 1px 5px;
 }
 .sort-view .cluster-name {
   transform: rotate(-1deg);
