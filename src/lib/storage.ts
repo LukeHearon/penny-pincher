@@ -5,13 +5,14 @@
 //   budgets/<id>/todo.txt                      the shared to-do list (lib/todo.ts)
 //   budgets/<id>/statements/.trash/            removed statements
 //   budgets/<id>/backups/<device>/state-<day>.json   daily copies of that computer's file
+//   budgets/<id>/backups/<device>/todo-<day>.txt     daily copies of the to-do list
 // Older layouts (one state.json per budget, or data/state.json with no budgets folder) are read too.
 import { TODO_FILE } from './todo';
 import type { AppState, StatementFile } from './types';
 import type { FileStore } from './files';
 import { normalizeState } from './defaults';
 import { FORMAT_VERSION, merge, parseStateFile, stateFileText, type Clock, type Replica } from './sync';
-import { backupsToKeep } from './backups';
+import { backupDay, dailyCopy } from './backups';
 
 export interface BudgetInfo {
   id: string;
@@ -116,6 +117,7 @@ export class DataFolder {
 export class BudgetFolder {
   dir: string;
   private backedUp = '';
+  private todoBackedUp = '';
   constructor(
     private root: DataFolder,
     public id: string,
@@ -180,7 +182,7 @@ export class BudgetFolder {
   /** Writes this computer's copy. Before the first write of a day, the old copy goes to backups. */
   async save(state: AppState, clock: Clock) {
     const own = `${this.dir}/${this.ownFile}`;
-    const day = new Date().toISOString().slice(0, 10);
+    const day = backupDay();
     if (this.backedUp !== day) {
       try {
         await this.backup(own, day);
@@ -196,17 +198,8 @@ export class BudgetFolder {
     }
   }
 
-  private async backup(own: string, day: string) {
-    const dir = `${this.dir}/backups/${this.root.device}`;
-    const existing = (await this.files.list(dir)).map((e) => /^state-(\d{4}-\d{2}-\d{2})\.json$/.exec(e.name)?.[1]).filter((d): d is string => !!d);
-    if (!existing.includes(day)) {
-      const text = await this.files.read(own);
-      if (text === null) return;
-      await this.files.write(`${dir}/state-${day}.json`, text);
-      existing.push(day);
-    }
-    const keep = backupsToKeep(existing);
-    for (const d of existing) if (!keep.has(d)) await this.files.remove(`${dir}/state-${d}.json`);
+  private backup(own: string, day: string) {
+    return dailyCopy(this.files, `${this.dir}/backups/${this.root.device}`, own, 'state', 'json', day);
   }
 
   /** The to-do list's text (lib/todo.ts); empty if there is none yet. */
@@ -214,8 +207,19 @@ export class BudgetFolder {
     return (await this.files.read(`${this.dir}/${TODO_FILE}`)) ?? '';
   }
 
+  /** Writes the to-do list. Before the first write of a day, the old list goes to backups. */
   async writeTodo(text: string) {
-    await this.files.write(`${this.dir}/${TODO_FILE}`, text);
+    const file = `${this.dir}/${TODO_FILE}`;
+    const day = backupDay();
+    if (this.todoBackedUp !== day) {
+      try {
+        await dailyCopy(this.files, `${this.dir}/backups/${this.root.device}`, file, 'todo', 'txt', day);
+      } catch (e) {
+        console.warn('To-do backup failed', e);
+      }
+      this.todoBackedUp = day;
+    }
+    await this.files.write(file, text);
   }
 
   /** Changes on disk that came from elsewhere: other computers' copies, the statements folder, the to-do list. */

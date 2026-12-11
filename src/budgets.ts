@@ -423,6 +423,7 @@ export function openFolder(): BudgetFolder {
 
 export async function boot() {
   platform = await connectPlatform();
+  if (platform.testData) document.title = `TEST DATA · ${document.title}`;
   if (!platform.config.device) await platform.setConfig({ device: newDeviceId(platform.host) });
   folder = new DataFolder(platform.files, platform.config.device!, APP_VERSION);
   useStore.setState({ budgets: await folder.listBudgets(), platform: { kind: platform.kind, dataDir: platform.dataDir, device: platform.config.device! } });

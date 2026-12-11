@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useStore } from '../store';
-import { flush, joinSync, leaveSync, pairingCode, syncNow, APP_VERSION } from '../budgets';
+import { flush, getPlatform, joinSync, leaveSync, pairingCode, syncNow, APP_VERSION } from '../budgets';
 import { checkForUpdate, installUpdate, useUpdate } from '../lib/updates';
 import { ask } from '../lib/dialogs';
 
@@ -161,7 +161,16 @@ export function UpdatePanel() {
 export function UpdateBanner() {
   const readOnly = useStore((s) => s.readOnly);
   const { available, installing } = useUpdate();
+  const testDir = getPlatform()?.testData ? getPlatform().dataDir : null;
   // Always there, even empty: it holds the grid row between the header and the page.
+  if (testDir) {
+    // A server started on a test folder: say so, so nobody types real work into a copy.
+    return (
+      <div className="update-banner warn">
+        <span>Test data in {testDir}. Changes here don't reach your real budgets.</span>
+      </div>
+    );
+  }
   if (!readOnly && !available) return <div />;
   return (
     <div className={`update-banner ${readOnly ? 'warn' : ''}`}>

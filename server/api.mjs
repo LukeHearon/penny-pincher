@@ -2,7 +2,8 @@
 // The app keeps all of its logic in the browser (src/lib/storage.ts); this only moves text files in
 // and out of the data folder, plus the voice helper and a few settings for this computer.
 //
-//   GET    /api/local                  this computer's settings, its name, the data folder
+//   GET    /api/local                  this computer's settings, its name, the data folder, whether
+//                                       it's a test folder (PENNY_DATA_DIR)
 //   PUT    /api/local                  change settings
 //   GET    /api/fs/list?path=          entries of a folder in the data folder
 //   GET    /api/fs/read?path=          a file's text (404 if missing)
@@ -18,6 +19,24 @@ import path from 'node:path';
 import { createVoiceApi } from './voice.mjs';
 
 const MAX_BODY = 25 * 1024 * 1024;
+
+/** The port of the real app (the Tools launcher opens it) and the default for a test data folder. */
+export const APP_PORT = 5190;
+export const TEST_PORT = 5191;
+
+/**
+ * The port to listen on. A server with PENNY_DATA_DIR never takes the app's port: a browser tab
+ * left open on the app would then read and write the test folder without any sign of it.
+ * @param {Record<string, string | undefined>} env
+ */
+export function serverPort(env) {
+  const asked = Number(env.PORT) || 0;
+  if (!env.PENNY_DATA_DIR) return asked || APP_PORT;
+  if (asked === APP_PORT) {
+    throw new Error(`Port ${APP_PORT} belongs to the real app. With PENNY_DATA_DIR, use another port (the default is ${TEST_PORT}).`);
+  }
+  return asked || TEST_PORT;
+}
 const LOCAL_HOST = /^(localhost|127\.0\.0\.1|\[::1\]|[\w-]+\.localhost)(:\d+)?$/i;
 
 /**
@@ -43,7 +62,7 @@ export function createApi({ projectDir, envDataDir }) {
   }
   const dataDir = envDataDir ? path.resolve(envDataDir) : path.join(projectDir, 'data');
   async function info() {
-    return { config: await readConfig(), host: os.hostname(), dataDir };
+    return { config: await readConfig(), host: os.hostname(), dataDir, testData: !!envDataDir };
   }
 
   /** An absolute path inside the root folder, or an error. */

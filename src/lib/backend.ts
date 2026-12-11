@@ -27,6 +27,8 @@ export interface Platform {
   host: string;
   config: LocalConfig;
   setConfig(patch: Partial<LocalConfig>): Promise<void>;
+  /** A test data folder (PENNY_DATA_DIR on the server), not the real budgets: the app says so. */
+  testData?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -131,6 +133,7 @@ interface ServerInfo {
   config: LocalConfig;
   host: string;
   dataDir: string;
+  testData?: boolean;
 }
 
 async function serverPlatform(): Promise<Platform | null> {
@@ -150,6 +153,7 @@ async function serverPlatform(): Promise<Platform | null> {
     kind: 'server',
     files: new HttpFiles(),
     dataDir: info.dataDir,
+    testData: !!info.testData,
     host: info.host,
     config: info.config,
     async setConfig(patch) {

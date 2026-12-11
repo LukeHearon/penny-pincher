@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react';
 import path from 'node:path';
 import fs from 'node:fs';
 // @ts-ignore -- plain ESM module shared with the production server
-import { createApi } from './server/api.mjs';
+import { createApi, serverPort } from './server/api.mjs';
 
 
 // base: './' keeps every asset path relative, so dist/ works when served from any root.
@@ -23,6 +23,6 @@ export default defineConfig({
     },
   ],
   build: { outDir: 'dist', emptyOutDir: true, sourcemap: false },
-  server: { port: Number(process.env.PORT) || 5190, strictPort: true, watch: { ignored: ['**/data/**'] } },
+  server: { port: serverPort(process.env), strictPort: true, watch: { ignored: ['**/data/**'] } },
   test: { environment: 'node', include: ['tests/**/*.test.ts'] },
 } as any);

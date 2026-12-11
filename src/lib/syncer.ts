@@ -12,6 +12,7 @@
 import type { FileEntry, FileStore } from './files';
 import type { Remote } from './remote';
 import { mergeLines } from './todo';
+import { backupDay, dailyCopy } from './backups';
 import { sha256Hex, type Vault } from './vault';
 
 export const MANIFEST = 'sync-manifest.json';
@@ -142,6 +143,11 @@ export class Syncer {
       // The upload pass sends this computer's version over the one just seen.
       m.files[path] = { h: '', e: etag, m: 0, s: -1 };
     };
+    // A to-do list about to be replaced keeps today's first version in this computer's backups.
+    if (TODO.test(path) && cur !== null) {
+      const budget = path.slice(0, path.lastIndexOf('/'));
+      await dailyCopy(this.files, `${budget}/backups/${this.device}`, path, 'todo', 'txt', backupDay()).catch((e) => console.warn('To-do backup failed', e));
+    }
     // Only this computer writes its own state file, so the server's copy is never newer.
     if (path.endsWith(`/state.${this.device}.json`) && cur !== null) return keepOurs();
     if (changedHere) {

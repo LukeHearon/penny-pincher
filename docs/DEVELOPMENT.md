@@ -62,7 +62,10 @@ Two kinds of signing are involved:
 
 `npm start` and `npm run dev` keep data in `data/` inside the project; the desktop app uses its own
 folder. `PENNY_DATA_DIR=/some/path npm start` uses another folder for one run (and keeps
-`.penny-local.json` in it). Use that for experiments: `data/` holds real budgets. The guide page
+`.penny-local.json` in it). Use that for experiments: `data/` holds real budgets. With
+`PENNY_DATA_DIR` the server listens on port 5191 by default and refuses 5190 (`serverPort` in
+`server/api.mjs`), and the app shows a "Test data" banner. Port 5190 is the real app's: a browser tab
+left open there would otherwise write into the test folder without any sign of it. The guide page
 *Where your data lives* describes the files. Older layouts (`budgets/<id>/state.json`, or
 `state.json` at the top) are read as they are; the first save moves the old file into
 `backups/state-before-sharing.json`. Without a server (for example `dist/` served as static files),

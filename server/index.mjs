@@ -1,16 +1,16 @@
 // `npm start`: builds the UI if it's missing or out of date, then serves it plus the data API.
-// Port comes from $PORT (default 5190). Data lives in ./data, or the folder chosen in the app
-// (override with $PENNY_DATA_DIR).
+// Port comes from $PORT (default 5190). Data lives in ./data; $PENNY_DATA_DIR uses another folder,
+// and then the default port is 5191 and 5190 is refused (serverPort in api.mjs).
 import http from 'node:http';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createApi } from './api.mjs';
+import { createApi, serverPort } from './api.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dist = path.join(root, 'dist');
-const PORT = Number(process.env.PORT) || 5190;
+const PORT = serverPort(process.env);
 
 function newestMtime(p) {
   let newest = 0;

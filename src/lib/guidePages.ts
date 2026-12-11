@@ -599,7 +599,7 @@ export const GUIDE: Part[] = [
               '`statements/`: every imported statement, saved as it was, one file per import. Removed ones go to `statements/.trash/`.',
               '`state.<computer>.json`: one computer’s copy of the budget: income, cards, bins, categories, budgets, rules, assignments, notes, splits, recurring items, plus that computer’s settings.',
               '`todo.txt`: the shared to-do list, one task per line (`- [ ] task`, `- [x] done`).',
-              '`backups/<computer>/`: daily copies of that computer’s file. See [Backups](@backups).',
+              '`backups/<computer>/`: daily copies of that computer’s file and of the to-do list. See [Backups](@backups).',
               '`budget.json`: when the budget was made.',
             ],
           },
@@ -680,7 +680,7 @@ export const GUIDE: Part[] = [
         blocks: [
           {
             kind: 'p',
-            text: 'Each computer keeps daily copies of its file in the budget’s `backups` folder: the last 7 days, then one a week for 4 weeks, then one a month for a year.',
+            text: 'Each computer keeps daily copies of its file in the budget’s `backups` folder: the last 7 days, then one a week for 4 weeks, then one a month for a year. The to-do list is copied the same way (`todo-<day>.txt`), before the first change of each day, whether you made the change or it came from another computer.',
           },
           {
             kind: 'p',

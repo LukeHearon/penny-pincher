@@ -183,3 +183,29 @@ describe('syncer with a wrong key', () => {
     expect(await new Syncer(pc, remote, (mac.sync as unknown as { vault: Vault }).vault, 'pc-2', 'v1').run()).toMatchObject({ downloaded: 2 });
   });
 });
+
+describe('to-do list backups', () => {
+  it('keep the list from before the first change of the day, written here or by sync', async () => {
+    const { mac, pc } = await setup();
+    const id = await mac.folder.createBudget({ ...createDefaultState(), name: 'Home' });
+    const day = new Date().toISOString().slice(0, 10);
+    await mac.folder.budget(id).writeTodo('- [ ] one\n- [ ] two\n');
+    // The first write of the day had nothing to keep.
+    expect(await mac.files.read(`budgets/${id}/backups/mac-1/todo-${day}.txt`)).toBeNull();
+    await mac.sync.run();
+    await pc.sync.run();
+
+    const pcBudget = (await pc.folder.listBudgets())[0].id;
+    expect(pcBudget).toBe(id);
+    await pc.folder.budget(id).writeTodo('- [ ] milk\n');
+    await pc.folder.budget(id).writeTodo('- [ ] eggs\n');
+    // Only the version from before the day's first write is kept.
+    expect(await pc.files.read(`budgets/${id}/backups/pc-2/todo-${day}.txt`)).toBe('- [ ] one\n- [ ] two\n');
+    await pc.sync.run();
+
+    // Sync replacing the mac's list keeps the mac's version.
+    await mac.sync.run();
+    expect(await mac.files.read(`budgets/${id}/todo.txt`)).toBe('- [ ] eggs\n');
+    expect(await mac.files.read(`budgets/${id}/backups/mac-1/todo-${day}.txt`)).toBe('- [ ] one\n- [ ] two\n');
+  });
+});

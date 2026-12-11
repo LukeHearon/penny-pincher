@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 // @ts-ignore -- plain ESM module
-import { createApi } from '../server/api.mjs';
+import { createApi, serverPort } from '../server/api.mjs';
 import { HttpFiles } from '../src/lib/backend';
 import { DataFolder } from '../src/lib/storage';
 import { stamp } from '../src/lib/sync';
@@ -62,5 +62,15 @@ describe('server file API', () => {
   it('refuses requests without the header', async () => {
     const res = await fetch('api/fs/list?path=');
     expect(res.status).toBe(403);
+  });
+});
+
+describe('serverPort', () => {
+  it('keeps the app port for the real data and refuses it for a test folder', () => {
+    expect(serverPort({})).toBe(5190);
+    expect(serverPort({ PORT: '6000' })).toBe(6000);
+    expect(serverPort({ PENNY_DATA_DIR: '/tmp/x' })).toBe(5191);
+    expect(serverPort({ PENNY_DATA_DIR: '/tmp/x', PORT: '6000' })).toBe(6000);
+    expect(() => serverPort({ PENNY_DATA_DIR: '/tmp/x', PORT: '5190' })).toThrow('belongs to the real app');
   });
 });

@@ -48,6 +48,7 @@ One commit per cohesive change, each passing `npm run check`. You may commit to 
 - **The file API exists twice** (Node `server/api.mjs`, plain ESM so Vite can import it; Rust in `src-tauri`). Keep them in step.
   IndexedDB is the fallback when there is no server.
 - **Data is real.** `data/` holds the user's budgets. Never experiment in it: use `PENNY_DATA_DIR=<tmp> npm run dev`.
+  That serves on port 5191 (5190 is refused: the user's open tab on 5190 would silently write into the copy). Stop it when done.
   With that variable the server keeps `.penny-local.json` inside that folder.
 - **Canvas and WebGL.** Receipt cards and balls are drawn on a canvas; the bins and trash can are three.js scenes on one canvas
   behind the board, each fitted to its HTML slot (`BinPile`), so the HTML box stays the hit target. Bin sizes and camera live in
