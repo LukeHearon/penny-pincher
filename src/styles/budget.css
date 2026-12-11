@@ -2,8 +2,8 @@
 .budget-table {
   container-type: inline-size;
   container-name: budget;
-  --brow-cols: 28px 40px minmax(110px, 1fr) 90px 44px 100px 60px 74px 140px 64px 88px 110px 28px 28px 28px;
-  --brow-areas: 'sw ic nm sh hk bu sp it ro sv of gr up dn dl';
+  --brow-cols: 28px 40px minmax(110px, 1fr) 90px 44px 100px 60px 74px 140px 64px 88px 110px 28px;
+  --brow-areas: 'sw ic nm sh hk bu sp it ro sv of gr dl';
 }
 .bhead {
   display: grid;
@@ -54,13 +54,100 @@
 .brow .c-sv { grid-area: sv; }
 .brow .c-of { grid-area: of; }
 .brow .c-gr { grid-area: gr; min-width: 0; }
-.brow .c-up { grid-area: up; }
-.brow .c-dn { grid-area: dn; }
 .brow .c-dl { grid-area: dl; }
-.brow-swatch {
+/* Drag handles: the bin's color bar, and a grip before each category's color. */
+.brow-grip,
+.drag-grip {
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.brow-grip {
+  width: 24px;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+}
+.brow-grip::before {
+  content: '';
   width: 12px;
   height: 26px;
   border-radius: 4px;
+  background-color: var(--sw);
+  transition: width 0.12s;
+}
+.brow-grip:hover::before,
+.brow-grip:focus-visible::before,
+.bin-block.dragging .brow-grip::before {
+  width: 16px;
+  background-image: radial-gradient(circle, rgba(0, 0, 0, 0.55) 1.1px, transparent 1.7px);
+  background-size: 5px 5px;
+  background-position: center;
+}
+.brow-grip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 0;
+}
+.drag-grip {
+  width: 20px;
+  height: 30px;
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1;
+}
+.drag-grip:hover,
+.drag-grip:focus-visible {
+  color: var(--text);
+  background: var(--panel2);
+}
+
+/* While dragging: the dragged row stands where the drop would put it, outlined. */
+body.is-dragging .page.budget {
+  user-select: none;
+  -webkit-user-select: none;
+}
+.bin-block.dragging,
+.bgroup.dragging {
+  outline: 2px dashed var(--accent);
+  outline-offset: -1px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+}
+.bgroup.dragging {
+  border-radius: 12px;
+}
+.bin-block.dragging > *,
+.bgroup.dragging > * {
+  opacity: 0.6;
+}
+.bgroup.drop-into {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--g) 45%, transparent);
+}
+/* Dragging a category folds every category to its header. */
+.budget-groups.folded .bin-block {
+  display: none;
+}
+.reorder-chip {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 1000;
+  pointer-events: none;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line2);
+  background: var(--panel2);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 .brow-icon {
   text-align: center;
@@ -148,8 +235,6 @@
     .brow-more .toggle-chip {
     padding: 0 9px;
   }
-  .brow-more .c-up,
-  .brow-more .c-dn,
   .brow-more .c-dl {
     width: 30px !important;
   }
@@ -169,9 +254,6 @@
   }
   .brow-more {
     padding-left: 0;
-  }
-  .brow-more .c-up {
-    margin-left: 0;
   }
   .ritem {
     padding-left: 12px !important;
