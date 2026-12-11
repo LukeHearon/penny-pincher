@@ -53,6 +53,11 @@ export function onlyInFile(name: string, files: StatementFile[], state: Pick<App
   return [...ids];
 }
 
+/** The card a statement file's transactions belong to: what was picked at import, else the format's. */
+export function fileAccount(meta: { account?: string } | undefined, format: ImportFormat): string {
+  return meta?.account ?? format.account ?? format.name;
+}
+
 export function deriveBase(files: StatementFile[], state: Pick<AppState, 'formats' | 'files'>): BaseResult {
   const formats = allFormats(state);
   const byKey = new Map<string, Txn>();
@@ -68,7 +73,7 @@ export function deriveBase(files: StatementFile[], state: Pick<AppState, 'format
       reports.push({ name: f.name, rows: table.rows.length, unique: 0, errors: [{ row: 0, message: 'Unrecognized format' }], months: [] });
       continue;
     }
-    const account = meta?.account ?? format.account ?? format.name;
+    const account = fileAccount(meta, format);
     const { drafts, errors } = applyFormat(table, format, account);
     let unique = 0;
     const months = new Set<string>();

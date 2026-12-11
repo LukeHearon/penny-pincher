@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { useStore, closeModal, setView } from '../store';
+import { useStore, closeModal, openModal, setView } from '../store';
 import { binLive } from '../lib/budget';
 import { ImportModal } from './ImportModal';
 import { CASH, TRASH } from '../lib/types';
@@ -19,8 +19,8 @@ import { SyncPanel, UpdatePanel } from './Sharing';
 import { binLabel } from '../lib/rules';
 import { VoiceSettingsPanel } from './Voice';
 import { BackupSettings, BehaviorSettings } from './Settings';
-import { allFormats } from '../lib/derive';
-import { colIndex, detectFormat, parseTable } from '../lib/importer';
+import { allFormats, fileAccount } from '../lib/derive';
+import { colIndex, detectFormat, parseTable, rowOfTxn } from '../lib/importer';
 
 export function ModalHost() {
   const modal = useStore((s) => s.ui.modal);
@@ -40,7 +40,7 @@ export function ModalHost() {
       body = <DataModal />;
       break;
     case 'statement':
-      body = <StatementModal file={modal.file} />;
+      body = <StatementModal file={modal.file} highlight={modal.highlight} />;
       break;
   }
   return (
@@ -181,6 +181,16 @@ function TxnModal({ id }: { id?: string }) {
             }}
           >
             Trash
+          </button>
+        )}
+        {existing?.file && (
+          <button
+            type="button"
+            className="btn"
+            data-tip="Open the statement file this came from, with its row highlighted"
+            onClick={() => openModal({ kind: 'statement', file: existing.file!, highlight: existing.splitFrom ?? existing.id })}
+          >
+            View in statement
           </button>
         )}
         {existing?.source === 'manual' && (
@@ -327,7 +337,7 @@ const FIELD_NAMES: Record<string, string> = {
   memo: 'Memo',
 };
 
-function StatementModal({ file }: { file: string }) {
+function StatementModal({ file, highlight }: { file: string; highlight?: string }) {
   const statements = useStore((s) => s.statements);
   const state = useStore((s) => s.state);
   const f = statements.find((x) => x.name === file);
@@ -344,8 +354,11 @@ function StatementModal({ file }: { file: string }) {
         if (i !== -1 && !labels[i]) labels[i] = FIELD_NAMES[field] ?? field;
       }
     }
-    return { table, format, labels };
-  }, [f, state, meta?.formatId]);
+    const hit = highlight && format ? rowOfTxn(table, format, fileAccount(meta, format), highlight) : -1;
+    return { table, format, labels, hit };
+  }, [f, state, meta, highlight]);
+  const hitRef = useRef<HTMLTableRowElement>(null);
+  useEffect(() => hitRef.current?.scrollIntoView({ block: 'center' }), [view?.hit]);
   return (
     <div className="modal statement-modal">
       <div className="modal-head">
@@ -375,6 +388,7 @@ function StatementModal({ file }: { file: string }) {
         <>
           <div className="muted sm-sub">
             {view.table.rows.length} rows · {view.format ? `read as ${view.format.name}` : 'no format chosen, so no columns are interpreted'}
+            {highlight && view.hit === -1 && ' · the transaction’s row was not found'}
           </div>
           <div className="sm-scroll">
             <table className="sm-table">
@@ -392,7 +406,7 @@ function StatementModal({ file }: { file: string }) {
               </thead>
               <tbody>
                 {view.table.rows.map((r, i) => (
-                  <tr key={i}>
+                  <tr key={i} ref={i === view.hit ? hitRef : undefined} className={i === view.hit ? 'sm-hit' : undefined}>
                     {r.map((c, j) => (
                       <td key={j}>{c}</td>
                     ))}

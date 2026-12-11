@@ -199,6 +199,15 @@ export function applyFormat(table: Table, f: ImportFormat, account?: string): Ma
 }
 
 /** Flag drafts whose key already exists (already imported from another file, or deleted). */
+/**
+ * The index in `table.rows` of the row that produced transaction `id` (an import id, which is the
+ * dedupe key), or -1. Uses the same format and account as the import, so the ids line up.
+ */
+export function rowOfTxn(table: Table, f: ImportFormat, account: string | undefined, id: string): number {
+  const d = applyFormat(table, f, account).drafts.find((x) => x.dedupeKey === id);
+  return d ? d.row - 1 : -1;
+}
+
 export function markDuplicates(drafts: DraftTxn[], existingIds: Set<string>): DraftTxn[] {
   return drafts.map((d) => ({ ...d, duplicate: existingIds.has(d.dedupeKey) }));
 }

@@ -43,7 +43,7 @@ function CategoryMap() {
       <div className="section-head">
         <h3>Card categories</h3>
         <span className="muted small">
-          The first guess for a new card. {unmapped ? `${unmapped} still ask you.` : 'All mapped.'}
+          The first suggestion for a new card. {unmapped ? `${unmapped} have no suggestion yet.` : 'All mapped.'}
         </span>
       </div>
       <div className="cat-grid">
@@ -55,7 +55,7 @@ function CategoryMap() {
               {r.count > 0 && <span className="muted small"> · {r.count}</span>}
             </span>
             <select value={r.binId ?? ''} className={r.binId ? '' : 'unset'} onChange={(e) => mapCategory(r.name, e.target.value || null)}>
-              <option value="">Ask me</option>
+              <option value="">No suggestion</option>
               {state.groups.map((g) => (
                 <optgroup key={g.id} label={g.name}>
                   {state.bins
@@ -117,7 +117,7 @@ export function RulesView() {
       <CategoryMap />
       <div className="section-head rules-head">
         <h3>Vendor and other rules</h3>
-        <span className="muted small">Checked first: vendor and description rules, then type, then your filing history, then card categories.</span>
+        <span className="muted small">Rules only suggest a bin; you still file each card. Checked in order: vendor and description rules, then type, then your filing history, then card categories.</span>
       </div>
       <div className="rule-list" data-help-target="rule-list">
         {rules.filter((r) => !isCategoryMap(r)).map((r) => (

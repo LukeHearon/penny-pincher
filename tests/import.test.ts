@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { applyFormat, detectFormat, guessFormat, markDuplicates, parseTable } from '../src/lib/importer';
+import { applyFormat, detectFormat, guessFormat, markDuplicates, parseTable, rowOfTxn } from '../src/lib/importer';
 import { BUILTIN_FORMATS } from '../src/lib/formats';
 import { SAMPLE_CARD_A, SAMPLE_CARD_B } from '../src/lib/samples';
 import { parseDelimited, detectDelimiter } from '../src/lib/csv';
 import { parseMoney } from '../src/lib/money';
 import { parseDate } from '../src/lib/dates';
-import { fileTxnIds, onlyInFile } from '../src/lib/derive';
+import { deriveBase, fileTxnIds, onlyInFile } from '../src/lib/derive';
 
 describe('csv', () => {
   it('handles quotes, escaped quotes and embedded newlines', () => {
@@ -130,5 +130,22 @@ describe('onlyInFile', () => {
     expect(only.length).toBe(all.size - 2);
     expect(only.some((id) => shared.has(id))).toBe(false);
     expect(onlyInFile('b.csv', [whole, firstTwo], state)).toEqual([]);
+  });
+});
+
+describe('rowOfTxn', () => {
+  it('finds the statement row of each imported transaction', () => {
+    const { base } = deriveBase([{ name: 'a.tsv', text: SAMPLE_CARD_A, mtime: 0, size: 0 }], { formats: [], files: {} });
+    expect(base.length).toBeGreaterThan(2);
+    const table = parseTable(SAMPLE_CARD_A, BUILTIN_FORMATS);
+    const format = detectFormat(table.headers, BUILTIN_FORMATS)!;
+    const account = format.account ?? format.name;
+    for (const t of base) {
+      const i = rowOfTxn(table, format, account, t.id);
+      expect(i).toBeGreaterThanOrEqual(0);
+      expect(table.rows[i].join(' ')).toContain(t.description.split(' ')[0]);
+    }
+    expect(new Set(base.map((t) => rowOfTxn(table, format, account, t.id))).size).toBe(base.length);
+    expect(rowOfTxn(table, format, account, 'nope')).toBe(-1);
   });
 });

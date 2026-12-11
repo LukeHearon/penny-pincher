@@ -167,12 +167,16 @@ export const GUIDE: Part[] = [
             kind: 'p',
             text: 'The app suggests a bin for each receipt. The first guess comes from the card company’s category, mapped to one of your bins on the [Rules tab](tab-rules). Once a vendor has gone to the same bin, that history takes over. After the second time, the app offers to make it a vendor rule.',
           },
+          {
+            kind: 'note',
+            text: 'Rules and suggestions never file a receipt for you. A suggestion only highlights a bin. You still file each receipt yourself: throw it, press `Enter` to accept the suggestion, or use [Accept all](accept-all).',
+          },
           { kind: 'h', id: 'learn', text: 'Teach a rule while you throw' },
           {
             kind: 'ul',
             items: [
-              'Hold `Shift` while you throw to always send this vendor to that bin.',
-              'Hold `Option` while you throw to always send this statement category there.',
+              'Hold `Shift` while you throw to always suggest that bin for this vendor.',
+              'Hold `Option` while you throw to always suggest that bin for this statement category.',
             ],
           },
           {
@@ -213,7 +217,7 @@ export const GUIDE: Part[] = [
           {
             kind: 'ul',
             items: [
-              '**Edit**: double-click a receipt, or press `E`. You can change the description, amount and date. The statement file does not change.',
+              '**Edit**: double-click a receipt, or press `E`. You can change the description, amount and date. The statement file does not change. **View in statement** opens the statement file it came from, with its row highlighted.',
               '**Notes, splits, more**: right-click any receipt or row.',
               '**Add a transaction**: the **+** on a [bin](bin) adds one there. [+](new-txn) in the header, or `N`, adds one anywhere.',
               '**Money in**: start the amount with a plus sign, for example `+50` for a gift, a sale or a refund. A plain number is a cost. Money in that belongs to no bin goes to _Extra cash_.',
@@ -527,7 +531,7 @@ export const GUIDE: Part[] = [
         blocks: [
           {
             kind: 'p',
-            text: 'Rules decide which bin the app suggests. They are checked in this order: vendor and description rules, then the statement’s type, then your filing history, then card categories.',
+            text: 'Rules decide which bin the app suggests. They never file a receipt by themselves: you still file each one. They are checked in this order: vendor and description rules, then the statement’s type, then your filing history, then card categories.',
           },
           {
             kind: 'ul',
@@ -551,7 +555,7 @@ export const GUIDE: Part[] = [
         blocks: [
           {
             kind: 'p',
-            text: 'The [Statements tab](tab-statements) has one section per card. Each shows a calendar of which months its statements cover, with gaps marked, and how many receipts are still unsorted per month. The files are grouped by year. Click a file to see its transactions.',
+            text: 'The [Statements tab](tab-statements) has one section per card. Each shows a calendar of which months its statements cover, with gaps marked, and how many receipts are still unsorted per month. The files are grouped by year. Click a file to see its transactions. To jump to one transaction’s row, use **View in statement** in its edit window.',
           },
           {
             kind: 'p',

@@ -21,7 +21,7 @@ export function BehaviorSettings() {
       </label>
       <label className="check">
         <input type="checkbox" checked={settings.offerRules} onChange={(e) => setSettings({ offerRules: e.target.checked })} />
-        Offer a vendor rule after the same vendor goes into the same bin twice
+        Offer a vendor rule (it suggests a bin; it never files) after the same vendor goes into the same bin twice
       </label>
       <label className="check">
         <input type="checkbox" checked={settings.autoIgnorePayments} onChange={(e) => setSettings({ autoIgnorePayments: e.target.checked })} />

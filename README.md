@@ -33,8 +33,9 @@ Two or more computers can share one budget through a small, end-to-end encrypted
 
 - Throw a receipt into a bin by dragging, flicking or pressing the bin's key. Aim assist picks the
   bin you're heading for.
-- Rules learned while you sort: hold **Shift** to always send a vendor to a bin, or **Option** for a
-  statement category. Suggestions come from the card's category and from where a vendor went before.
+- Rules learned while you sort: hold **Shift** to always suggest a bin for a vendor, or **Option** for a
+  statement category. Rules only suggest; you file every receipt yourself.
+  Suggestions come from the card's category and from where a vendor went before.
 - Split a transaction by typing `30, 50%, rest to rent`.
 - Recurring items (rent, a phone bill) that never show up on a card.
 - Savings bins with a running balance, and bins that keep their own leftover from month to month.
