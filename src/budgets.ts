@@ -8,6 +8,7 @@ import { Syncer, MANIFEST } from './lib/syncer';
 import { Vault, formatPairing, isInvite, newPairing, parseInvite, parsePairing, sha256Hex } from './lib/vault';
 import { getTxns } from './derived';
 import { currentMonth, monthOf } from './lib/dates';
+import { todoToWrite } from './lib/todo';
 import type { AppState, Month } from './lib/types';
 
 export const APP_VERSION: string = __APP_VERSION__;
@@ -60,18 +61,26 @@ export function flush(): Promise<void> {
 // The to-do list is its own text file (todo.txt), saved the same way but outside the state and undo.
 let todoPending: string | null = null;
 let todoTimer: ReturnType<typeof setTimeout> | null = null;
+// todo.txt's text as this computer last read or wrote it. Sync can change the file while an edit
+// waits to be saved; the save then merges with it instead of writing over it (todoToWrite).
+let todoBase = '';
 
 async function writeTodoNow() {
   if (todoTimer) clearTimeout(todoTimer);
   todoTimer = null;
-  const text = todoPending;
+  const ours = todoPending;
   todoPending = null;
-  if (text === null || !open) return;
+  if (ours === null || !open) return;
   const target = open;
   try {
+    const text = todoToWrite(todoBase, ours, await target.readTodo());
     await target.writeTodo(text);
+    if (target !== open) return;
+    todoBase = text;
+    // Show the merged list, unless there is a newer edit (it is merged when it is saved).
+    if (text !== ours && todoPending === null && useStore.getState().todo === ours) useStore.setState({ todo: text });
     // Our own write isn't news for pull().
-    if (target === open && todoPending === null) seen.todo = (await target.fingerprint()).todo;
+    if (todoPending === null) seen.todo = (await target.fingerprint()).todo;
     syncSoon();
   } catch (e) {
     console.error(e);
@@ -138,7 +147,10 @@ export async function pull() {
       const todo = await target.readTodo();
       if (target !== open) return;
       seen.todo = fp.todo;
-      if (todoPending === null) useStore.setState({ todo });
+      if (todoPending === null) {
+        todoBase = todo;
+        useStore.setState({ todo });
+      }
     }
     if (fp.states === seen.states && fp.statements === seen.statements) return;
     await flush();
@@ -378,6 +390,7 @@ export async function openBudget(id: string) {
   lastTime = Math.max(lastTime, newestTime(base.clock));
   seen = await b.fingerprint();
   const todo = await b.readTodo();
+  todoBase = todo;
   // The microphone always starts off, whatever it was when the app last closed.
   const v = base.state.settings.voice;
   const opened = v.enabled ? { ...base.state, settings: { ...base.state.settings, voice: { ...v, enabled: false } } } : base.state;

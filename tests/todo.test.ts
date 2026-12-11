@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatTodo, mergeLines, parseTodo } from '../src/lib/todo';
+import { formatTodo, mergeLines, parseTodo, todoToWrite } from '../src/lib/todo';
 import { MemoryFiles } from '../src/lib/files';
 import { MemoryRemote } from '../src/lib/remote';
 import { Syncer } from '../src/lib/syncer';
@@ -38,6 +38,22 @@ describe('mergeLines', () => {
   });
   it('with no base, keeps the union', () => {
     expect(mergeLines('', 'x\n', 'y\n')).toBe('x\ny\n');
+  });
+});
+
+describe('todoToWrite', () => {
+  const base = '- [ ] a\n- [ ] b\n';
+  it('writes our text when the file has not changed since it was read', () => {
+    expect(todoToWrite(base, '- [ ] a\n', base)).toBe('- [ ] a\n');
+  });
+  it('merges in an edit that sync brought in before the save', () => {
+    // We ticked a off; meanwhile another computer added c, and sync wrote it to the file.
+    const ours = '- [x] a\n- [ ] b\n';
+    const disk = base + '- [ ] c\n';
+    expect(todoToWrite(base, ours, disk)).toBe('- [x] a\n- [ ] b\n- [ ] c\n');
+  });
+  it('keeps a removal made elsewhere', () => {
+    expect(todoToWrite(base, base + '- [ ] new\n', '- [ ] b\n')).toBe('- [ ] b\n- [ ] new\n');
   });
 });
 

@@ -95,3 +95,14 @@ export function mergeLines(base: string, ours: string, theirs: string): string {
   });
   return out.length ? out.join('\n') + '\n' : '';
 }
+
+/**
+ * What to write to todo.txt when saving an edit. `base` is the file's text when this computer last
+ * read or wrote it, `ours` is the edited list, and `disk` is the file as it is now. If the file
+ * changed in the meantime (sync brought in another computer's edit), the two edits are merged, so
+ * the save does not write over the other one.
+ */
+export function todoToWrite(base: string, ours: string, disk: string): string {
+  if (disk === base || disk === ours) return ours;
+  return mergeLines(base, ours, disk);
+}
