@@ -1,20 +1,31 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
-import { createPortal } from 'react-dom';
 import { useStore } from '../store';
-import { cleanNote, NOTE_COLORS, NOTE_MAX, noteSpot, randomNoteColor } from '../lib/notes';
-import { TRASH, type WallNote } from '../lib/types';
-import { deleteNote, fileNote, noteToHand, updateNote } from '../actions';
-import { beginNoteDrag, ghostEl, useNotes, wallEl } from '../noteDrag';
+import { cleanNote, NOTE_COLORS, NOTE_MAX, NOTE_SIZE, noteSpot, randomNoteColor, randomTilt } from '../lib/notes';
+import type { WallNote } from '../lib/types';
+import { updateNote } from '../actions';
+import { beginDrag, useDrag } from '../drag';
+import { useNotes, wallEl } from '../wall';
+import { noteKey } from '../lib/hand';
+import { uid } from '../lib/id';
 import { openMenu } from './overlays';
+import { noteMenu } from './menus';
+
+/** A sheet `side` px square centered on an element (which may be tilted, or lying in perspective). */
+function squareOn(el: Element, side: number) {
+  const r = el.getBoundingClientRect();
+  return { x: r.left + r.width / 2 - side / 2, y: r.top + r.height / 2 - side / 2, w: side, h: side };
+}
+
+const noColor = () => '';
 
 /**
- * A stack of blank sticky notes lying on the floor by the hand. Drag the top sheet off it: stick it on
- * the wall (it becomes a note there, ready to write on), take it into your hand, or throw it in a bin.
- * Each sheet is a different color.
+ * A stack of blank sticky notes lying on the floor at the right of the hand. Drag the top sheet off it
+ * (as a receipt is dragged, src/drag.ts): stick it on the wall (it becomes a note there, ready to write
+ * on), take it into your hand, or throw it in a bin. Each sheet is a different color.
  */
 export function NotePad() {
   const [next, setNext] = useState(() => randomNoteColor());
-  const peeling = useNotes((s) => s.ghost?.id === null);
+  const peeling = useDrag((s) => !!s.session?.note?.fresh);
   const top = useRef<HTMLDivElement>(null);
   return (
     <div className="note-pad" data-help-target="note-pad" data-tip={"Sticky notes\nDrag a sheet onto the wall, into your hand or into a bin"}>
@@ -26,10 +37,11 @@ export function NotePad() {
         className={`np-sheet top ${peeling ? 'gone' : ''}`}
         style={{ '--c': next, '--i': 0 } as CSSProperties}
         onPointerDown={(e) =>
-          beginNoteDrag(e, {
-            note: null,
-            color: next,
-            rect: top.current!.getBoundingClientRect(),
+          beginDrag(e, {
+            note: { id: uid('n-'), color: next, text: '', rot: randomTilt(), fresh: true },
+            origin: 'stack',
+            color: noColor,
+            rect: squareOn(top.current!, NOTE_SIZE),
             onPlaced: () => setNext((c) => randomNoteColor(c)),
           })
         }
@@ -41,7 +53,7 @@ export function NotePad() {
 /** The notes on the wall, over everything else on it. */
 export function WallNotes() {
   const notes = useStore((s) => s.state.notes);
-  const ghost = useNotes((s) => s.ghost);
+  const lifted = useDrag((s) => s.session?.txn.id);
   const editing = useNotes((s) => s.editing);
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -54,19 +66,8 @@ export function WallNotes() {
   return (
     <div ref={ref} className="wall-notes">
       {onWall.map((n) => (
-        <Note key={n.id} n={n} hidden={ghost?.id === n.id} editing={editing === n.id} />
+        <Note key={n.id} n={n} hidden={lifted === noteKey(n.id)} editing={editing === n.id} />
       ))}
-      {ghost &&
-        createPortal(
-          <div
-            ref={ghostEl}
-            className={`wall-note ghost ${ghost.id === null ? 'peel' : ''} ${ghost.flat ? '' : 'balled'}`}
-            style={{ '--c': ghost.color, '--r': `${ghost.rot}deg`, left: ghost.x, top: ghost.y } as CSSProperties}
-          >
-            <span className="wn-text">{ghost.text}</span>
-          </div>,
-          document.body,
-        )}
     </div>
   );
 }
@@ -91,18 +92,9 @@ function Note({ n, hidden, editing }: { n: WallNote; hidden: boolean; editing: b
       data-tip={editing ? undefined : 'Click to write · drag to move\nPull it down into a bin or the trash'}
       onPointerDown={(e) => {
         if (editing) return;
-        beginNoteDrag(e, { note: n, color: n.color, rect: ref.current!.getBoundingClientRect(), onClick: edit });
+        beginDrag(e, { note: { id: n.id, color: n.color, text: n.text, rot: n.rot }, origin: 'wall', color: noColor, rect: squareOn(ref.current!, NOTE_SIZE), onClick: edit });
       }}
-      onContextMenu={(e) =>
-        openMenu(e, [
-          { label: 'Write on it', run: edit },
-          { label: 'Take it in hand', run: () => noteToHand(n.id) },
-          { label: 'Change color', run: () => updateNote(n.id, { color: randomNoteColor(n.color) }, 'changed note color') },
-          { separator: true, label: '' },
-          { label: 'Throw in the trash', run: () => fileNote(n.id, TRASH, useStore.getState().ui.month) },
-          { label: 'Throw away for good', danger: true, run: () => deleteNote(n.id) },
-        ])
-      }
+      onContextMenu={(e) => openMenu(e, noteMenu(n, { onWrite: edit }))}
     >
       {editing ? (
         <NoteEditor

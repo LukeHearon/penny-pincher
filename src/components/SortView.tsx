@@ -24,6 +24,7 @@ import { VoiceBubble, VoiceControl, VoiceSign, VoiceTicker } from './Voice';
 import { onVoice, type VoiceAction } from '../voice';
 import { QuickSplit } from './QuickSplit';
 import { resolveSplit } from '../lib/quicksplit';
+import { isNoteKey, noteKey } from '../lib/hand';
 
 type Pop =
   | { kind: 'peek'; binId: string; rect: DOMRect }
@@ -50,7 +51,9 @@ export function SortView() {
   const popRef = useRef(pop);
   popRef.current = pop;
 
-  const active = queue.find((t) => t.id === focusId) ?? queue[0] ?? null;
+  // A sticky note raised in the hand: no receipt is selected, so the keys don't sort one unseen.
+  const noteRaised = useStore((s) => isNoteKey(focusId) && s.state.notes.some((n) => n.inHand && noteKey(n.id) === focusId));
+  const active = noteRaised ? null : (queue.find((t) => t.id === focusId) ?? queue[0] ?? null);
   const sug = active ? (suggestions.get(active.id) ?? null) : null;
   const colorOf = useCallback((binId: string | null) => (binId === TRASH ? '#77738a' : binId === CASH ? '#6fd08c' : (binId && colors.get(binId)) || '#8a8699'), [colors]);
 
@@ -280,7 +283,7 @@ export function SortView() {
         </div>
         <Hand
           queue={queue}
-          activeId={active?.id ?? null}
+          activeId={noteRaised ? focusId : (active?.id ?? null)}
           suggestions={suggestions}
           colorOf={colorOf}
           onEdit={(t) => openModal({ kind: 'txn', id: t.id })}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cleanNote, handNoteFan, noteSpot, normalizeNote, NOTE_SIZE } from '../src/lib/notes';
+import { cleanNote, noteAsTxn, noteSpot, normalizeNote } from '../src/lib/notes';
 import { normalizeState } from '../src/lib/defaults';
 
 describe('cleanNote', () => {
@@ -41,18 +41,8 @@ describe('where a note is', () => {
   });
 });
 
-describe('handNoteFan', () => {
-  it('takes no room for no notes, one sheet for one', () => {
-    expect(handNoteFan(0, 200).width).toBe(0);
-    expect(handNoteFan(1, 200)).toEqual({ step: 0, width: NOTE_SIZE });
-  });
-  it('squeezes many notes into the room it has', () => {
-    const f = handNoteFan(12, 200);
-    expect(f.width).toBeLessThanOrEqual(200);
-    expect(f.step).toBeGreaterThanOrEqual(8);
-  });
-  it('spreads a few notes no wider than needed', () => {
-    const f = handNoteFan(2, 400);
-    expect(f.step).toBeLessThan(NOTE_SIZE);
+describe('noteAsTxn', () => {
+  it('is a sheet that moves no money, under the note key', () => {
+    expect(noteAsTxn({ id: 'n1', text: 'hi' })).toMatchObject({ id: 'note:n1', description: 'hi', amount: 0 });
   });
 });

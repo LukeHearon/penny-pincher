@@ -1,4 +1,4 @@
-import type { WallNote } from './types';
+import type { Txn, WallNote } from './types';
 
 /**
  * Sticky notes (WallNote in types.ts): their paper colors, their size on the wall, and the sheet
@@ -46,14 +46,9 @@ export function normalizeNote(raw: unknown): WallNote | null {
   return out;
 }
 
-/**
- * Where the notes in the hand go: a fan of sheets at the hand's edge, each peeking out from under the
- * next. `step` is the distance between neighbors; `width` is the room the fan takes (at most `maxWidth`).
- */
-export function handNoteFan(count: number, maxWidth: number): { step: number; width: number } {
-  if (count <= 0) return { step: 0, width: 0 };
-  const step = count > 1 ? Math.max(8, Math.min(NOTE_SIZE * 0.72, (maxWidth - NOTE_SIZE) / (count - 1))) : 0;
-  return { step, width: NOTE_SIZE + step * (count - 1) };
+/** A note as the paper sheet a receipt is: what flies, crumples and lands in a pile (never filed as money). */
+export function noteAsTxn(n: Pick<WallNote, 'id' | 'text'>): Txn {
+  return { id: `note:${n.id}`, description: n.text, amount: 0, date: '', source: 'manual' };
 }
 
 /** Tidies what was typed on a note but keeps its line breaks: spaces collapse within a line, blank lines cap at one. */

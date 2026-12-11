@@ -340,7 +340,7 @@ export const GUIDE: Part[] = [
             kind: 'ul',
             items: [
               'Click a note on the wall to write on it. Press Enter or click away to keep it. A note with nothing written on it is kept too, so you can leave one blank. Drag a note to move it. Right-click it for its color.',
-              'A note is paper, like a receipt. Drag a note, or a sheet off the stack, into your hand: it sits at the right edge of the hand, beside the cards. Drag it from there like a card.',
+              'A note is paper, like a receipt. Drag a note, or a sheet off the stack, into your hand: it joins the fan of cards at its left end. It is dealt, raised when you point at it, picked up, dragged and thrown like a receipt. While a note is raised, the keys do not sort a receipt.',
               'A note stays flat over the wall and over your hand. Anywhere else it crumples into a ball. Drop it on a bin or the trash, or flick it toward one, like a receipt. It holds no money.',
               'A bin’s list shows a note as a note. Click it there to stick it back on the wall.',
             ],

@@ -130,3 +130,15 @@ export function CardFace({
     </div>
   );
 }
+
+/**
+ * A sticky note's face, at any size (the handwriting scales with the sheet): in the hand, and while
+ * dragged. On the wall a note is a WallNote (WallNotes.tsx), which can be written on.
+ */
+export function NoteFace({ color, text }: { color: string; text: string }) {
+  return (
+    <div className="note-face" style={{ '--c': color } as CSSProperties}>
+      <span className="wn-text">{text}</span>
+    </div>
+  );
+}

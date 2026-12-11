@@ -74,26 +74,19 @@ export const useSport = create<SportStore>(() => ({
 let shotId = 0;
 let calloutId = 0;
 
-export function shoot(txn: Txn, from: { x: number; y: number }, vel: { x: number; y: number }, ball: Ball, learn?: LearnMode) {
+/**
+ * Throws a sheet from the hand for real: a receipt, or a sticky note (`note`, which moves no money). A
+ * missed receipt comes back to the hand; a missed note stays in it.
+ */
+export function shoot(txn: Txn, from: { x: number; y: number }, vel: { x: number; y: number }, ball: Ball, learn?: LearnMode, note?: { id: string; color: string }) {
   const s = useSport.getState();
   useSport.setState({
-    shots: [...s.shots, { id: ++shotId, txn, ball, from, vel, learn, wind: s.wind }],
+    shots: [...s.shots, { id: ++shotId, txn, ball, from, vel, learn, wind: s.wind, ...(note && { note }) }],
     flying: { ...s.flying, [txn.id]: true },
   });
   // The next card comes up while this one is in the air.
   const ui = useStore.getState().ui;
   if (ui.focusId === txn.id) focusTxn(null);
-}
-
-/** Throws a sticky note from the hand, as a receipt is thrown. A miss leaves it in the hand. */
-export function shootNote(note: { id: string; text: string; color: string }, from: { x: number; y: number }, vel: { x: number; y: number }, ball: Ball) {
-  const s = useSport.getState();
-  const key = `note:${note.id}`;
-  const txn = { id: key, description: note.text, amount: 0, date: '' } as Txn;
-  useSport.setState({
-    shots: [...s.shots, { id: ++shotId, txn, ball, from, vel, wind: s.wind, note: { id: note.id, color: note.color } }],
-    flying: { ...s.flying, [key]: true },
-  });
 }
 
 export function finishShot(id: number, txnId: string, result: { hit: boolean; x: number; y: number; label: string }) {
