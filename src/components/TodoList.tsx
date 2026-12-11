@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../store';
 import { setTodo } from '../budgets';
 import { formatTodo, parseTodo, type Task } from '../lib/todo';
-import { Popover } from './overlays';
+import { Popover, usePopoverToggle } from './overlays';
 
 /**
  * The to-do list, as a notepad hanging on the wall: it shows the first few open tasks. Click it to
@@ -11,7 +11,7 @@ import { Popover } from './overlays';
  */
 export function TodoPad() {
   const todo = useStore((s) => s.todo);
-  const [anchor, setAnchor] = useState<DOMRect | null>(null);
+  const { anchor, toggle, close } = usePopoverToggle();
   const tasks = parseTodo(todo);
   const open = tasks.filter((t) => !t.done);
   const shown = [...open, ...tasks.filter((t) => t.done)].slice(0, 4);
@@ -20,7 +20,7 @@ export function TodoPad() {
       <span className="nail" />
       <button
         className={`todo-pad ${anchor ? 'open' : ''}`}
-        onClick={(e) => setAnchor((a) => (a ? null : e.currentTarget.getBoundingClientRect()))}
+        onClick={toggle}
         data-tip={`To do · ${open.length} open`}
       >
         <span className="tp-head">To do</span>
@@ -33,7 +33,7 @@ export function TodoPad() {
         ))}
         {tasks.length > shown.length && <span className="tp-more">+{tasks.length - shown.length} more</span>}
       </button>
-      {anchor && <TodoPopover anchor={anchor} onClose={() => setAnchor(null)} />}
+      {anchor && <TodoPopover anchor={anchor} onClose={close} />}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { create } from 'zustand';
 
 // ---------------------------------------------------------------------------
@@ -160,6 +160,28 @@ export function ContextMenuHost() {
 // ---------------------------------------------------------------------------
 // Anchored popovers (bin contents, quick add, notes).
 // ---------------------------------------------------------------------------
+
+/**
+ * Open/close state for a popover that a button toggles. `toggle` is the button's onClick; `close` is
+ * the Popover's onClose. The button's box is read during the click: React clears the event's
+ * currentTarget afterwards, and a state updater can run later, during render (reading it there
+ * threw and blanked the app). A click right after the Popover closed itself (its outside
+ * pointerdown fires first) leaves it closed, so clicking the button again closes the popover.
+ */
+export function usePopoverToggle() {
+  const [anchor, setAnchor] = useState<DOMRect | null>(null);
+  const closedAt = useRef(0);
+  const toggle = (e: { currentTarget: Element }) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (performance.now() - closedAt.current < 400) return;
+    setAnchor((a) => (a ? null : rect));
+  };
+  const close = useCallback(() => {
+    closedAt.current = performance.now();
+    setAnchor(null);
+  }, []);
+  return { anchor, toggle, close };
+}
 
 export function Popover({
   anchor,
