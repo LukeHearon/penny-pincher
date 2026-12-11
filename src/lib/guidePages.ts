@@ -348,7 +348,7 @@ export const GUIDE: Part[] = [
           { kind: 'h', id: 'todo', text: 'To-do list' },
           {
             kind: 'p',
-            text: 'The lined [notepad](todo) is a to-do list. Click it to add tasks, tick them off, or edit the whole list as text. It is the plain text file `todo.txt` in the budget’s folder, so a text editor can change it too. It is not part of undo.',
+            text: 'The lined [notepad](todo) is a to-do list. Click it to add tasks, tick them off, or edit the whole list as text. Changes save as you type; you do not need to press Enter. Click the notepad again to close the list. It is the plain text file `todo.txt` in the budget’s folder, so a text editor can change it too. It is not part of undo.',
           },
           {
             kind: 'note',

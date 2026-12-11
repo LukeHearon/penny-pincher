@@ -1,8 +1,9 @@
-import { useMemo, useState, type CSSProperties } from 'react';
+import { useMemo, type CSSProperties } from 'react';
 import { useStore, setMonth } from '../store';
 import { addMonths, currentMonth, todayISO } from '../lib/dates';
 import { paintTexture, plasterTexture, woodTexture } from '../lib/roomTextures';
 import { MonthBrowser } from './MonthBrowser';
+import { usePopoverToggle } from './overlays';
 import { boardApi } from './Board';
 import { resetLayout, setSettings } from '../actions';
 
@@ -41,7 +42,7 @@ export function useRoomTextures(): CSSProperties {
 
 /** A tear-off wall calendar showing the month in view. Click to browse months; the tabs flip one. */
 export function WallCalendar({ month }: { month: string }) {
-  const [anchor, setAnchor] = useState<DOMRect | null>(null);
+  const { anchor, toggle, close } = usePopoverToggle();
   const dir = useStore((s) => s.ui.monthDir);
   const [y, m] = month.split('-').map(Number);
   const name = new Date(y, m - 1, 1).toLocaleString(undefined, { month: 'long' });
@@ -55,7 +56,7 @@ export function WallCalendar({ month }: { month: string }) {
       <span className="nail" />
       <button
         className={`calendar ${anchor ? 'open' : ''}`}
-        onClick={(e) => setAnchor((a) => (a ? null : (e.currentTarget as HTMLElement).getBoundingClientRect()))}
+        onClick={toggle}
         data-tip="Browse months"
       >
         <span className="cal-rings">
@@ -86,7 +87,7 @@ export function WallCalendar({ month }: { month: string }) {
       <button className="cal-tab next" onClick={() => flip(1)} data-tip="Next month  ]" aria-label="Next month">
         ›
       </button>
-      {anchor && <MonthBrowser anchor={anchor} onClose={() => setAnchor(null)} />}
+      {anchor && <MonthBrowser anchor={anchor} onClose={close} />}
     </div>
   );
 }

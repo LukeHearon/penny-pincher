@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { useStore, setView, openModal, setMonth, toggleGuide, type View } from '../store';
 import { addMonths, currentMonth, monthLabel } from '../lib/dates';
 import { useDerived } from '../derived';
 import { Logo } from './Logo';
 import { MonthBrowser } from './MonthBrowser';
-import { openMenu } from './overlays';
+import { openMenu, usePopoverToggle } from './overlays';
 import { openBudget, showSetup } from '../budgets';
 import { budgetDir } from '../budgets';
 
@@ -86,7 +86,7 @@ export function Header() {
 }
 
 export function MonthPicker({ month }: { month: string }) {
-  const [anchor, setAnchor] = useState<DOMRect | null>(null);
+  const { anchor, toggle, close } = usePopoverToggle();
   const cur = currentMonth();
   const dir = useStore((s) => s.ui.monthDir);
   return (
@@ -96,7 +96,7 @@ export function MonthPicker({ month }: { month: string }) {
       </button>
       <button
         className={`month-label ${month === cur ? 'now' : ''} ${anchor ? 'open' : ''}`}
-        onClick={(e) => setAnchor((a) => (a ? null : (e.currentTarget as HTMLElement).getBoundingClientRect()))}
+        onClick={toggle}
         data-tip="Browse months"
       >
         <span key={month} className={`ml-text ${dir > 0 ? 'fwd' : 'back'}`}>
@@ -106,7 +106,7 @@ export function MonthPicker({ month }: { month: string }) {
       <button className="icon-btn" onClick={() => setMonth(addMonths(month, 1))} data-tip="Next month  ]">
         ›
       </button>
-      {anchor && <MonthBrowser anchor={anchor} onClose={() => setAnchor(null)} />}
+      {anchor && <MonthBrowser anchor={anchor} onClose={close} />}
     </div>
   );
 }

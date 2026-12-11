@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatTodo, mergeLines, parseTodo } from '../src/lib/todo';
+import { formatTodo, mergeLines, parseTodo, splitDraft, todoToWrite, withDraft } from '../src/lib/todo';
 import { MemoryFiles } from '../src/lib/files';
 import { MemoryRemote } from '../src/lib/remote';
 import { Syncer } from '../src/lib/syncer';
@@ -41,6 +41,22 @@ describe('mergeLines', () => {
   });
 });
 
+describe('todoToWrite', () => {
+  const base = '- [ ] a\n- [ ] b\n';
+  it('writes our text when the file has not changed since it was read', () => {
+    expect(todoToWrite(base, '- [ ] a\n', base)).toBe('- [ ] a\n');
+  });
+  it('merges in an edit that sync brought in before the save', () => {
+    // We ticked a off; meanwhile another computer added c, and sync wrote it to the file.
+    const ours = '- [x] a\n- [ ] b\n';
+    const disk = base + '- [ ] c\n';
+    expect(todoToWrite(base, ours, disk)).toBe('- [x] a\n- [ ] b\n- [ ] c\n');
+  });
+  it('keeps a removal made elsewhere', () => {
+    expect(todoToWrite(base, base + '- [ ] new\n', '- [ ] b\n')).toBe('- [ ] b\n- [ ] new\n');
+  });
+});
+
 describe('to-do sync', () => {
   it('merges the list when two computers change it at once', async () => {
     const remote = new MemoryRemote();
@@ -73,5 +89,20 @@ describe('sticky notes in the state', () => {
     expect(normalizeState({}).notes).toEqual([]);
     const s = { ...createDefaultState(), notes: [{ id: 'n1', text: 'hi', color: '#fbe97a', x: 0.5, y: 0.5, rot: 0, createdAt: 1 }] };
     expect([...items(s).keys()].some((k) => k.startsWith('notes\u0001n1'))).toBe(true);
+  });
+});
+
+describe('the task being typed', () => {
+  const a = { text: 'a', done: false };
+  it('is saved as the last task', () => {
+    expect(formatTodo(withDraft([a], ' call the bank '))).toBe('- [ ] a\n- [ ] call the bank\n');
+    expect(withDraft([a], '  ')).toEqual([a]);
+  });
+  it('stays in the field when the list changes elsewhere', () => {
+    const merged = parseTodo('- [ ] a\n- [ ] call the bank\n- [ ] theirs\n');
+    expect(splitDraft(merged, 'call the bank ')).toEqual({ tasks: [a, { text: 'theirs', done: false }], draft: 'call the bank ' });
+  });
+  it('is cleared when the other edit removed it', () => {
+    expect(splitDraft([a], 'gone')).toEqual({ tasks: [a], draft: '' });
   });
 });
