@@ -2,8 +2,8 @@
 export const SHORTCUTS: [string, string][] = [
   ['1 … 0, -', 'Throw the selected card into that bin (keys are set per bin)'],
   ['Enter', 'Throw into the suggested bin'],
-  ['⇧ + bin key / ⇧ Enter', '…and always send this vendor there'],
-  ['⌥ + bin key / ⌥ Enter', '…and always send this statement category there'],
+  ['⇧ + bin key / ⇧ Enter', '…and always suggest that bin for this vendor'],
+  ['⌥ + bin key / ⌥ Enter', '…and always suggest that bin for this statement category'],
   ['Delete', 'Trash the selected card'],
   ['Space', 'Skip (send to the back of the queue)'],
   ['← →', 'Select card'],

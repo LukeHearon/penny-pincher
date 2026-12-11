@@ -213,7 +213,7 @@ export function Setup() {
           <h1>Card categories</h1>
           <p className="setup-lead">
             Card companies tag each purchase with a category. Pick a bin for each so new cards arrive with a suggestion. Once you file a vendor
-            somewhere twice, the app offers a vendor rule instead. Categories not listed here show up on the Rules page when they appear.
+            somewhere twice, the app offers a vendor rule instead. Rules only suggest: you still file every card yourself. Categories not listed here show up on the Rules page when they appear.
           </p>
           <div className="cat-grid">
             {KNOWN_CATEGORIES.map((c, i) => (

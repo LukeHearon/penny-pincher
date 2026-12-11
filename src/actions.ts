@@ -81,7 +81,7 @@ function maybeOfferRule(t: Txn, binId: string) {
   offered.add(vk);
   const name = titleCase(vk);
   toast({
-    message: `${name} went to ${binName(s, binId)} ${same}×. Always file it there?`,
+    message: `${name} went to ${binName(s, binId)} ${same}×. Always suggest it there?`,
     timeout: 9000,
     actions: [
       {
