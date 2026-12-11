@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../store';
 import { setTodo } from '../budgets';
-import { formatTodo, parseTodo, type Task } from '../lib/todo';
+import { formatTodo, parseTodo, splitDraft, withDraft, type Task } from '../lib/todo';
 import { Popover, usePopoverToggle } from './overlays';
 
 /**
@@ -43,24 +43,36 @@ function TodoPopover({ anchor, onClose }: { anchor: DOMRect; onClose: () => void
   const readOnly = useStore((s) => !!s.readOnly);
   const [asText, setAsText] = useState(false);
   // Rows are edited locally so typing isn't trimmed under the cursor; a change from elsewhere replaces them.
+  // Every keystroke is saved (setTodo writes todo.txt shortly after typing stops), the "Add a task"
+  // field included: its text is saved as the last task, and Enter only turns it into a row.
   const [tasks, setTasks] = useState<Task[]>(() => parseTodo(todo));
+  const [draft, setDraft] = useState('');
   const mine = useRef(todo);
   useEffect(() => {
     if (todo === mine.current) return;
     mine.current = todo;
-    setTasks(parseTodo(todo));
+    const next = splitDraft(parseTodo(todo), draft);
+    setTasks(next.tasks);
+    setDraft(next.draft);
+    // Only a change to the list matters here; `draft` is read as it is now.
   }, [todo]);
-  const update = (next: Task[]) => {
-    setTasks(next);
-    const text = formatTodo(next);
+  const save = (nextTasks: Task[], nextDraft: string) => {
+    const text = formatTodo(withDraft(nextTasks, nextDraft));
     mine.current = text;
     setTodo(text);
   };
-  const [draft, setDraft] = useState('');
+  const update = (next: Task[]) => {
+    setTasks(next);
+    save(next, draft);
+  };
+  const type = (text: string) => {
+    setDraft(text);
+    save(tasks, text);
+  };
+  // The typed task is already saved; this only moves it from the field into the list.
   const add = () => {
-    const text = draft.trim();
-    if (!text) return;
-    update([...tasks, { text, done: false }]);
+    if (!draft.trim()) return;
+    setTasks(withDraft(tasks, draft));
     setDraft('');
   };
   const done = tasks.filter((t) => t.done).length;
@@ -121,7 +133,7 @@ function TodoPopover({ anchor, onClose }: { anchor: DOMRect; onClose: () => void
               readOnly={readOnly}
               placeholder="Add a task…"
               autoFocus
-              onChange={(e) => setDraft(e.target.value)}
+              onChange={(e) => type(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') add();
               }}

@@ -29,6 +29,28 @@ export function formatTodo(tasks: Task[]): string {
   return tasks.map((t) => `- [${t.done ? 'x' : ' '}] ${t.text.replace(/\s*\n\s*/g, ' ')}`).join('\n') + (tasks.length ? '\n' : '');
 }
 
+// The checklist's "Add a task" field is saved as it is typed: its text is the list's last task.
+
+/** The list as saved: the tasks, then the task still being typed (if any). */
+export function withDraft(tasks: Task[], draft: string): Task[] {
+  const text = draft.trim();
+  return text ? [...tasks, { text, done: false }] : tasks;
+}
+
+/**
+ * The reverse of withDraft, for a list that changed elsewhere while a task was being typed: the
+ * typed task is taken back out of the list (its last open copy), so it stays in the field. If the
+ * other edit removed it, the field is cleared.
+ */
+export function splitDraft(tasks: Task[], draft: string): { tasks: Task[]; draft: string } {
+  const text = draft.trim();
+  if (!text) return { tasks, draft };
+  for (let i = tasks.length - 1; i >= 0; i--) {
+    if (!tasks[i].done && tasks[i].text === text) return { tasks: tasks.filter((_, j) => j !== i), draft };
+  }
+  return { tasks, draft: '' };
+}
+
 const lines = (s: string) => s.split(/\r?\n/).filter((l) => l.trim() !== '');
 
 function counts(a: string[]): Map<string, number> {

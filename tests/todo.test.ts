@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatTodo, mergeLines, parseTodo, todoToWrite } from '../src/lib/todo';
+import { formatTodo, mergeLines, parseTodo, splitDraft, todoToWrite, withDraft } from '../src/lib/todo';
 import { MemoryFiles } from '../src/lib/files';
 import { MemoryRemote } from '../src/lib/remote';
 import { Syncer } from '../src/lib/syncer';
@@ -89,5 +89,20 @@ describe('sticky notes in the state', () => {
     expect(normalizeState({}).notes).toEqual([]);
     const s = { ...createDefaultState(), notes: [{ id: 'n1', text: 'hi', color: '#fbe97a', x: 0.5, y: 0.5, rot: 0, createdAt: 1 }] };
     expect([...items(s).keys()].some((k) => k.startsWith('notes\u0001n1'))).toBe(true);
+  });
+});
+
+describe('the task being typed', () => {
+  const a = { text: 'a', done: false };
+  it('is saved as the last task', () => {
+    expect(formatTodo(withDraft([a], ' call the bank '))).toBe('- [ ] a\n- [ ] call the bank\n');
+    expect(withDraft([a], '  ')).toEqual([a]);
+  });
+  it('stays in the field when the list changes elsewhere', () => {
+    const merged = parseTodo('- [ ] a\n- [ ] call the bank\n- [ ] theirs\n');
+    expect(splitDraft(merged, 'call the bank ')).toEqual({ tasks: [a, { text: 'theirs', done: false }], draft: 'call the bank ' });
+  });
+  it('is cleared when the other edit removed it', () => {
+    expect(splitDraft([a], 'gone')).toEqual({ tasks: [a], draft: '' });
   });
 });
