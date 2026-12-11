@@ -9,30 +9,40 @@
 }
 
 /* ------------------------------------------- the stack of blank notes on the floor */
+/*
+ * A cube pad lying on the floor at the right of the hand, seen from above like the bins: the sheets
+ * lie in the floor's plane, leaned back, and stack up toward the eye, so the lower sheets show as a
+ * striped edge along the near side. It sits out of the column's flow, in the corner.
+ */
 .note-pad {
-  position: relative;
-  flex: none;
-  width: var(--note-size);
-  height: var(--note-size);
-  /* Room for the sheets that show below and to the right. */
-  margin: 0 8px 10px 0;
-  transform: rotate(3deg);
+  position: absolute;
+  right: 22px;
+  top: -58px;
+  z-index: 2;
+  width: 92px;
+  height: 92px;
+  transform-style: preserve-3d;
+  transform: perspective(520px) rotateX(52deg) rotateZ(-14deg);
+  transform-origin: 50% 60%;
 }
 .np-sheet {
   position: absolute;
   inset: 0;
   border-radius: 1px;
   background: var(--c);
-  /* The sheets below show as a striped edge at the bottom and right, like a cube pad. */
-  transform: translate(calc(var(--i) * 1px), calc(var(--i) * 1.5px));
-  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.12);
+  /* Each sheet a little lower than the one above it. */
+  transform: translateZ(calc(var(--i) * -2.4px));
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.14);
 }
 .np-sheet:not(.top) {
-  filter: brightness(0.93);
+  filter: brightness(0.9);
 }
 .np-sheet:nth-child(1) {
-  /* Lying on the floor: a short, soft shadow all around. */
-  box-shadow: 2px 4px 10px rgba(0, 0, 0, 0.5);
+  /* The bottom sheet on the floor: its shadow spreads round it, longest away from the lamp. */
+  box-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.2),
+    3px 6px 10px rgba(0, 0, 0, 0.55),
+    0 0 3px rgba(0, 0, 0, 0.4);
 }
 .np-sheet.top {
   cursor: grab;
@@ -59,7 +69,7 @@
   height: 16px;
 }
 .note-pad:hover .np-sheet.top {
-  transform: translateY(-1px);
+  transform: translateZ(2px);
 }
 /* While it's being peeled off, the next sheet shows. */
 .np-sheet.top.gone {

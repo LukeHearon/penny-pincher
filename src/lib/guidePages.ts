@@ -119,7 +119,7 @@ export const GUIDE: Part[] = [
             items: [
               '[Your hand](hand): the receipts to sort. Point at one and its neighbours slide aside to show it.',
               'The [stack](deck): the receipts not yet dealt into your hand.',
-              'A [stack of blank sticky notes](note-pad) on the floor. See [Notes and the to-do list](@notes).',
+              'A [stack of blank sticky notes](note-pad) on the floor, at the right. See [Notes and the to-do list](@notes).',
               '[Sport mode](sport) and the [microphone](mic). See [Sport mode](@sport) and [Voice sorting](@voice).',
               '[Roll over](rollover): sends this month’s leftover into next month. See [Rolling over](@rollover).',
             ],
@@ -334,7 +334,7 @@ export const GUIDE: Part[] = [
           { kind: 'h', id: 'sticky', text: 'Sticky notes' },
           {
             kind: 'p',
-            text: 'A [stack of blank notes](note-pad) lies on the floor, by your hand. Drag the top sheet off it and stick it anywhere on the wall, even over something else. The note is made when you let go, with nothing written on it. Each sheet is a different color.',
+            text: 'A [stack of blank notes](note-pad) lies on the floor, at the right of your hand. Drag the top sheet off it and stick it anywhere on the wall, even over something else. The note is made when you let go, with nothing written on it. Each sheet is a different color.',
           },
           {
             kind: 'ul',
