@@ -40,9 +40,11 @@ git or terminal needed.
 
 ### Releasing
 
-1. Bump `version` in `package.json`, commit, then `git tag v1.2.3 && git push --tags`.
+1. From `main` with a clean tree, run `scripts/release.sh 1.2.3 [notes.md]`. It runs `npm run check`, bumps the
+   version (`package.json`, `package-lock.json`, `src-tauri/Cargo.toml`), tags, pushes, and creates the **draft**
+   GitHub Release. With a notes file, the draft carries those notes.
 2. `.github/workflows/release.yml` builds the Mac and Windows apps, checks the Mac signature and the
-   update signatures, and attaches everything to a **draft** GitHub Release.
+   update signatures, and attaches everything to that draft.
 3. When the jobs pass, publish it: `gh release edit v1.2.3 --draft=false`. Installed copies see only
    published releases.
 

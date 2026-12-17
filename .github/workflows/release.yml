@@ -1,7 +1,7 @@
 # Builds the desktop app for macOS and Windows and attaches it to a draft GitHub Release.
 # Installed copies update only from a published release, so nothing ships until the draft is published.
 #
-# To release: bump "version" in package.json, commit, then `git tag v1.2.3 && git push --tags`.
+# To release: `scripts/release.sh 1.2.3 [notes.md]` (bumps the version, tags, pushes, creates the draft).
 # When the jobs pass, publish the draft: `gh release edit v1.2.3 --draft=false`.
 # To rebuild an existing tag: Actions → Release → Run workflow, with the tag.
 #
@@ -138,7 +138,6 @@ jobs:
         with:
           tagName: ${{ inputs.tag || github.ref_name }}
           releaseName: Penny Pincher ${{ inputs.tag || github.ref_name }}
-          releaseBody: Download PennyPincher-macOS.dmg (Mac) or PennyPincher-Windows.exe (Windows). Installed copies update themselves.
           releaseDraft: true
           prerelease: false
           args: ${{ matrix.args }}
