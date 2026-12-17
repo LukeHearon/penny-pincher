@@ -509,6 +509,35 @@ export function deleteBin(id: string) {
   });
 }
 
+/**
+ * Put a bin away in the closet: it leaves the board in every month. Its transactions stay filed
+ * in it, but no longer count (see monthBase in lib/budget.ts). Its spot on the board is let go.
+ */
+export function stowBin(id: string) {
+  const s = getState();
+  commit(`put ${binName(s, id)} in the closet`, (st) => {
+    const { [id]: _gone, ...layout } = st.layout;
+    return { ...st, bins: st.bins.map((b) => (b.id === id ? { ...b, archived: true } : b)), layout };
+  });
+}
+
+/**
+ * Take a bin out of the closet. `layoutFor` places it on the board (null: the board finds it a
+ * spot). A key another bin took meanwhile stays with that bin.
+ */
+export function unstowBin(id: string, layoutFor?: () => AppState['layout'] | null) {
+  const s = getState();
+  const bin = s.bins.find((b) => b.id === id);
+  if (!bin) return;
+  const taken = !!bin.hotkey && s.bins.some((b) => b.id !== id && b.hotkey === bin.hotkey && !b.archived);
+  const layout = layoutFor?.();
+  commit(`took ${bin.name} out of the closet`, (st) => ({
+    ...st,
+    bins: st.bins.map((b) => (b.id === id ? { ...b, archived: undefined, hotkey: taken ? undefined : b.hotkey } : b)),
+    ...(layout ? { layout } : {}),
+  }));
+}
+
 // ---------- Board layout ----------
 
 /** Save where the bins stand on the board (one undo step). */

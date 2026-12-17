@@ -854,6 +854,39 @@ body.moving-bin * {
   cursor: grabbing !important;
   user-select: none;
 }
+/* A bin held in the hand can be lifted off the floor, up to the closet in the wall: the board
+   lets it out at the top (only), and the renderer stops clipping its tote (clipOf). */
+body.moving-bin .board,
+.board:has(.stowing) {
+  clip-path: inset(-100vh 0 0 0);
+  overflow: visible;
+}
+body.moving-bin .board-layer,
+.board:has(.stowing) .board-layer {
+  overflow: visible;
+}
+/* Dropped on the closet: it shrinks into it. */
+.bin-item.stowing {
+  transition: transform 0.3s var(--snap) !important;
+  pointer-events: none;
+}
+.bin-item.stowing .bin-inner,
+.bin-item.stowing .free-label,
+.bin-item.stowing .bin-add {
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+/* A tote taken out of the closet, in the hand (CarriedTote). */
+.carried-tote {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 70;
+  pointer-events: none;
+}
+.carried-inner {
+  position: absolute;
+}
 
 /* Top right of the board: + Bin and the snap-to-grid switch. */
 .board-tools {

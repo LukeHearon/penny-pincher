@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { COLS, ROWS, type Ball } from '../lib/crumple';
 import { genericTexture } from '../lib/receiptTexture';
-import type { Model } from './view';
+import { TOTE, type Model } from './view';
+import { woodTexture } from '../lib/roomTextures';
 import { noteTexture } from '../lib/notes';
 
 /**
@@ -112,6 +113,10 @@ export interface BinParts {
   setColor(color: string): void;
   /** Glow for hover / target / suggestion, 0..1. */
   setGlow(k: number): void;
+  /** The closet only: the stowed totes' colours, bottom first, and whether the spare is on top. */
+  setStack?(colors: string[], spare: boolean): void;
+  /** The closet only: where the top tote of the stack stands (the spare's spot, even when it's out). */
+  topAt?(): THREE.Vector3;
 }
 
 export function buildTote(m: Model): BinParts {
@@ -367,4 +372,155 @@ export function ballMaterial(seed: number): THREE.Material {
     ballMats.set(i, m);
   }
   return m;
+}
+
+// ---------------------------------------------------------------------------
+// The closet
+// ---------------------------------------------------------------------------
+
+/** How much higher each tote in a nested stack stands than the one under it. */
+export const NEST = 13;
+/** Most stowed totes drawn in the stack (more are still listed). */
+export const STACK_MAX = 6;
+/** The spare tote's plastic: a neutral grey, so it reads as not belonging to any category yet. */
+export const SPARE_COLOR = '#b4bcc6';
+
+function roomTexture(url: string, repeat: [number, number]): THREE.Texture {
+  const tex = new THREE.TextureLoader().load(url, () => redrawHook?.());
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(...repeat);
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/** Set by the renderer: a texture finished loading, so draw again. */
+let redrawHook: (() => void) | null = null;
+export function onTextureLoad(f: () => void) {
+  redrawHook = f;
+}
+
+/**
+ * A doorless closet in the wall: a painted casing round a deep opening with an oak floor, a shelf
+ * near the top with a carton and a folded blanket on it, and a stack of nested plastic totes on
+ * the floor: the bins put away (stowed), with the spare (grey) one on top. Hover (the glow) slides
+ * the spare out a little, toward the hand that reaches for it.
+ */
+export function buildCloset(m: Model): BinParts {
+  const group = new THREE.Group();
+  const W = m.topW;
+  const D = m.topD;
+  const H = m.rim;
+  const front = D / 2;
+  const inMat = new THREE.MeshStandardMaterial({ color: '#8d7b68', roughness: 0.95 });
+  const trimMat = new THREE.MeshStandardMaterial({ color: '#ece6d8', roughness: 0.5 });
+  const floorMat = new THREE.MeshStandardMaterial({ color: '#c89a6a', map: roomTexture(woodTexture(), [0.5, 0.12]), roughness: 0.55 });
+
+  const box = (w: number, h: number, d: number, mat: THREE.Material, x: number, y: number, z: number) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    mesh.position.set(x, y, z);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+    return mesh;
+  };
+  // The inside: back wall, side walls, ceiling and floor. Thick, so they block the light.
+  const T = 8;
+  box(W + 2 * T, H + T, T, inMat, 0, (H + T) / 2, -front - T / 2);
+  for (const sx of [-1, 1]) box(T, H + T, D, inMat, sx * (W / 2 + T / 2), (H + T) / 2, 0);
+  box(W + 2 * T, T, D, inMat, 0, H + T / 2, 0);
+  const floor = box(W, 2, D + m.lip, floorMat, 0, -1, m.lip / 2);
+  floor.castShadow = false;
+
+  // The casing: two legs and a head, standing proud of the wall, with a small bevel of light.
+  const C = m.wall;
+  const P = m.lip;
+  for (const sx of [-1, 1]) box(C, H + C, P + 2, trimMat, sx * (W / 2 + C / 2), (H + C) / 2, front + P / 2 - 1);
+  box(W + 2 * C, C, P + 2, trimMat, 0, H + C / 2, front + P / 2 - 1);
+  // The wall round the casing: only the casing's shadow shows on it (the wall itself is the page's).
+  const wallShape = new THREE.Shape([
+    new THREE.Vector2(-W * 2, 0),
+    new THREE.Vector2(W * 2, 0),
+    new THREE.Vector2(W * 2, H * 1.6),
+    new THREE.Vector2(-W * 2, H * 1.6),
+  ]);
+  wallShape.holes.push(
+    new THREE.Path([new THREE.Vector2(-W / 2 - C, 0), new THREE.Vector2(-W / 2 - C, H + C), new THREE.Vector2(W / 2 + C, H + C), new THREE.Vector2(W / 2 + C, 0)]),
+  );
+  const wallGeo = new THREE.ShapeGeometry(wallShape);
+  const wallShadow = new THREE.Mesh(wallGeo, new THREE.ShadowMaterial({ opacity: 0.3 }));
+  wallShadow.position.z = front;
+  wallShadow.receiveShadow = true;
+  // The wall hides the closet's outside: drawn first, into depth only, so the page shows through.
+  const wallMask = new THREE.Mesh(wallGeo, new THREE.MeshBasicMaterial({ colorWrite: false }));
+  wallMask.position.z = front - 0.05;
+  wallMask.renderOrder = -1;
+  group.add(wallShadow, wallMask);
+
+  // A shelf near the top, with a carton and a folded blanket on it.
+  const shelfY = H - 95;
+  box(W, 5, D * 0.8, trimMat, 0, shelfY, -D * 0.1);
+  const carton = new THREE.MeshStandardMaterial({ color: '#b08455', roughness: 0.85 });
+  box(70, 52, 60, carton, -W / 2 + 46, shelfY + 28.5, -D * 0.12);
+  box(71, 3, 61, new THREE.MeshStandardMaterial({ color: '#c39867', roughness: 0.85 }), -W / 2 + 46, shelfY + 55, -D * 0.12);
+  const wool = new THREE.MeshStandardMaterial({ color: '#5f7a94', roughness: 1 });
+  // Folded in three: rounded layers, a little offset.
+  const layer = new THREE.CapsuleGeometry(4.5, 68, 4, 10).rotateZ(Math.PI / 2);
+  for (let i = 0; i < 3; i++) {
+    const fold = new THREE.Mesh(layer, wool);
+    fold.scale.set(1, 1, 12);
+    fold.position.set(W / 2 - 50 + (i % 2) * 2, shelfY + 7 + i * 9, -D * 0.1);
+    fold.castShadow = fold.receiveShadow = true;
+    group.add(fold);
+  }
+
+  // The totes: up to STACK_MAX stowed ones, nested, then the spare on top.
+  const totes = Array.from({ length: STACK_MAX + 1 }, () => {
+    const t = buildTote(TOTE);
+    t.group.traverse((o) => {
+      if (o instanceof THREE.Mesh) {
+        o.castShadow = true;
+        o.receiveShadow = true;
+      }
+    });
+    group.add(t.group);
+    return t;
+  });
+  const spare = totes[STACK_MAX];
+  spare.setColor(SPARE_COLOR);
+  let height = 0;
+  let glow = 0;
+  const toteZ = front - (TOTE.topD / 2 + TOTE.wall + TOTE.lip) - 4;
+  const place = () => {
+    spare.group.position.set(glow * 2, height * NEST + glow * 4, toteZ + glow * 16);
+  };
+  place();
+
+  return {
+    group,
+    setColor() {},
+    topAt() {
+      return new THREE.Vector3(0, height * NEST, toteZ);
+    },
+    setGlow(k) {
+      glow = k;
+      place();
+      spare.setGlow(k * 0.5);
+    },
+    setStack(colors, hasSpare) {
+      const shown = colors.slice(-STACK_MAX);
+      totes.slice(0, STACK_MAX).forEach((t, i) => {
+        t.group.visible = i < shown.length;
+        if (i < shown.length) {
+          t.setColor(shown[i]);
+          // Each a little askew in the one under it, as totes stack by hand.
+          t.group.position.set(((i * 37) % 5) - 2, i * NEST, toteZ - (i % 2));
+          t.group.rotation.y = (((i * 53) % 7) - 3) * 0.006;
+        }
+      });
+      height = shown.length;
+      spare.group.visible = hasSpare;
+      place();
+    },
+  };
 }

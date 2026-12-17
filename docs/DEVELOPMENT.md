@@ -95,7 +95,9 @@ Code map:
   inertia), in fixed steps; `src/spill.ts`: balls that fly out of a moving bin and come back
 - `src/ballSound.ts`, `paperHit` in `src/lib/sound.ts`: every paper-ball collision sound goes through `paperHit`
 - `src/scene/`: the 3D bins (three.js). `view.ts` holds the bin sizes and the camera, `models.ts`
-  builds the totes, the can and the balls, `renderer.ts` draws every bin on one canvas behind the board
+  builds the totes, the can, the closet and the balls, `renderer.ts` draws every bin on one canvas behind the board.
+  The closet in the wall (`BinCloset` in `Room.tsx`) is drawn front-on with `aimFlat`; a tote taken out of it
+  is `CarriedTote.tsx`
 - `src/components/`: the UI
 - `src/lib/guide.ts`, `src/lib/guidePages.ts`, `src/components/guide/`: the in-app guide. A guide link
   outlines every element with a matching `data-help-target`; `tests/guide.test.ts` checks the links.

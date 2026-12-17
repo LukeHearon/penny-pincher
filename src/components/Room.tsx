@@ -1,18 +1,22 @@
-import { useMemo, useRef, useState, type CSSProperties } from 'react';
-import { createPortal } from 'react-dom';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { sound } from '../lib/sound';
 import { useStore, setMonth } from '../store';
 import { addMonths, currentMonth, todayISO } from '../lib/dates';
 import { paintTexture, plasterTexture, woodTexture } from '../lib/roomTextures';
 import { MonthBrowser } from './MonthBrowser';
-import { usePopoverToggle } from './overlays';
-import { boardApi } from './Board';
-import { resetLayout, setSettings } from '../actions';
+import { Popover, usePopoverToggle } from './overlays';
+import { boardApi, closetApi } from './Board';
+import { resetLayout, setSettings, unstowBin } from '../actions';
+import { useDerived } from '../derived';
+import { carryTote, parkAt } from './CarriedTote';
+import { addSlot, closetToteRect, removeSlot, setSlotStack, type Slot } from '../scene/renderer';
+import { CLOSET, flatAspect } from '../scene/view';
+import { SPARE_COLOR } from '../scene/models';
 
 /**
  * The room the Sort view takes place in: a painted wall at home and an oak floor. The bins stand on
  * the floor (the 3D canvas is drawn over it, see SceneLayer); the wall holds the month's numbers
- * on a kitchen chalkboard, a wall calendar for the month, the sticky notes stuck * up from it (WallNotes), the to-do list (TodoList), a closet of spare bins, and the board's tools
+ * on a kitchen chalkboard, a wall calendar for the month, the sticky notes stuck up from it (WallNotes), the to-do list (TodoList), a closet of spare and put-away bins, and the board's tools
  * as a light switch and an outlet. The wall's foot is the top of the board, which sport mode's balls
  * bounce off.
  */
@@ -94,140 +98,247 @@ export function WallCalendar({ month }: { month: string }) {
   );
 }
 
-/** A plastic tote seen from above, as it peeks out of the bin closet (and follows the pointer when dragged out). */
-function ToteGlyph() {
-  return (
-    <>
-      {/* The body, narrowing to its foot; then the rim and the inside seen over it. */}
-      <path d="M3 9 L59 9 L54 34 Q53.6 36 51.6 36 L10.4 36 Q8.4 36 8 34 Z" fill="#8fa3b8" />
-      <path d="M3 9 L59 9 L54 34 Q53.6 36 51.6 36 L10.4 36 Q8.4 36 8 34 Z" fill="url(#bc-body)" />
-      <rect x={0} y={2} width={62} height={9} rx={2.4} fill="#b5c4d4" />
-      <rect x={4} y={3.6} width={54} height={5} rx={1.4} fill="#4f5f70" />
-      <rect x={4} y={3.6} width={54} height={2} rx={1} fill="#3c4957" />
-      {/* Handles on the ends, and a paper label on the front. */}
-      <rect x={2.6} y={12.5} width={3.4} height={5} rx={1} fill="#3c4957" opacity={0.75} />
-      <rect x={56} y={12.5} width={3.4} height={5} rx={1} fill="#3c4957" opacity={0.75} />
-      <rect x={21} y={15} width={20} height={12} rx={1} fill="#f6f1e5" />
-      <path d="M31 17.6 V24.4 M27.6 21 H34.4" stroke="#2b2620" strokeWidth={1.8} strokeLinecap="round" />
-    </>
-  );
-}
-
-function ToteDefs() {
-  return (
-    <defs>
-      <linearGradient id="bc-body" x1="0" y1="0" x2="1" y2="0">
-        <stop offset="0" stopColor="rgba(0,0,0,0.22)" />
-        <stop offset="0.25" stopColor="rgba(255,255,255,0.12)" />
-        <stop offset="0.8" stopColor="rgba(0,0,0,0)" />
-        <stop offset="1" stopColor="rgba(0,0,0,0.25)" />
-      </linearGradient>
-      <linearGradient id="bc-in" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stopColor="#120d08" />
-        <stop offset="1" stopColor="#2a2016" />
-      </linearGradient>
-      <linearGradient id="bc-trim" x1="0" y1="0" x2="1" y2="0">
-        <stop offset="0" stopColor="#c7bfae" />
-        <stop offset="0.4" stopColor="#eee8da" />
-        <stop offset="1" stopColor="#b5ad9b" />
-      </linearGradient>
-    </defs>
-  );
-}
-
 /**
- * A small doorless closet in the wall with a spare bin peeking out of it: adds a bin for the month in
- * view only. Click it to name the bin, or drag the bin out onto the floor to put it there first.
+ * A doorless closet in the wall, drawn in 3D through the same eye as the bins (CLOSET in
+ * scene/view.ts): a spare grey tote on top of a nested stack of the bins put away (stowed).
+ * Drag the spare out onto the floor to make a one-month bin there; drag a bin from the floor into
+ * the closet to put it away. Click it for the list of what's inside (ClosetList).
  */
-export function BinCloset({ label, onAdd }: { label: string; onAdd: (anchor: DOMRect, at?: { x: number; y: number }) => void }) {
+export function BinCloset({ month, label, onNew }: { month: string; label: string; onNew: (anchor: DOMRect, at?: { x: number; y: number }) => void }) {
   const ref = useRef<HTMLButtonElement>(null);
-  const ghost = useRef<HTMLDivElement>(null);
-  const [drag, setDrag] = useState<{ x: number; y: number; over: boolean } | null>(null);
+  const slotEl = useRef<HTMLDivElement>(null);
+  const slotRef = useRef<Slot | null>(null);
+  const [out, setOut] = useState(false);
+  const [receiving, setReceiving] = useState(false);
+  const [list, setList] = useState<DOMRect | null>(null);
+  const stowed = useStowed(month);
+  const colorKey = stowed.map((b) => b.color).join();
+
+  useLayoutEffect(() => {
+    const el = slotEl.current;
+    if (!el) return;
+    const slot = addSlot({ key: 'closet', binId: 'closet', el, model: CLOSET, color: '#000', live: false });
+    slotRef.current = slot;
+    return () => {
+      removeSlot(slot);
+      slotRef.current = null;
+    };
+  }, []);
+  useLayoutEffect(() => {
+    // The stack, oldest at the bottom; the spare is out while it's in the hand.
+    if (slotRef.current) setSlotStack(slotRef.current, colorKey ? colorKey.split(',') : [], !out);
+  }, [colorKey, out]);
+
+  const homeRect = () => (slotRef.current ? closetToteRect(slotRef.current) : null);
+  useEffect(() => {
+    const mine = {
+      contains(x: number, y: number) {
+        const r = ref.current?.getBoundingClientRect();
+        // A little past its casing: a bin is big in the hand.
+        return !!r && x >= r.left - 24 && x <= r.right + 24 && y >= r.top - 16 && y <= r.bottom + 24;
+      },
+      setReceiving: (on: boolean) => setReceiving((r) => (r === on ? r : on)),
+      homeRect,
+    };
+    closetApi.current = mine;
+    return () => {
+      if (closetApi.current === mine) closetApi.current = null;
+    };
+  });
+
+  /** Take the spare out (new bin) or a stowed bin (`binId`) and carry it, from a pointer down at (x, y). */
+  const takeOut = (x: number, y: number, binId?: string) => {
+    const home = homeRect();
+    if (!home) return;
+    const color = binId ? (stowed.find((b) => b.id === binId)?.color ?? SPARE_COLOR) : SPARE_COLOR;
+    // From the list, the tote comes up under the pointer; from the closet, it's lifted where it stands.
+    const from = binId ? new DOMRect(x - home.width / 2, y - home.height * 0.4, home.width, home.height) : home;
+    if (!binId) setOut(true);
+    carryTote({
+      color,
+      from,
+      home: homeRect,
+      x,
+      y,
+      onDrop(rect) {
+        const api = boardApi.current;
+        if (!api) return false;
+        const at = api.dropPointFor(rect);
+        if (binId) {
+          unstowBin(binId, () => api.layoutWithNew(binId, at.x, at.y));
+          return true;
+        }
+        // A new bin: it waits on the floor, where it will stand, while it's named.
+        const spot = api.layoutWithNew(NEW_KEY, at.x, at.y)?.[NEW_KEY];
+        const r = (spot && api.toteRect(spot)) || rect;
+        parkAt(r);
+        onNew(r, at);
+        return 'park';
+      },
+      onEnd: () => setOut(false),
+    });
+  };
+
   const onPointerDown = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
     const sx = e.clientX;
     const sy = e.clientY;
-    let moved = false;
     const move = (ev: PointerEvent) => {
-      if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 6) return;
-      if (!moved) {
-        moved = true;
-        document.body.classList.add('is-dragging');
-        sound.slide();
-      }
-      const over = !!boardApi.current?.contains(ev.clientX, ev.clientY);
-      // Moved directly; React only hears when it crosses onto or off the floor.
-      if (ghost.current) ghost.current.style.transform = `translate(${ev.clientX}px, ${ev.clientY}px)`;
-      setDrag((d) => (d && d.over === over ? d : { x: ev.clientX, y: ev.clientY, over }));
+      if (Math.hypot(ev.clientX - sx, ev.clientY - sy) < 6) return;
+      stop();
+      takeOut(sx, sy);
+      // The carried tote catches up with the pointer.
+      window.dispatchEvent(new PointerEvent('pointermove', { clientX: ev.clientX, clientY: ev.clientY }));
     };
-    const end = (ev: PointerEvent, cancelled: boolean) => {
+    const up = () => {
+      stop();
+      const r = ref.current?.getBoundingClientRect();
+      if (r) setList((l) => (l ? null : r));
+    };
+    const stop = () => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
-      window.removeEventListener('pointercancel', cancel);
-      document.body.classList.remove('is-dragging');
-      setDrag(null);
-      if (!moved) {
-        if (!cancelled) onAdd(ref.current!.getBoundingClientRect());
-        return;
-      }
-      // The pointer comes up over the bin closet or the board: that's not a click on it.
-      const stop = (c: MouseEvent) => c.stopPropagation();
-      window.addEventListener('click', stop, true);
-      setTimeout(() => window.removeEventListener('click', stop, true), 0);
-      if (cancelled || !boardApi.current?.contains(ev.clientX, ev.clientY)) return;
-      sound.knock(true, 0);
-      onAdd(new DOMRect(ev.clientX - 30, ev.clientY - 20, 60, 40), { x: ev.clientX, y: ev.clientY });
+      window.removeEventListener('pointercancel', stop);
     };
-    const up = (ev: PointerEvent) => end(ev, false);
-    const cancel = (ev: PointerEvent) => end(ev, true);
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
-    window.addEventListener('pointercancel', cancel);
+    window.addEventListener('pointercancel', stop);
   };
+
   return (
     <>
       <button
         ref={ref}
-        className={`bin-closet ${drag ? 'emptied' : ''}`}
+        className={`bin-closet ${out ? 'emptied' : ''} ${receiving ? 'receiving' : ''} ${list ? 'open' : ''}`}
         data-help-target="new-bin"
         onPointerDown={onPointerDown}
-        data-tip={`Add a bin for ${label} only (a wedding, a move…)\nClick, or drag the bin out onto the floor`}
-        aria-label={`Add a bin for ${label} only`}
+        data-tip={receiving ? 'Put it away' : `The closet\nDrag the spare bin out onto the floor for a bin in ${label} only\nDrag a bin in here to put it away · click to see what's inside`}
+        aria-label="Bin closet"
       >
-        <svg viewBox="0 0 78 128" preserveAspectRatio="xMidYMax meet" aria-hidden>
-          <ToteDefs />
-          {/* The opening: back wall in shadow, the left side wall catching some light, the floor. */}
-          <rect x={6} y={8} width={66} height={120} fill="url(#bc-in)" />
-          <path d="M6 8 L14 15 L14 116 L6 128 Z" fill="#3a2d20" />
-          <path d="M6 128 L14 116 L72 116 L72 128 Z" fill="#3b2614" />
-          {/* A shelf with a box and a folded blanket on it. */}
-          <path d="M14 40 L72 40 L72 44 L8 44 Z" fill="#cfc6b3" />
-          <path d="M8 44 L72 44 L72 46 L8 46 Z" fill="#8f8574" />
-          <rect x={20} y={27} width={18} height={13} fill="#a07a4e" />
-          <rect x={20} y={27} width={18} height={3} fill="#b78f60" />
-          <rect x={44} y={32} width={22} height={8} rx={2} fill="#6d7f95" />
-          <rect x={44} y={35} width={22} height={1.4} fill="#5a6a7e" />
-          {/* The casing round the opening, like the baseboard. */}
-          <path d="M0 128 V0 H78 V128 H72 V8 H6 V128 Z" fill="url(#bc-trim)" />
-          <path d="M6 128 V8 H72 V128" fill="none" stroke="rgba(40,26,12,0.45)" strokeWidth={1} />
-          <g transform="translate(22 92)">
-            <g className="bc-tote">
-              <ToteGlyph />
-            </g>
-          </g>
-        </svg>
+        <div ref={slotEl} className="closet-slot" style={{ width: CLOSET_W, height: CLOSET_W / flatAspect(CLOSET) }} />
       </button>
-      {drag &&
-        createPortal(
-          <div ref={ghost} className={`bin-closet-ghost ${drag.over ? 'over' : ''}`} style={{ transform: `translate(${drag.x}px, ${drag.y}px)` }}>
-            <svg viewBox="-2 0 66 38" aria-hidden>
-              <ToteDefs />
-              <ToteGlyph />
-            </svg>
-          </div>,
-          document.body,
-        )}
+      {list && (
+        <ClosetList
+          anchor={list}
+          label={label}
+          stowed={stowed}
+          onClose={() => setList(null)}
+          onNew={() => {
+            setList(null);
+            onNew(ref.current!.getBoundingClientRect());
+          }}
+          onTake={(id, x, y) => {
+            setList(null);
+            takeOut(x, y, id);
+          }}
+        />
+      )}
     </>
+  );
+}
+
+/** Width of the closet's box on the wall, in CSS px (its height follows from the model). */
+const CLOSET_W = 100;
+/** The board key of a new bin while it's being placed. */
+const NEW_KEY = '__new-bin';
+
+interface StowedBin {
+  id: string;
+  name: string;
+  icon?: string;
+  color: string;
+  count: number;
+}
+
+/** The bins put away that belong in this month (every-month bins, and its own one-month bins), oldest first. */
+function useStowed(month: string): StowedBin[] {
+  const { state, colors, txns } = useDerived();
+  return useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const t of txns) if (t.binId) counts.set(t.binId, (counts.get(t.binId) ?? 0) + 1);
+    return state.bins
+      .filter((b) => b.archived && (!b.month || b.month === month))
+      .map((b) => ({
+        id: b.id,
+        name: b.name,
+        icon: b.icon,
+        color: colors.get(b.id) ?? state.groups.find((g) => g.id === b.groupId)?.color ?? '#8a8699',
+        count: counts.get(b.id) ?? 0,
+      }));
+  }, [state.bins, state.groups, colors, txns, month]);
+}
+
+/**
+ * What's in the closet, on a kraft-paper inventory tag tied to it: the spare bin, then each bin
+ * put away. Drag a tote off the tag onto the floor, or click one to take it out.
+ */
+function ClosetList({
+  anchor,
+  label,
+  stowed,
+  onClose,
+  onNew,
+  onTake,
+}: {
+  anchor: DOMRect;
+  label: string;
+  stowed: StowedBin[];
+  onClose: () => void;
+  onNew: () => void;
+  onTake: (id: string, x: number, y: number) => void;
+}) {
+  const short = label.split(' ')[0].slice(0, 3);
+  const row = (id: string | null) => (e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    const sx = e.clientX;
+    const sy = e.clientY;
+    const stop = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+    };
+    const move = (ev: PointerEvent) => {
+      if (!id || Math.hypot(ev.clientX - sx, ev.clientY - sy) < 6) return;
+      stop();
+      onTake(id, ev.clientX, ev.clientY);
+    };
+    const up = () => {
+      stop();
+      if (!id) return onNew();
+      sound.slide();
+      unstowBin(id);
+      onClose();
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+  return (
+    <Popover anchor={anchor} onClose={onClose} width={250} className="closet-tag">
+      <span className="ct-eyelet" />
+      <div className="ct-title">In the closet</div>
+      <button className="ct-row spare" onPointerDown={row(null)} data-tip={`A new bin for ${label} only`}>
+        <i className="ct-tote" style={{ '--c': SPARE_COLOR } as CSSProperties} />
+        <span className="ct-name">New bin…</span>
+        <small>{short} only</small>
+      </button>
+      {stowed
+        .slice()
+        .reverse()
+        .map((b) => (
+          <button key={b.id} className="ct-row" onPointerDown={row(b.id)} data-tip="Drag onto the floor, or click to take it out">
+            <i className="ct-tote" style={{ '--c': b.color } as CSSProperties} />
+            <span className="ct-name">
+              {b.icon && <span className="ct-icon">{b.icon}</span>}
+              {b.name}
+            </span>
+            <small>
+              {b.count} receipt{b.count === 1 ? '' : 's'}
+            </small>
+          </button>
+        ))}
+      <div className="ct-foot">
+        {stowed.length ? 'Put away: their receipts stay in them, but don’t count.' : 'Drag a bin from the floor in here to put it away.'}
+      </div>
+    </Popover>
   );
 }
 

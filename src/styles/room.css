@@ -409,64 +409,236 @@
   transform: scale(0.92);
 }
 
-/* "+ Bin": a doorless closet in the wall, down to the floor, with a spare bin peeking out. */
+/*
+ * The closet: a doorless opening in the wall, drawn in 3D by scene/renderer.ts (CLOSET) into
+ * .closet-slot, through the same eye as the bins. This box is its hit target. It stands on the
+ * floor, over the baseboard.
+ */
 .bin-closet {
   position: relative;
   flex: none;
-  align-self: stretch;
-  width: 78px;
-  /* Down to the floor, over the baseboard. */
-  margin: 0 0 -18px;
+  align-self: flex-end;
+  margin: 0 0 -20px;
   padding: 0;
   border: none;
   background: none;
   cursor: grab;
   touch-action: none;
-  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.35));
 }
-.bin-closet svg {
-  display: block;
+.closet-slot {
+  pointer-events: none;
+}
+body.is-dragging .bin-closet {
+  pointer-events: none;
+}
+
+/*
+ * What's in the closet: a kraft-paper inventory tag on a string, written on in marker. Each row
+ * is a tote you can drag off the tag onto the floor.
+ */
+.popover-panel.closet-tag {
+  padding: 26px 14px 12px 16px;
+  border: none;
+  border-radius: 6px 6px 3px 3px;
+  color: #3a2a18;
+  font-family: var(--hand-font, 'Marker Felt', 'Segoe Print', cursive);
+  /* Kraft card: warm brown, a little fibre, darker toward its edges. */
+  background:
+    radial-gradient(120% 90% at 50% 40%, transparent 55%, rgba(90, 55, 20, 0.28)),
+    var(--plaster, none),
+    linear-gradient(170deg, #d6b07c, #c79e68 60%, #bd925d);
+  background-size: auto, 180px, auto;
+  clip-path: polygon(14% 0, 86% 0, 100% 9%, 100% 100%, 0 100%, 0 9%);
+  filter: drop-shadow(4px 10px 10px rgba(0, 0, 0, 0.55));
+  box-shadow: none;
+  transform: rotate(-1.5deg);
+  animation: tag-swing 0.55s var(--spring);
+}
+@keyframes tag-swing {
+  from {
+    transform: rotate(6deg) translateY(-6px);
+    opacity: 0;
+  }
+}
+/* The reinforced hole the string goes through. */
+.ct-eyelet {
+  position: absolute;
+  left: 50%;
+  top: 8px;
+  width: 12px;
+  height: 12px;
+  margin-left: -6px;
+  border-radius: 50%;
+  background: #1c1610;
+  box-shadow:
+    0 0 0 3px #e9dcc2,
+    0 0 0 4px rgba(90, 60, 25, 0.5);
+}
+.ct-title {
+  margin: 2px 0 6px;
+  font-size: 19px;
+  font-weight: 700;
+  text-align: center;
+  letter-spacing: 0.02em;
+  color: #2b1d0f;
+  text-decoration: underline 2px rgba(43, 29, 15, 0.5);
+  text-underline-offset: 4px;
+}
+.ct-row {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
   width: 100%;
-  height: 100%;
-  overflow: visible;
+  padding: 5px 6px;
+  border: none;
+  border-bottom: 1.5px dashed rgba(58, 42, 24, 0.3);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 16px;
+  text-align: left;
+  cursor: grab;
+  transition: transform 0.25s var(--spring), background 0.15s;
 }
-.bc-tote {
-  transition: transform 0.3s var(--spring), opacity 0.15s;
+.ct-row:hover {
+  background: rgba(255, 240, 210, 0.3);
+  transform: translateX(3px) rotate(-0.6deg);
 }
-.bin-closet:hover .bc-tote {
-  transform: translate(3px, 2px);
+.ct-row:active {
+  transform: scale(0.97);
 }
-.bin-closet:active .bc-tote {
-  transform: translate(1px, 1px) scale(0.98);
+.ct-row small {
+  font-size: 12px;
+  color: rgba(58, 42, 24, 0.7);
+  white-space: nowrap;
 }
-/* While its bin is out on the floor, the closet is empty. */
-.bin-closet.emptied .bc-tote {
-  opacity: 0;
+.ct-name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
-body.is-dragging .bin-closet:not(.emptied) {
-  pointer-events: none;
+.ct-icon {
+  margin-right: 4px;
+  font-family: system-ui;
+  font-size: 13px;
 }
-/* The spare bin on its way to the floor. */
-.bin-closet-ghost {
-  position: fixed;
-  left: 0;
-  top: 0;
-  z-index: 70;
-  pointer-events: none;
+.ct-row.spare .ct-name {
+  font-weight: 700;
 }
-.bin-closet-ghost svg {
-  display: block;
-  width: 92px;
-  margin: -24px 0 0 -46px;
-  overflow: visible;
-  filter: drop-shadow(4px 14px 10px rgba(0, 0, 0, 0.5));
-  transform: rotate(-4deg) scale(0.9);
-  transition: transform 0.2s var(--spring), filter 0.2s;
+/* A little tote in the bin's colour: a tapered tub with a rim, lit from the upper left. */
+.ct-tote {
+  position: relative;
+  width: 28px;
+  height: 17px;
+  background: linear-gradient(to right, color-mix(in srgb, var(--c) 70%, #000), var(--c) 35%, color-mix(in srgb, var(--c) 80%, #000));
+  clip-path: polygon(0 0, 100% 0, 88% 100%, 12% 100%);
 }
-/* Over the floor it settles, ready to be put down. */
-.bin-closet-ghost.over svg {
-  transform: none;
-  filter: drop-shadow(2px 6px 5px rgba(0, 0, 0, 0.5));
+.ct-tote::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 4px;
+  background: color-mix(in srgb, var(--c) 70%, #fff);
+}
+.ct-foot {
+  margin-top: 8px;
+  font-size: 12.5px;
+  line-height: 1.3;
+  color: rgba(58, 42, 24, 0.8);
+  text-align: center;
+}
+
+/*
+ * Naming a new bin: a blank paper label like the ones on the bins, written on in marker. The
+ * fields are lines on the paper, and Add is a rubber stamp.
+ */
+.popover-panel.bin-label-pop {
+  border: none;
+  border-radius: 3px;
+  color: #2b2620;
+  background:
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.5), transparent 30%),
+    var(--plaster, none),
+    #f6f1e5;
+  background-size: auto, 160px, auto;
+  box-shadow:
+    0 1px 0 #ddd5c3,
+    4px 12px 26px rgba(0, 0, 0, 0.55);
+  transform: rotate(-1deg);
+}
+.bin-label-pop .qa-form {
+  border-top: none;
+  gap: 10px;
+  padding: 12px 14px 12px;
+}
+.bin-label-pop .qa-title {
+  color: #7d7464;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.bin-label-pop input,
+.bin-label-pop select {
+  height: 34px;
+  padding: 0 2px;
+  border: none;
+  border-bottom: 1.5px dashed rgba(43, 38, 32, 0.35);
+  border-radius: 0;
+  background: transparent;
+  color: #2b2620;
+  font-family: var(--hand-font, 'Marker Felt', 'Segoe Print', cursive);
+  font-size: 18px;
+  box-shadow: none;
+  outline: none;
+  caret-color: #b8402f;
+}
+.bin-label-pop .qa-desc {
+  font-size: 24px;
+  height: 40px;
+}
+.bin-label-pop input:focus,
+.bin-label-pop select:focus {
+  border-bottom-color: #2b2620;
+  border-bottom-style: solid;
+}
+.bin-label-pop input::placeholder {
+  color: rgba(43, 38, 32, 0.32);
+}
+.bin-label-pop select {
+  font-size: 16px;
+  cursor: pointer;
+}
+.bin-label-pop .qa-go {
+  flex: none;
+  height: 34px;
+  padding: 0 12px;
+  border: 2.5px solid #b8402f;
+  border-radius: 4px;
+  background: transparent;
+  color: #b8402f;
+  font: 800 13px/1 ui-monospace, 'SF Mono', Menlo, monospace;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  transform: rotate(-4deg);
+  opacity: 0.85;
+  box-shadow: none;
+  transition: transform 0.2s var(--spring), opacity 0.15s;
+}
+.bin-label-pop .qa-go:hover:not(:disabled) {
+  transform: rotate(-4deg) scale(1.08);
+  opacity: 1;
+}
+.bin-label-pop .qa-go:active:not(:disabled) {
+  transform: rotate(-2deg) scale(0.92);
+}
+.bin-label-pop .qa-go:disabled {
+  opacity: 0.3;
+}
+.bin-label-pop .qa-hint {
+  color: #7d7464;
+  font-size: 11.5px;
 }
 
 /*

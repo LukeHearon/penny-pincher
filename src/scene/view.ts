@@ -14,7 +14,8 @@ import { PerspectiveCamera, Vector3 } from 'three';
  * layout (and the hit targets) stay plain HTML boxes.
  */
 export interface Model {
-  shape: 'box' | 'round';
+  /** A tote, a round basket, or the closet in the wall (an opening facing the viewer, +Z). */
+  shape: 'box' | 'round' | 'closet';
   /** Inside of the opening at the top of the walls. A round bin uses topW as its diameter. */
   topW: number;
   topD: number;
@@ -34,6 +35,13 @@ export const TOTE: Model = { shape: 'box', topW: 150, topD: 92, floorW: 132, flo
 /** A mesh office wastebasket: taller than wide, tapered, with a thin wall and a rolled rim (`lip` is the rim tube's radius). */
 export const CAN: Model = { shape: 'round', topW: 100, topD: 100, floorW: 78, floorD: 78, rim: 76, wall: 1.5, lip: 2.5 };
 
+/**
+ * The closet in the wall: an opening `topW` wide and `rim` tall, `topD` deep, in a casing `wall`
+ * wide that stands `lip` proud of the wall. Its floor is the room's floor (Y = 0), its front
+ * plane is Z = topD / 2. Spare and stowed totes (TOTE) stand nested in a stack inside.
+ */
+export const CLOSET: Model = { shape: 'closet', topW: 196, topD: 124, floorW: 196, floorD: 124, rim: 280, wall: 13, lip: 3 };
+
 /** The shared eye: how steeply it looks down (degrees above the horizon) and its vertical field of view, over the canvas's height. */
 export const EYE = { elevation: 45, fov: 30 };
 /** For the slot's shape: a bin straight ahead of the eye. */
@@ -43,7 +51,7 @@ const DISTANCE = 560;
 /** Size of the camera's full view, in its own pixels (only the ratios matter). */
 const FULL = 1000;
 /** Share of the slot's width the bin fills (a little room for the rim's shading). */
-const FILL = 0.94;
+export const FILL = 0.94;
 
 /**
  * The slot (the HTML box a bin is fitted into) has extra room around it for things drawn
@@ -64,13 +72,18 @@ export function makeCamera(m: Model): PerspectiveCamera {
 }
 
 /** Outline points of the bin's outside, for fitting it to a slot. */
-function outline(m: Model): Vector3[] {
+export function outline(m: Model): Vector3[] {
   const pts: Vector3[] = [];
   const tw = m.topW / 2 + m.wall + m.lip;
   const td = m.topD / 2 + m.wall + m.lip;
   const fw = m.floorW / 2 + m.wall;
   const fd = m.floorD / 2 + m.wall;
-  if (m.shape === 'round') {
+  if (m.shape === 'closet') {
+    // The casing round the opening, in the wall's plane.
+    const x = m.topW / 2 + m.wall;
+    const z = m.topD / 2 + m.lip;
+    for (const sx of [-1, 1]) pts.push(new Vector3(sx * x, 0, z), new Vector3(sx * x, m.rim + m.wall, z));
+  } else if (m.shape === 'round') {
     for (let i = 0; i < 48; i++) {
       const a = (i / 48) * Math.PI * 2;
       pts.push(new Vector3(Math.cos(a) * tw, m.rim, Math.sin(a) * tw), new Vector3(Math.cos(a) * fw, 0, Math.sin(a) * fw));
@@ -272,4 +285,36 @@ export function aimShared(cam: PerspectiveCamera, m: Model, slot: Rect, eye: Eye
     left: (bl.x - slot.left) / slot.width,
     right: (br.x - slot.left) / slot.width,
   };
+}
+
+/**
+ * Point `cam` at something set in the back wall (the closet), drawn as the wall is: front-on, its
+ * verticals upright, as through a shift lens. Its depth still runs to the room's vanishing point,
+ * the one the floor and the bins recede to: the eye's horizon, focal·tan(elevation) above the
+ * eye's centre. The front of the outline fills `slot` across, its foot on the slot's bottom.
+ */
+export function aimFlat(cam: PerspectiveCamera, m: Model, slot: Rect, eye: Eye) {
+  const f = focal(eye);
+  const vx = eye.x;
+  const vy = eye.y - f * Math.tan((EYE.elevation * Math.PI) / 180);
+  cam.fov = EYE.fov;
+  cam.aspect = eye.w / eye.h;
+  cam.setViewOffset(eye.w, eye.h, eye.w / 2 - vx, eye.h / 2 - vy, eye.w, eye.h);
+  cam.rotation.set(0, 0, 0);
+  cam.updateProjectionMatrix();
+  const pts = outline(m);
+  const x0 = Math.min(...pts.map((p) => p.x));
+  const x1 = Math.max(...pts.map((p) => p.x));
+  const z = Math.max(...pts.map((p) => p.z));
+  // At distance d from the camera, a unit is f / d pixels.
+  const d = (f * (x1 - x0)) / (slot.width * FILL);
+  const cx = slot.left + slot.width / 2;
+  const bottom = slot.top + slot.height;
+  cam.position.set(((vx - cx) * d) / f + (x0 + x1) / 2, ((bottom - vy) * d) / f, z + d);
+  cam.updateMatrixWorld(true);
+}
+
+/** Width / height of the box aimFlat fits `m` into (its front, seen front-on). */
+export function flatAspect(m: Model): number {
+  return (m.topW + 2 * m.wall) / (FILL * (m.rim + m.wall));
 }

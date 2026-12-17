@@ -247,6 +247,18 @@ describe('savings bins', () => {
     expect(feb.balance).toBe(68000);
   });
 
+  it('a stowed bin keeps its transactions, but they do not count', () => {
+    const d = createDefaultState();
+    const txns = [t('2025-07-02', 10000, 'groceries'), t('2025-07-03', 3000, 'dining')];
+    const idx = buildSpendIndex(txns);
+    const before = summarize(d, idx, '2025-07', txns);
+    const stowed = { ...d, bins: d.bins.map((b) => (b.id === 'groceries' ? { ...b, archived: true } : b)) };
+    const s = summarize(stowed, idx, '2025-07', txns);
+    expect(s.spent).toBe(before.spent - 10000);
+    expect(s.planned).toBe(before.planned - budgetFor(d, d.bins.find((b) => b.id === 'groceries')!, '2025-07'));
+    expect(s.stats.find((x) => x.bin.id === 'groceries')!.count).toBe(1);
+  });
+
   it('money put into savings leaves the month; costs paid from savings do not', () => {
     const d = withSavings();
     const txns = [t('2025-01-03', -50000, 'nest'), t('2025-01-10', 12000, 'nest')];

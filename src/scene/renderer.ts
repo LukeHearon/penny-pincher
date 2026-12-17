@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { getWorld, liveKeys, step, views, type Body, type View } from '../pile';
-import { aimShared, eyeLens, focal, viewRect, type Eye, type Model, type Rect } from './view';
-import { ballGeometry, ballMaterial, noteMaterial, buildCan, buildTote, type BinParts } from './models';
+import { FILL, TOTE, aimFlat, aimShared, eyeLens, fitOf, focal, outline, viewRect, type Eye, type Model, type Rect } from './view';
+import { ballGeometry, ballMaterial, noteMaterial, buildCan, buildCloset, buildTote, onTextureLoad, type BinParts } from './models';
 import { whenIdle, type Deadline } from '../lib/idle';
 
 /**
@@ -62,6 +62,8 @@ const up = new THREE.Vector3(0, 1, 0);
 const tmpV = new THREE.Vector3();
 const tmpQ = new THREE.Quaternion();
 
+onTextureLoad(() => redraw());
+
 function makeRenderer(c: HTMLCanvasElement) {
   try {
     // The canvas keeps its picture between frames, so a frame can redraw just the bins that changed.
@@ -101,7 +103,8 @@ function buildScene(model: Model): { scene: THREE.Scene; parts: BinParts; light:
   const scene = new THREE.Scene();
   scene.environment = env;
   scene.environmentIntensity = 0.5;
-  const parts = model.shape === 'round' ? buildCan(model) : buildTote(model);
+  const closet = model.shape === 'closet';
+  const parts = model.shape === 'round' ? buildCan(model) : closet ? buildCloset(model) : buildTote(model);
   scene.add(parts.group);
   // Light from the upper left, a little in front, like the rest of the UI.
   const light = new THREE.DirectionalLight('#fff3e2', 2.3);
@@ -109,12 +112,20 @@ function buildScene(model: Model): { scene: THREE.Scene; parts: BinParts; light:
   light.castShadow = true;
   const size = Math.max(model.topW, model.topD, model.rim) * 1.1;
   Object.assign(light.shadow.camera, { left: -size, right: size, top: size, bottom: -size, near: 50, far: 900 });
-  light.shadow.mapSize.set(512, 512);
+  if (closet) {
+    // The same direction, from further off: the closet is taller than the light is high.
+    light.position.multiplyScalar(3);
+    light.target.position.set(0, model.rim * 0.4, 0);
+    scene.add(light.target);
+    Object.assign(light.shadow.camera, { near: 200, far: 2400 });
+  }
+  light.shadow.mapSize.set(closet ? 1024 : 512, closet ? 1024 : 512);
   light.shadow.bias = -0.0008;
   light.shadow.normalBias = 0.6;
   light.shadow.radius = 4;
   // Warm room light, with the oak floor bouncing a little brown light up into the bins.
-  scene.add(light, new THREE.HemisphereLight('#fff1dc', '#5a3a22', 0.65));
+  scene.add(light, new THREE.HemisphereLight('#fff1dc', '#5a3a22', closet ? 0.35 : 0.65));
+  if (closet) return { scene, parts, light };
   // The floor under the bin (drawn by the page behind the canvas): invisible except for the
   // bin's shadow on it, and a soft dark patch where it stands, which no light reaches.
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), new THREE.ShadowMaterial({ opacity: 0.42 }));
@@ -257,6 +268,40 @@ export function setSlotColor(slot: Slot, color: string) {
   wake();
 }
 
+/** The closet's stack: the stowed totes' colours (bottom first) and whether the spare is in it. */
+export function setSlotStack(slot: Slot, colors: string[], spare: boolean) {
+  slot.parts.setStack?.(colors, spare);
+  slot.dirty = true;
+  slot.shadowDirty = true;
+  wake();
+}
+
+/**
+ * The box (screen px) a tote standing at the closet's top-of-stack spot would be fitted to, as a
+ * BinPile's box: so a tote taken out starts exactly where it stood, and one put away ends there.
+ */
+export function closetToteRect(slot: Slot): DOMRect | null {
+  const at = slot.parts.topAt?.();
+  if (!at) return null;
+  if (!eye.key) updateEye();
+  aim(slot, slotRect(slot));
+  const cr = canvasRect();
+  let x0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (const p of outline(TOTE)) {
+    tmpV.copy(p).add(at).project(slot.camera);
+    const x = cr.left + ((tmpV.x + 1) / 2) * cr.width;
+    const y = cr.top + ((1 - tmpV.y) / 2) * cr.height;
+    x0 = Math.min(x0, x);
+    x1 = Math.max(x1, x);
+    y1 = Math.max(y1, y);
+  }
+  const w = (x1 - x0) / FILL;
+  const h = w / fitOf(TOTE).aspect;
+  return new DOMRect(x0 - (w * (1 - FILL)) / 2, y1 - h, w, h);
+}
+
 /** Ask for a redraw (for example after the list closed and the balls are back). */
 export function redraw() {
   forced = true;
@@ -314,7 +359,9 @@ function aim(slot: Slot, r: Rect) {
   if (!slot.aimed.endsWith(eye.key)) eyeLens(slot.camera, eye);
   slot.aimed = key;
   const cr = canvasRect();
-  const f = aimShared(slot.camera, slot.model, { left: r.left - cr.left, top: r.top - cr.top, width: r.width, height: r.height }, eye);
+  const box = { left: r.left - cr.left, top: r.top - cr.top, width: r.width, height: r.height };
+  if (slot.model.shape === 'closet') return aimFlat(slot.camera, slot.model, box, eye);
+  const f = aimShared(slot.camera, slot.model, box, eye);
   // The label on the front wall follows the wall.
   const face = `${(f.top * 100).toFixed(1)}%|${((1 - f.bottom) * 100).toFixed(1)}%|${(f.left * 100).toFixed(1)}%|${((1 - f.right) * 100).toFixed(1)}%`;
   if (face !== slot.face) {
@@ -415,11 +462,15 @@ function makeBall(slot: Slot, b: Body): BallMesh {
   return { mesh, last: pos.clone() };
 }
 
-/** How much a bin glows: targeted > hovered > suggested. */
+/** How much a bin glows: targeted > hovered > suggested. The closet: a bin held over it, or hovered. */
 function lookOf(slot: Slot): { glow: number; sig: string } {
-  const host = slot.el.closest<HTMLElement>('.bin, .can');
+  const host = slot.el.closest<HTMLElement>('.bin, .can, .bin-closet');
   if (!host) return { glow: 0, sig: '' };
   const c = host.classList;
+  if (c.contains('bin-closet')) {
+    const glow = c.contains('receiving') ? 1 : c.contains('emptied') ? 0 : host.matches(':hover') ? 0.6 : 0;
+    return { glow, sig: '' };
+  }
   const targeted = c.contains('targeted');
   const hover = host.matches(':hover');
   const suggested = !!host.closest('.suggested');
@@ -475,6 +526,8 @@ function frame(now: number) {
       if (Math.abs(look.glow - slot.glow) <= 0.01) slot.glow = look.glow;
       slot.parts.setGlow(slot.glow);
       slot.dirty = true;
+      // The closet's spare tote moves when it glows.
+      if (slot.model.shape === 'closet') slot.shadowDirty = true;
     }
     const world = getWorld(slot.key);
     if (world && slot.live && step(world, frameDt)) slot.dirty = true;
@@ -509,7 +562,8 @@ function clipOf(slot: Slot, cr: Rect, boards: Map<Element, DOMRect>): Rect | nul
   if (slot.clipEl === undefined) slot.clipEl = slot.el.closest('.board') ?? slot.el.closest('.board-area');
   let x0 = v.left, y0 = v.top, x1 = v.left + v.width, y1 = v.top + v.height;
   const clipEl = slot.clipEl;
-  if (clipEl && slot.model.shape === 'box') {
+  // Not a bin being carried: it may be lifted off the floor, up to the closet in the wall.
+  if (clipEl && slot.model.shape === 'box' && !slot.el.closest('.moving')) {
     let b = boards.get(clipEl);
     if (!b) boards.set(clipEl, (b = clipEl.getBoundingClientRect()));
     x0 = Math.max(x0, b.left);

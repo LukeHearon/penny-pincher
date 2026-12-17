@@ -13,6 +13,7 @@ import { CardFace, PeekAmount } from './CardFace';
 import { txnMenu } from './menus';
 import { toast, undo } from '../store';
 import { boardApi } from './Board';
+import { releaseCarry } from './CarriedTote';
 
 /** The transactions filed in a bin (or the trash) this month. Rows can be dragged to other bins. */
 export function BinPeek({
@@ -322,13 +323,22 @@ export function NewBinPopover({ month, anchor, at, onClose }: { month: string; a
   const budget = amt.trim() ? parseMoney(amt) : 0;
   const valid = name.trim() && budget !== null && budget >= 0 && groupId;
   useEffect(() => nameRef.current?.focus(), []);
+  // Gone some other way (the month changed): a tote waiting on the floor goes back too.
+  useEffect(() => () => releaseCarry(false), []);
   const submit = () => {
     if (!valid) return;
     addBin(groupId, { name: name.trim(), budget: budget!, month }, at && ((id) => boardApi.current?.layoutWithNew(id, at.x, at.y) ?? null));
+    // The tote waiting on the floor is this bin now.
+    releaseCarry(true);
+    onClose();
+  };
+  // Closed without adding: a tote brought out for it goes back in the closet.
+  const cancel = () => {
+    releaseCarry(false);
     onClose();
   };
   return (
-    <Popover anchor={anchor} onClose={onClose} width={320} className="quick-add">
+    <Popover anchor={anchor} onClose={cancel} width={300} className="quick-add bin-label-pop">
       <form
         className="qa-form"
         onSubmit={(e) => {

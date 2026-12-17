@@ -108,7 +108,7 @@ export const GUIDE: Part[] = [
               'A [chalkboard](scoreboard) with the month’s numbers. See [The month’s money](@months).',
               'A slip taped to the chalkboard with the [Unsorted](unsorted) total: what is still in your hand this month. It does not count until you file it.',
               'A [to-do list](todo), and the sticky notes you stick up. See [Notes and the to-do list](@notes).',
-              'A [closet](new-bin) with a spare bin peeking out. It adds a bin for this month only. See [One-month bins](@budget-tab#one-month).',
+              'A [closet](new-bin) with a spare grey bin on top of the bins you put away. Drag the spare out for a bin in this month only (see [One-month bins](@budget-tab#one-month)), or drag a bin in to put it away (see [Putting bins away](@arranging#closet)).',
               'A [light switch](snap) for snap to grid, and an outlet whose RESET button puts the bins back in rows. See [Moving bins](@arranging).',
               'A [sign](voice-sign) with what to say, when voice is on. See [Voice sorting](@voice).',
             ],
@@ -272,6 +272,19 @@ export const GUIDE: Part[] = [
           {
             kind: 'p',
             text: 'The balls inside feel the move. Shake a full bin and some fly out, land on the floor, and fly back in when you put the bin down.',
+          },
+          { kind: 'h', id: 'closet', text: 'Putting bins away' },
+          {
+            kind: 'p',
+            text: 'Drag a [bin](bin) up into the [closet](new-bin) in the wall to put it away (or right-click it → _Put away in the closet_). It leaves the floor in every month and stands in the closet’s stack, in its color. Its receipts stay in it, but they no longer count: not in its month’s spending, not in the plan, and not in what rolls over. Its rules stop filing into it.',
+          },
+          {
+            kind: 'p',
+            text: 'Click the closet for its tag: the spare bin, then each bin put away, with how many receipts it holds. Drag one off the tag onto the floor to take it out where you drop it, or click it to put it back beside its category. Its receipts count again. Putting bins away is shared with your other computers.',
+          },
+          {
+            kind: 'p',
+            text: 'To empty a bin instead, click it and press **Remove all**: its receipts go back to your hand.',
           },
           {
             kind: 'note',
@@ -496,7 +509,7 @@ export const GUIDE: Part[] = [
           { kind: 'h', id: 'one-month', text: 'One-month bins' },
           {
             kind: 'p',
-            text: 'The [closet](new-bin) in the wall adds a bin for the month in view only, for a wedding or a move. Click it to name the new bin, or drag the bin out of it onto the floor: it stands where you drop it (or in the nearest free spot) once you name it. It shows and counts only in that month. Right-click it to delete it.',
+            text: 'The [closet](new-bin) in the wall adds a bin for the month in view only, for a wedding or a move. Drag the spare grey bin out of it onto the floor and write its name on the label: it stands where you dropped it (or in the nearest free spot). Or click the closet and pick _New bin…_ on its tag. The bin shows and counts only in that month. Right-click it to delete it.',
           },
           { kind: 'h', id: 'this-budget', text: 'This budget' },
           { kind: 'live', control: 'budget-settings' },

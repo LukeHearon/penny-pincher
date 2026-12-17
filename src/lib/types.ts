@@ -75,6 +75,10 @@ export interface Bin {
   saving?: boolean;
   /** A one-month bin (a wedding, a move): it only exists in this month. Missing = every month. */
   month?: Month;
+  /**
+   * Stowed in the closet (the Sort view's wall): off the board in every month. It keeps its
+   * transactions, but they don't count in any month's totals. Taking it out brings them back.
+   */
   archived?: boolean;
   /** Voice nicknames: other ways to say this bin ("Jane fun money"). The name itself always works. */
   voice?: string[];

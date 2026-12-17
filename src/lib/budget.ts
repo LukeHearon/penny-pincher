@@ -69,7 +69,7 @@ export function binBudget(state: Pick<AppState, 'budgets' | 'rollover'>, idx: Sp
   return { base, cash, carried, total: base + cash + carried };
 }
 
-/** Is the bin on the board in this month? (Not archived, and not a one-month bin of another month.) */
+/** Is the bin on the board in this month? (Not stowed in the closet, and not a one-month bin of another month.) */
 export function binLive(bin: Bin, month: Month): boolean {
   return !bin.archived && (!bin.month || bin.month === month);
 }
@@ -228,7 +228,8 @@ function monthBase(state: AppState, idx: SpendIndex, month: Month, withPlanned =
   let planned = 0;
   let spent = 0;
   for (const bin of state.bins) {
-    if (bin.kind !== 'spend') continue;
+    // A stowed bin keeps its transactions, but they don't count.
+    if (bin.kind !== 'spend' || bin.archived) continue;
     if (withPlanned && binLive(bin, month)) planned += binBudget(state, idx, bin, month).total;
     spent += monthOutflow(idx, bin, month);
   }

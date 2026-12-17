@@ -8,13 +8,14 @@ import { useSport } from '../sport';
 import { Board } from './Board';
 import { Hand } from './Hand';
 import { SceneLayer } from './SceneLayer';
+import { CarriedTote } from './CarriedTote';
 import { BinCloset, RoomBackdrop, SnapSwitch, WallCalendar, useRoomTextures } from './Room';
 import { NotePad, WallNotes } from './WallNotes';
 import { TodoPad } from './TodoList';
 import { BinPeek, NewBinPopover, NotePopover, QuickAdd } from './BinPeek';
 import { binEls, throwTxn, throwMany, cardEl, splitAndThrow } from '../fx';
 import { DECK, deckEl, useDrag } from '../drag';
-import { deleteBin, focusTxn, resetLayout, skipTxn } from '../actions';
+import { deleteBin, focusTxn, resetLayout, skipTxn, stowBin } from '../actions';
 import { binLive } from '../lib/budget';
 import { isTypingTarget, keyFromEvent } from '../lib/keys';
 import { addMonths, monthLabel } from '../lib/dates';
@@ -173,6 +174,7 @@ export function SortView() {
         { separator: true, label: '' },
         { label: 'Edit bins & budgets', run: () => setView('budget') },
         ...(placed ? [{ label: 'Arrange bins by category', run: resetLayout }] : []),
+        { label: 'Put away in the closet', run: () => stowBin(binId) },
         ...(oneMonth ? [{ label: 'Delete this one-month bin', run: () => deleteBin(binId) }] : []),
       ]);
     },
@@ -234,7 +236,7 @@ export function SortView() {
         />
         <div className="wall-side right">
           <TodoPad />
-          <BinCloset label={monthLabel(month)} onAdd={onNewBin} />
+          <BinCloset month={month} label={monthLabel(month)} onNew={onNewBin} />
           <SnapSwitch />
         </div>
         <WallNotes />
@@ -306,6 +308,7 @@ export function SortView() {
           <RolloverToggle />
         </div>
       </div>
+      <CarriedTote />
       {pop?.kind === 'peek' && (
         <BinPeek
           binId={pop.binId}

@@ -7,7 +7,7 @@ import { binLive } from '../lib/budget';
 import { TRASH, type BinPos, type Month } from '../lib/types';
 import { makeGrid, placeAll, snapAll, type Box, type Camera, type Size } from '../lib/layout';
 import { cameraFor, dropInView, dropNewItem, keepInView, minScale, toBoard, viewSize } from '../lib/viewport';
-import { resetLayout, setLayout, setSettings } from '../actions';
+import { resetLayout, setLayout, setSettings, stowBin } from '../actions';
 import { beginMove, endMove, moveBy } from '../spill';
 import type { PileItem } from '../pile';
 import { CAN, TOTE, fitOf } from '../scene/view';
@@ -42,7 +42,25 @@ interface BoardApi {
   contains(x: number, y: number): boolean;
   /** The layout with a new bin `key` dropped at screen point (x, y): every bin stays where it is now. */
   layoutWithNew(key: string, x: number, y: number): Record<string, BinPos> | null;
+  /** Screen px per pixel of a bin's tote: how big a tote on the floor is drawn now. */
+  binScale(): number | null;
+  /** The screen point to give layoutWithNew so the new bin's tote stands where `tote` is (its box on screen). */
+  dropPointFor(tote: DOMRect): { x: number; y: number };
+  /** Where the tote of a bin standing at board position `p` shows on screen. */
+  toteRect(p: BinPos): DOMRect | null;
 }
+
+/** The closet in the wall, for putting a bin away by dragging it there (Room.tsx). */
+export const closetApi: {
+  current: {
+    /** Whether a screen point is over the closet. */
+    contains(x: number, y: number): boolean;
+    /** A bin is held over it. */
+    setReceiving(on: boolean): void;
+    /** Where the top tote stands in it (its box on screen). */
+    homeRect(): DOMRect | null;
+  } | null;
+} = { current: null };
 
 /** The month in view's board, for the snap switch and the bin closet on the wall (Room.tsx). */
 export const boardApi: { current: BoardApi | null } = { current: null };
@@ -283,6 +301,18 @@ const BoardMonth = memo(function BoardMonth({
     return Object.fromEntries(snapAll(Object.keys(pos).map((k) => ({ key: k, pos: pos[k], size: sz[k] })), g));
   };
 
+  /** A bin on the board, measured: its scale on screen, its size and where its tote sits in it (board units). */
+  const metrics = () => {
+    const root = freeRef.current ?? ref.current;
+    const node = root?.querySelector<HTMLElement>(`[data-key]:not([data-key="${TRASH}"])`);
+    const slot = node?.querySelector<HTMLElement>('.pile-slot');
+    if (!node || !slot) return { s: cam.current?.s ?? 1, header: BIN_EST.h - BIN_W / fitOf(TOTE).aspect, offX: 0, w: BIN_EST.w, h: BIN_EST.h };
+    const n = node.getBoundingClientRect();
+    const r = slot.getBoundingClientRect();
+    const s = r.width / BIN_W;
+    return { s, header: (r.top - n.top) / s, offX: (r.left - n.left) / s, w: n.width / s, h: n.height / s };
+  };
+
   // The toolbar's snap button: turning it on puts every bin on the grid.
   useEffect(() => {
     if (ghost) return;
@@ -292,6 +322,24 @@ const BoardMonth = memo(function BoardMonth({
       contains(x, y) {
         const r = layerEl()?.getBoundingClientRect();
         return !!r && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+      },
+      binScale() {
+        return metrics().s;
+      },
+      dropPointFor(r) {
+        const m = metrics();
+        const left = r.left - m.offX * m.s;
+        const top = r.top - m.header * m.s;
+        return { x: left + (m.w / 2) * m.s, y: top + m.h * 0.6 * m.s };
+      },
+      toteRect(p) {
+        const layer = layerEl();
+        const c = cam.current;
+        if (!layer || !c) return null;
+        const m = metrics();
+        const L = layer.getBoundingClientRect();
+        const w = BIN_W * c.s;
+        return new DOMRect(L.left + c.tx + (p.x + m.offX) * c.s, L.top + c.ty + (p.y + m.header) * c.s, w, w / fitOf(TOTE).aspect);
       },
       layoutWithNew(key, x, y) {
         const layer = layerEl();
@@ -401,6 +449,8 @@ const BoardMonth = memo(function BoardMonth({
       d.pos = { x: p.x - d.grab.x, y: p.y - d.grab.y };
       node.style.left = `${d.pos.x}px`;
       node.style.top = `${d.pos.y}px`;
+      // Held over the closet: it makes room.
+      closetApi.current?.setReceiving(key !== TRASH && closetApi.current.contains(d.px, d.py));
       // The balls feel the bin move.
       const r = node.getBoundingClientRect();
       if (d.last) moveBy(key, r.left - d.last.x, r.top - d.last.y, dt);
@@ -413,6 +463,9 @@ const BoardMonth = memo(function BoardMonth({
   const finish = (d: Drag) => {
     cancelAnimationFrame(d.raf);
     drag.current = null;
+    const closet = closetApi.current;
+    closet?.setReceiving(false);
+    if (d.key !== TRASH && closet?.contains(d.px, d.py) && stowInto(d, closet.homeRect())) return;
     const others = Object.keys(d.all)
       .filter((k) => k !== d.key)
       .map((k) => ({ ...d.all[k], ...(d.sizes[k] ?? sizeOf(k)) }));
@@ -432,6 +485,37 @@ const BoardMonth = memo(function BoardMonth({
     window.addEventListener('click', stop, true);
     setTimeout(() => window.removeEventListener('click', stop, true), 0);
     requestAnimationFrame(() => refit.current(true));
+  };
+
+  /** Dropped on the closet: the bin shrinks into it, then is put away. False if it can't be. */
+  const stowInto = (d: Drag, home: DOMRect | null): boolean => {
+    const node = freeRef.current?.querySelector<HTMLElement>(`:scope > [data-key="${CSS.escape(d.key)}"]`);
+    const slot = node?.querySelector<HTMLElement>('.pile-slot');
+    const c = cam.current;
+    if (!node || !slot || !home || !c) return false;
+    endMove(d.key);
+    const n = node.getBoundingClientRect();
+    const r = slot.getBoundingClientRect();
+    const k = home.width / r.width;
+    // Scaled about its top-left, the tote's box lands on the closet's top tote.
+    const dx = home.left - (n.left + (r.left - n.left) * k);
+    const dy = home.top - (n.top + (r.top - n.top) * k);
+    node.classList.add('stowing');
+    node.style.transformOrigin = '0 0';
+    node.style.transform = `translate(${dx / c.s}px, ${dy / c.s}px) scale(${k})`;
+    const stop = (ev: MouseEvent) => ev.stopPropagation();
+    window.addEventListener('click', stop, true);
+    setTimeout(() => window.removeEventListener('click', stop, true), 0);
+    document.body.classList.remove('moving-bin');
+    setTimeout(() => {
+      node.classList.remove('stowing');
+      node.style.transform = '';
+      stowBin(d.key);
+      setDraft(null);
+      setMoving(null);
+      requestAnimationFrame(() => refit.current(true));
+    }, 300);
+    return true;
   };
 
   const down = ghost ? undefined : (key: string) => (e: React.PointerEvent) => onItemDown(key, e);
