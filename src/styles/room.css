@@ -102,7 +102,12 @@
 .wall {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  /*
+   * The chalkboard is centred while the sides fit. The right side (to-do list, closet, switches)
+   * is wider than the left: when the wall is narrow, it keeps its width and pushes the
+   * chalkboard left instead of hanging over it.
+   */
+  grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
   align-items: center;
   gap: 24px;
   padding: 14px 28px 18px;
@@ -116,6 +121,22 @@
 }
 .wall-side.right {
   justify-content: flex-end;
+}
+/* A narrow window: things on the wall hang closer together, so the switches stay in view. */
+@media (max-width: 1120px) {
+  .wall {
+    gap: 12px;
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+  .wall-side {
+    gap: 12px;
+  }
+  .wall .scoreboard {
+    padding-left: 14px;
+    padding-right: 14px;
+    gap: 8px;
+  }
 }
 
 /* The month's numbers, chalked on a framed kitchen chalkboard. */
