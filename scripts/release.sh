@@ -58,7 +58,7 @@ if [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
   git commit --amend --no-edit
   git tag -f "v$version"
 fi
-git push origin main --follow-tags
+git push origin main "v$version"
 
 echo "== Creating the draft release"
 # tauri-action reuses a draft with this tag. The title matches the workflow's.
