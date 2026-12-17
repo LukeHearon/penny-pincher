@@ -100,6 +100,10 @@ export const GUIDE: Part[] = [
             kind: 'p',
             text: 'Each [bin](bin) has a label: what is left of its budget this month (for example “$280 left of $400”), and its key. A bin that is over its budget shows how much it is over in red.',
           },
+          {
+            kind: 'p',
+            text: 'A [pad of blank sticky notes](note-pad) lies on the floor in the top right corner, under the wall. See [Notes and the to-do list](@notes).',
+          },
           { kind: 'h', id: 'wall', text: 'On the wall' },
           {
             kind: 'ul',
@@ -119,7 +123,6 @@ export const GUIDE: Part[] = [
             items: [
               '[Your hand](hand): the receipts to sort. Point at one and its neighbours slide aside to show it.',
               'The [stack](deck): the receipts not yet dealt into your hand.',
-              'A [stack of blank sticky notes](note-pad) on the floor, at the right. See [Notes and the to-do list](@notes).',
               '[Sport mode](sport) and the [microphone](mic). See [Sport mode](@sport) and [Voice sorting](@voice).',
               '[Roll over](rollover): sends this month’s leftover into next month. See [Rolling over](@rollover).',
             ],
@@ -347,13 +350,13 @@ export const GUIDE: Part[] = [
           { kind: 'h', id: 'sticky', text: 'Sticky notes' },
           {
             kind: 'p',
-            text: 'A [stack of blank notes](note-pad) lies on the floor, at the right of your hand. Drag the top sheet off it and stick it anywhere on the wall, even over something else. The note is made when you let go, with nothing written on it. Each sheet is a different color.',
+            text: 'A [pad of blank notes](note-pad) lies on the floor in the top right corner. Pull its top sheet: it peels up off the pad, and when you pull far enough it comes away in your hand. Let go before that and it flaps back down. Stick the sheet anywhere on the wall, even over something else. The note is made when you let go, with nothing written on it. Each sheet is a different color.',
           },
           {
             kind: 'ul',
             items: [
               'Click a note on the wall to write on it. Press Enter or click away to keep it. A note with nothing written on it is kept too, so you can leave one blank. Drag a note to move it. Right-click it for its color.',
-              'A note is paper, like a receipt. Drag a note, or a sheet off the stack, into your hand: it joins the fan of cards at its left end. It is dealt, raised when you point at it, picked up, dragged and thrown like a receipt. While a note is raised, the keys do not sort a receipt.',
+              'A note is paper, like a receipt. Drag a note, or a sheet off the pad, into your hand: it joins the fan of cards at its left end. It is dealt, raised when you point at it, picked up, dragged and thrown like a receipt. While a note is raised, the keys do not sort a receipt.',
               'A note stays flat over the wall and over your hand. Anywhere else it crumples into a ball. Drop it on a bin or the trash, or flick it toward one, like a receipt. It holds no money.',
               'A bin’s list shows a note as a note. Click it there to stick it back on the wall.',
             ],

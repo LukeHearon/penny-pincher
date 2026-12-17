@@ -15,19 +15,19 @@ let enabled = true;
 let volume = 0.8;
 const last = new Map<string, number>();
 
-type Kind = 'crumple' | 'land' | 'trash' | 'bounce' | 'rustle' | 'slide' | 'tick' | 'knock' | 'page' | 'undo' | 'done' | 'nope';
+type Kind = 'crumple' | 'land' | 'trash' | 'bounce' | 'rustle' | 'slide' | 'tick' | 'knock' | 'page' | 'undo' | 'done' | 'nope' | 'peel';
 
 /** Loudness target of each kind at full volume, dBFS RMS over 50 ms. Main events loudest, small ones under them. */
 export const LEVEL: Record<Kind, number> = {
   land: -14, trash: -14, knock: -16, done: -16, nope: -16,
   crumple: -20, bounce: -20, undo: -20,
-  tick: -22, slide: -22, page: -22,
+  tick: -22, slide: -22, page: -22, peel: -22,
   rustle: -24,
 };
 
 /** dB the raw shapes below need to reach LEVEL; from `npm run sound-levels`. */
 export const CALIBRATION: Record<Kind, number> = {
-  crumple: 48, land: 31.2, trash: 29.9, bounce: 40.6, rustle: 51, slide: 51.1, tick: 42.4, knock: 30.2, page: 50.4, undo: 41.3, done: 35.1, nope: 32,
+  crumple: 48, land: 31.2, trash: 29.9, bounce: 40.6, rustle: 51, slide: 51.1, tick: 42.4, knock: 30.2, page: 50.4, undo: 41.3, done: 35.1, nope: 32, peel: 47.3,
 };
 
 /** Where the sound being made goes: a gain set to its kind's level, made by `play`. */
@@ -267,6 +267,15 @@ export const sound = {
     const c = play('slide', 80);
     if (!c) return;
     burst(c, c.currentTime, { freq: vary(900, 0.15), sweepTo: vary(2400, 0.15), q: rand(0.6, 0.9), dur: rand(0.1, 0.14), gain: 0.035 });
+  },
+
+  /** A sticky note torn off its pad: the glue lets go in a quick run of tiny snaps, then the sheet flaps free. */
+  peel() {
+    const c = play('peel', 120);
+    if (!c) return;
+    const t = c.currentTime;
+    crackles(c, t, Math.round(rand(7, 10)), 0.06, { freq: 4200, gain: 0.03 });
+    burst(c, t + 0.05, { freq: vary(1500, 0.12), sweepTo: vary(3200, 0.12), q: rand(0.7, 1), dur: rand(0.07, 0.09), gain: 0.035 });
   },
 
   /** A switch or check box: a light tick. */

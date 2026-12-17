@@ -26,6 +26,7 @@ const calls = {
   undo: (s) => s.undo(true),
   done: (s) => s.done(),
   nope: (s) => s.nope(),
+  peel: (s) => s.peel(),
 };
 
 const dir = mkdtempSync(join(tmpdir(), 'sound-levels-'));

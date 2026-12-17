@@ -8,30 +8,44 @@
   --note-size: 84px;
 }
 
-/* ------------------------------------------- the stack of blank notes on the floor */
+/* ------------------------------------------- the pad of blank notes on the floor */
 /*
- * A cube pad lying on the floor at the right of the hand, seen from above like the bins: the sheets
- * lie in the floor's plane, leaned back, and stack up toward the eye, so the lower sheets show as a
- * striped edge along the near side. It sits out of the column's flow, in the corner.
+ * A cube pad lying on the floor in the top right corner, under the wall. Its spot takes the floor's
+ * perspective (NotePad's useFloorPerspective), so the pad, laid flat in the floor's plane, recedes
+ * to the room's vanishing point like the bins. The sheets stack up off the floor, so the lower ones
+ * show as a striped edge along the near side.
  */
+@property --hover {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+.note-pad-spot {
+  position: absolute;
+  top: 4px;
+  right: 26px;
+  z-index: 3;
+  width: 58px;
+  height: 58px;
+  transform-style: preserve-3d;
+  /* Its flat box stands in front of the pad lying back in 3D: only the top sheet takes the pointer. */
+  pointer-events: none;
+}
 .note-pad {
   position: absolute;
-  right: 22px;
-  top: -58px;
-  z-index: 2;
-  width: 92px;
-  height: 92px;
+  inset: 0;
   transform-style: preserve-3d;
-  transform: perspective(520px) rotateX(52deg) rotateZ(-14deg);
-  transform-origin: 50% 60%;
+  transform: rotateX(45deg) rotateZ(-12deg);
+  transform-origin: 50% 100%;
 }
 .np-sheet {
   position: absolute;
   inset: 0;
   border-radius: 1px;
   background: var(--c);
+  transform-style: preserve-3d;
   /* Each sheet a little lower than the one above it. */
-  transform: translateZ(calc(var(--i) * -2.4px));
+  transform: translateZ(calc(var(--i) * -1.7px));
   box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.14);
 }
 .np-sheet:not(.top) {
@@ -41,37 +55,73 @@
   /* The bottom sheet on the floor: its shadow spreads round it, longest away from the lamp. */
   box-shadow:
     0 0 0 0.5px rgba(0, 0, 0, 0.2),
-    3px 6px 10px rgba(0, 0, 0, 0.55),
+    3px 5px 8px rgba(0, 0, 0, 0.55),
     0 0 3px rgba(0, 0, 0, 0.4);
 }
+/*
+ * The top sheet: a strip glued along its far edge (the sheet's own background) and a flap
+ * (.np-flap) hinged on it. Pulling bends the flap up by --peel and turns it by --twist; its near
+ * half (.np-tip) curls a little further, as paper does.
+ */
 .np-sheet.top {
+  pointer-events: auto;
   cursor: grab;
   touch-action: none;
-  background:
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.22), transparent 25%),
-    linear-gradient(to top, rgba(110, 80, 0, 0.12), transparent 40%),
-    var(--c);
-  transition: transform 0.25s var(--spring);
+  background: linear-gradient(to bottom, rgba(255, 255, 255, 0.22), transparent 60%), var(--c);
+  box-shadow: none;
+  /* Degrees, as plain numbers (WebKit can't divide an angle by an angle). --b is the bend shown. */
+  --peel: 0;
+  --twist: 0;
+  --b: calc(var(--peel) + var(--hover));
+  transition: --hover 0.25s var(--spring);
 }
-/* A corner lifting under the pointer, inviting a peel. */
-.np-sheet.top::after {
+.np-sheet.top::before {
+  /* The flap's shadow on the sheet below, longer and softer the higher the flap lifts. */
   content: '';
   position: absolute;
+  inset: 18% 0 0;
+  background: rgba(40, 20, 0, 0.35);
+  filter: blur(calc(1px + var(--b) / 30 * 1px));
+  opacity: calc(var(--b) / 60);
+  transform: translate(calc(var(--b) / 12 * 1px), calc(var(--b) / 10 * 1px)) translateZ(-1.6px);
+  pointer-events: none;
+}
+.np-flap,
+.np-tip {
+  position: absolute;
+  left: 0;
   right: 0;
+  transform-style: preserve-3d;
+  transform-origin: 50% 0;
+  backface-visibility: visible;
+}
+.np-flap {
+  top: 18%;
   bottom: 0;
-  width: 0;
-  height: 0;
-  background: linear-gradient(135deg, transparent 50%, rgba(0, 0, 0, 0.18) 50%, rgba(255, 255, 255, 0.5) 62%, var(--c) 80%);
-  transition: width 0.2s, height 0.2s;
+  background:
+    linear-gradient(to top, rgba(110, 80, 0, calc(0.12 + var(--b) / 900)), transparent 70%),
+    var(--c);
+  transform: rotateY(calc(var(--twist) * 1deg)) rotateX(calc(var(--b) * 0.62deg));
+  border-radius: 0 0 1px 1px;
 }
-.note-pad:hover .np-sheet.top::after {
-  width: 16px;
-  height: 16px;
+.np-tip {
+  top: 50%;
+  bottom: 0;
+  background:
+    linear-gradient(to bottom, rgba(255, 255, 255, calc(var(--b) / 400)), transparent),
+    linear-gradient(to top, rgba(110, 80, 0, 0.14), transparent 60%),
+    var(--c);
+  transform: rotateX(calc(var(--b) * 0.45deg));
+  border-radius: 0 0 1px 1px;
 }
+/* Under the pointer the flap lifts a touch, inviting a pull. */
 .note-pad:hover .np-sheet.top {
-  transform: translateZ(2px);
+  --hover: 14;
 }
-/* While it's being peeled off, the next sheet shows. */
+.np-sheet.top:active {
+  cursor: grabbing;
+}
+/* While it's being dragged away, the next sheet shows. */
 .np-sheet.top.gone {
   visibility: hidden;
 }

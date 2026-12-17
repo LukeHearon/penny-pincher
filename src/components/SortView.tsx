@@ -255,6 +255,7 @@ export function SortView() {
           onTrash={onTrash}
         />
         </div>
+        <NotePad />
         {sport && <Fan />}
       </div>
       <div className="hand-area">
@@ -304,7 +305,6 @@ export function SortView() {
           empty={empty}
         />
         <div className="hand-side right">
-          <NotePad />
           <RolloverToggle />
         </div>
       </div>

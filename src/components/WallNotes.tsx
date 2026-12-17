@@ -9,6 +9,8 @@ import { noteKey } from '../lib/hand';
 import { uid } from '../lib/id';
 import { openMenu } from './overlays';
 import { noteMenu } from './menus';
+import { peelTarget, peelTears, springSettled, stepSpring, type Spring } from '../lib/peel';
+import { sound } from '../lib/sound';
 
 /** A sheet `side` px square centered on an element (which may be tilted, or lying in perspective). */
 function squareOn(el: Element, side: number) {
@@ -19,33 +21,146 @@ function squareOn(el: Element, side: number) {
 const noColor = () => '';
 
 /**
- * A stack of blank sticky notes lying on the floor at the right of the hand. Drag the top sheet off it
- * (as a receipt is dragged, src/drag.ts): stick it on the wall (it becomes a note there, ready to write
- * on), take it into your hand, or throw it in a bin. Each sheet is a different color.
+ * Give `el` the floor's perspective (the renderer sets it on .room-floor from the shared eye), so a
+ * thing lying on the floor in it recedes to the room's vanishing point.
+ */
+function useFloorPerspective(el: React.RefObject<HTMLElement | null>) {
+  useLayoutEffect(() => {
+    const floor = document.querySelector<HTMLElement>('.room-floor');
+    if (!floor || !el.current) return;
+    const sync = () => {
+      const me = el.current;
+      if (!me || !floor.style.perspective) return;
+      const [ox, oy] = floor.style.perspectiveOrigin.split(' ').map(parseFloat);
+      const f = floor.getBoundingClientRect();
+      const r = me.getBoundingClientRect();
+      me.style.perspective = floor.style.perspective;
+      me.style.perspectiveOrigin = `${(ox + f.left - r.left).toFixed(1)}px ${(oy + f.top - r.top).toFixed(1)}px`;
+    };
+    sync();
+    const watch = new MutationObserver(sync);
+    watch.observe(floor, { attributes: true, attributeFilter: ['style'] });
+    window.addEventListener('resize', sync);
+    return () => {
+      watch.disconnect();
+      window.removeEventListener('resize', sync);
+    };
+  }, [el]);
+}
+
+/**
+ * A pad of blank sticky notes lying on the floor in the top right corner. Pull the top sheet: its
+ * flap bends up off the pad on a spring (lib/peel.ts) while the glued edge holds; let go early and
+ * it flaps back down. Pull far enough and it tears off into a drag (as a receipt is dragged,
+ * src/drag.ts): stick it on the wall (it becomes a note there, ready to write on), take it into your
+ * hand, or throw it in a bin. Each sheet is a different color.
  */
 export function NotePad() {
   const [next, setNext] = useState(() => randomNoteColor());
   const peeling = useDrag((s) => !!s.session?.note?.fresh);
+  const spot = useRef<HTMLDivElement>(null);
   const top = useRef<HTMLDivElement>(null);
+  const spring = useRef<Spring>({ x: 0, v: 0 });
+  const pull = useRef({ target: 0, twist: 0, frame: 0, t: 0 });
+  useFloorPerspective(spot);
+
+  /** Run the flap's spring until it rests. */
+  const animate = () => {
+    const p = pull.current;
+    if (p.frame) return;
+    p.t = performance.now();
+    const tick = (now: number) => {
+      const dt = Math.min(0.05, (now - p.t) / 1000);
+      p.t = now;
+      spring.current = stepSpring(spring.current, p.target, dt);
+      top.current?.style.setProperty('--peel', spring.current.x.toFixed(2));
+      top.current?.style.setProperty('--twist', (p.twist * Math.min(1, spring.current.x / 40)).toFixed(2));
+      if (springSettled(spring.current, p.target) && p.target === 0) {
+        spring.current = { x: 0, v: 0 };
+        top.current?.style.setProperty('--peel', '0');
+        p.frame = 0;
+        return;
+      }
+      p.frame = requestAnimationFrame(tick);
+    };
+    p.frame = requestAnimationFrame(tick);
+  };
+  useEffect(() => () => cancelAnimationFrame(pull.current.frame), []);
+
+  const press = (e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const sheet = top.current!;
+    const rect = squareOn(sheet, NOTE_SIZE);
+    const sx = e.clientX;
+    const sy = e.clientY;
+    const p = pull.current;
+    const stop = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', release);
+      window.removeEventListener('pointercancel', release);
+      window.removeEventListener('keydown', esc, true);
+    };
+    const release = () => {
+      stop();
+      p.target = 0;
+      p.twist = 0;
+      animate();
+    };
+    const esc = (ev: KeyboardEvent) => {
+      if (ev.key !== 'Escape') return;
+      ev.stopPropagation();
+      release();
+    };
+    const move = (ev: PointerEvent) => {
+      const dx = ev.clientX - sx;
+      const dy = ev.clientY - sy;
+      const d = Math.hypot(dx, dy);
+      if (!peelTears(d)) {
+        p.target = peelTarget(d);
+        // Pulled to one side, the flap twists that way.
+        p.twist = Math.max(-25, Math.min(25, dx * 0.6));
+        animate();
+        return;
+      }
+      // The glue gives: the sheet comes away in the hand and is dragged like any other.
+      stop();
+      cancelAnimationFrame(p.frame);
+      p.frame = 0;
+      p.target = 0;
+      spring.current = { x: 0, v: 0 };
+      sheet.style.setProperty('--peel', '0');
+      sound.peel();
+      const start = { button: 0, clientX: sx, clientY: sy, currentTarget: sheet, preventDefault() {} } as unknown as React.PointerEvent;
+      beginDrag(start, {
+        note: { id: uid('n-'), color: next, text: '', rot: randomTilt(), fresh: true },
+        origin: 'stack',
+        color: noColor,
+        rect,
+        onPlaced: () => setNext((c) => randomNoteColor(c)),
+      });
+      // Start the drag where the pointer already is.
+      window.dispatchEvent(new PointerEvent('pointermove', { clientX: ev.clientX, clientY: ev.clientY }));
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', release);
+    window.addEventListener('pointercancel', release);
+    window.addEventListener('keydown', esc, true);
+  };
+
+  const color = (i: number) => NOTE_COLORS[(NOTE_COLORS.indexOf(next as (typeof NOTE_COLORS)[number]) + i) % NOTE_COLORS.length];
   return (
-    <div className="note-pad" data-help-target="note-pad" data-tip={"Sticky notes\nDrag a sheet onto the wall, into your hand or into a bin"}>
-      {[5, 4, 3, 2, 1].map((i) => (
-        <span key={i} className="np-sheet" style={{ '--c': NOTE_COLORS[(NOTE_COLORS.indexOf(next as (typeof NOTE_COLORS)[number]) + i) % NOTE_COLORS.length], '--i': i } as CSSProperties} />
-      ))}
-      <div
-        ref={top}
-        className={`np-sheet top ${peeling ? 'gone' : ''}`}
-        style={{ '--c': next, '--i': 0 } as CSSProperties}
-        onPointerDown={(e) =>
-          beginDrag(e, {
-            note: { id: uid('n-'), color: next, text: '', rot: randomTilt(), fresh: true },
-            origin: 'stack',
-            color: noColor,
-            rect: squareOn(top.current!, NOTE_SIZE),
-            onPlaced: () => setNext((c) => randomNoteColor(c)),
-          })
-        }
-      />
+    <div ref={spot} className="note-pad-spot">
+      <div className="note-pad" data-help-target="note-pad" data-tip={"Sticky notes\nPull a sheet off: onto the wall, into your hand or into a bin"}>
+        {[6, 5, 4, 3, 2, 1].map((i) => (
+          <span key={i} className="np-sheet" style={{ '--c': color(i), '--i': i } as CSSProperties} />
+        ))}
+        <div ref={top} className={`np-sheet top ${peeling ? 'gone' : ''}`} style={{ '--c': next, '--i': 0 } as CSSProperties} onPointerDown={press}>
+          <span className="np-flap">
+            <span className="np-tip" />
+          </span>
+        </div>
+      </div>
     </div>
   );
 }
