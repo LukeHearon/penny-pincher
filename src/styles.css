@@ -1712,6 +1712,28 @@ body.is-dragging .new-bin {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
+.peek-head {
+  gap: 8px;
+}
+.peek-name {
+  flex: 1;
+}
+.peek-add {
+  width: 22px;
+  height: 22px;
+  margin-left: 8px;
+  padding: 0;
+  line-height: 1;
+  font-size: 16px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: color-mix(in srgb, var(--c) 55%, #fff);
+  cursor: pointer;
+}
+.peek-add:hover {
+  background: color-mix(in srgb, var(--c) 25%, transparent);
+}
 .peek-list {
   max-height: 340px;
   overflow: auto;

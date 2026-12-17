@@ -22,6 +22,7 @@ export function BinPeek({
   onClose,
   colorOf,
   onNote,
+  onAdd,
 }: {
   binId: string;
   month: string;
@@ -29,6 +30,7 @@ export function BinPeek({
   onClose: () => void;
   colorOf: (binId: string | null) => string;
   onNote: (t: Txn, rect: DOMRect) => void;
+  onAdd: () => void;
 }) {
   const { txns, state } = useDerived();
   const dragging = useDrag((s) => s.session?.origin === 'bin');
@@ -70,6 +72,11 @@ export function BinPeek({
         <span className="peek-total">
           {rows.length} · {total < 0 ? `+${money(-total)}` : money(total)}
         </span>
+        {binId !== TRASH && (
+          <button className="peek-add" data-tip="Add a transaction to this bin" onClick={onAdd}>
+            +
+          </button>
+        )}
       </div>
       <div ref={listRef} className={`peek-list ${rows.length <= 9 ? 'fits' : ''}`}>
         {rows.length === 0 && notes.length === 0 && <div className="peek-empty">Empty</div>}

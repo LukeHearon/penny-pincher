@@ -314,6 +314,7 @@ export function SortView() {
           onClose={() => setPop(null)}
           colorOf={colorOf}
           onNote={(t, rect) => setPop({ kind: 'note', txn: t, rect })}
+          onAdd={() => setPop({ kind: 'add', binId: pop.binId, rect: pop.rect })}
         />
       )}
       {pop?.kind === 'add' && (
