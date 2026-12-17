@@ -6,7 +6,7 @@ import { TrashCan } from './TrashCan';
 import { binLive } from '../lib/budget';
 import { TRASH, type BinPos, type Month } from '../lib/types';
 import { makeGrid, placeAll, snapAll, type Box, type Camera, type Size } from '../lib/layout';
-import { cameraFor, dropInView, dropNewItem, keepInView, minScale, toBoard, viewSize } from '../lib/viewport';
+import { cameraFor, dropNewItem, dropOnFloor, toBoard, visibleArea } from '../lib/viewport';
 import { resetLayout, setLayout, setSettings, stowBin } from '../actions';
 import { beginMove, endMove, moveBy } from '../spill';
 import type { PileItem } from '../pile';
@@ -38,8 +38,8 @@ interface BoardApi {
   setSnap(on: boolean): void;
   /** Put every bin back in its category row. */
   reset(): void;
-  /** Whether a screen point is over the bins' floor. */
-  contains(x: number, y: number): boolean;
+  /** Whether a screen point is over the floor: below the wall, the hand's part of the floor included. */
+  onFloor(x: number, y: number): boolean;
   /** The layout with a new bin `key` dropped at screen point (x, y): every bin stays where it is now. */
   layoutWithNew(key: string, x: number, y: number): Record<string, BinPos> | null;
   /** Screen px per pixel of a bin's tote: how big a tote on the floor is drawn now. */
@@ -158,36 +158,7 @@ const BoardMonth = memo(function BoardMonth({
   const sizeOf = (key: string): Size => sizes[key] ?? (key === TRASH ? CAN_EST : BIN_EST);
   const grid = makeGrid(live.map((b) => sizes[b.id]).find(Boolean) ?? BIN_EST);
   const source = draft ?? layout;
-  // The board's size, for how far the camera may zoom out.
-  const [area, setArea] = useState<Size | null>(null);
-  const areaKey = free ? 'free' : 'auto';
-  useLayoutEffect(() => {
-    const layer = (freeRef.current ?? ref.current)?.parentElement;
-    if (!layer) return;
-    const read = () => {
-      const w = layer.clientWidth;
-      const h = layer.clientHeight;
-      if (w && h) setArea((a) => (a && a.w === w && a.h === h ? a : { w, h }));
-    };
-    read();
-    const ro = new ResizeObserver(read);
-    ro.observe(layer);
-    return () => ro.disconnect();
-  }, [areaKey]);
-  // The camera zooms out at most two rows of bins past a tidy grid of them all. One more cell per
-  // category after the first allows for the part-filled rows of the category layout.
-  const groupCount = state.groups.filter((g) => live.some((b) => b.groupId === g.id)).length;
-  const minS = area ? minScale(items.length + Math.max(0, groupCount - 1), grid, area.w, area.h, MAX_ZOOM) : 0;
-  const minSRef = useRef(minS);
-  minSRef.current = minS;
-  let placed = free ? placeAll(items.map((it) => ({ ...it, size: sizeOf(it.key), pos: source[it.key] })), snap ? grid : null) : null;
-  // A saved layout with bins the camera can't reach (an older layout, or a smaller window): show them at the nearest spot it can.
-  if (placed && !draft && area && minS)
-    placed = keepInView(
-      items.map((it) => ({ key: it.key, pos: placed!.get(it.key)!, size: sizeOf(it.key) })),
-      viewSize(minS, area.w, area.h),
-      snap ? grid : null,
-    );
+  const placed = free ? placeAll(items.map((it) => ({ ...it, size: sizeOf(it.key), pos: source[it.key] })), snap ? grid : null) : null;
   const boxes: Box[] = placed ? items.map((it) => ({ ...placed.get(it.key)!, ...sizeOf(it.key) })) : [];
 
   // ---- camera (free layout): fits all the bins, glides when they move ----
@@ -236,7 +207,7 @@ const BoardMonth = memo(function BoardMonth({
     refit.current = (animate) => {
       // Never while a bin is held: the camera stays put, so the bin stays under the pointer.
       if (drag.current) return;
-      const next = cameraFor(boxesRef.current, layer.clientWidth, layer.clientHeight, { maxZoom: MAX_ZOOM, minScale: minSRef.current });
+      const next = cameraFor(boxesRef.current, layer.clientWidth, layer.clientHeight, { maxZoom: MAX_ZOOM });
       if (!next) return;
       goal.current = next;
       if (!cam.current || !animate) {
@@ -319,9 +290,9 @@ const BoardMonth = memo(function BoardMonth({
     const layerEl = () => (freeRef.current ?? ref.current)?.parentElement ?? null;
     const mine: BoardApi = {
       reset: resetLayout,
-      contains(x, y) {
+      onFloor(x, y) {
         const r = layerEl()?.getBoundingClientRect();
-        return !!r && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+        return !!r && x >= r.left && x <= r.right && y >= r.top;
       },
       binScale() {
         return metrics().s;
@@ -351,9 +322,8 @@ const BoardMonth = memo(function BoardMonth({
         // With the grid on, a board still in category rows goes onto the grid first, as when a bin is dragged.
         if (snap && !placed) pos = snapped(pos, sz);
         const L = layer.getBoundingClientRect();
-        // Where the camera can show it, as for a bin dragged on the board.
-        const V = minSRef.current ? viewSize(minSRef.current, layer.clientWidth, layer.clientHeight) : { w: Infinity, h: Infinity };
-        return dropNewItem(key, toBoard(c, x - L.left, y - L.top), size, pos, sz, V, snap ? makeGrid(size) : null);
+        // On the floor in view, as for a bin dragged on the board.
+        return dropNewItem(key, toBoard(c, x - L.left, y - L.top), size, pos, sz, visibleArea(c, layer.clientWidth, layer.clientHeight), snap ? makeGrid(size) : null);
       },
       setSnap(on) {
         setSettings({ snapGrid: on });
@@ -470,10 +440,11 @@ const BoardMonth = memo(function BoardMonth({
       .filter((k) => k !== d.key)
       .map((k) => ({ ...d.all[k], ...(d.sizes[k] ?? sizeOf(k)) }));
     const g = snap ? makeGrid(live.map((b) => d.sizes[b.id]).find(Boolean) ?? BIN_EST) : null;
-    // The nearest free spot the camera can show; the bin glides there (the CSS transition on left/top).
+    // The nearest free spot on the floor in view (the camera held still all along); the bin glides
+    // there (the CSS transition on left/top). The camera then refits to show it.
     const layer = freeRef.current?.parentElement;
-    const V = layer && minSRef.current ? viewSize(minSRef.current, layer.clientWidth, layer.clientHeight) : { w: Infinity, h: Infinity };
-    const at = dropInView(d.pos, d.size, others, V, g);
+    const c = cam.current;
+    const at = dropOnFloor(d.pos, d.size, others, layer && c ? visibleArea(c, layer.clientWidth, layer.clientHeight) : null, g);
     endMove(d.key);
     const name = d.key === TRASH ? 'the trash can' : (live.find((b) => b.id === d.key)?.name ?? 'bin');
     setLayout({ ...useStore.getState().state.layout, ...d.all, [d.key]: { x: Math.round(at.x), y: Math.round(at.y) } }, `moved ${name}`);

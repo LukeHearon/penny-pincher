@@ -93,7 +93,7 @@ export function carryTote(o: CarryOptions) {
   useCarry.setState({ carry: c });
   document.body.classList.add('is-dragging', 'moving-bin');
   sound.slide();
-  const scaleAt = (x: number, y: number) => (boardApi.current?.contains(x, y) ? (boardApi.current.binScale() ?? homeK) : homeK);
+  const scaleAt = (x: number, y: number) => (boardApi.current?.onFloor(x, y) ? (boardApi.current.binScale() ?? homeK) : homeK);
   const move = (e: PointerEvent) => place(e.clientX, e.clientY, scaleAt(e.clientX, e.clientY), false);
   const end = (e: PointerEvent, cancelled: boolean) => {
     window.removeEventListener('pointermove', move);
@@ -104,7 +104,7 @@ export function carryTote(o: CarryOptions) {
     const stop = (ev: MouseEvent) => ev.stopPropagation();
     window.addEventListener('click', stop, true);
     setTimeout(() => window.removeEventListener('click', stop, true), 0);
-    const over = !cancelled && !!boardApi.current?.contains(e.clientX, e.clientY);
+    const over = !cancelled && !!boardApi.current?.onFloor(e.clientX, e.clientY);
     const rect = carriedRect();
     const res = over && rect ? o.onDrop(rect) : false;
     if (res === true) {

@@ -262,7 +262,7 @@ export const GUIDE: Part[] = [
         blocks: [
           {
             kind: 'p',
-            text: 'Drag a [bin](bin), or the [wastebasket](trash), anywhere on the floor. From then on each bin stays where you put it, and the view zooms to fit them all. The view holds still while you drag, and zooms to fit again when you let go. It zooms out by at most about two rows of bins, so a bin dropped too far away glides back to the nearest free spot the view can show.',
+            text: 'Drag a [bin](bin), or the [wastebasket](trash), anywhere on the floor. From then on each bin stays where you put it, and the view zooms to fit them all. The view holds still while you drag, and zooms to fit them all again when you let go, so you can spread bins as far apart as you like, a screen’s width at a time. A bin dropped low, over your hand, lands on the floor just above it.',
           },
           {
             kind: 'p',
