@@ -6,6 +6,32 @@ README.md is a short introduction. The user guide is in the app (press **?**): i
 Read the guide page before you change a behavior, and update it in the same commit when a user-visible behavior or
 shortcut changes. Developer docs are in `docs/` (`DEVELOPMENT.md` has the code map, `sync-server.md`, `voice.md`).
 
+## Visual language (read before any UI change)
+
+Penny Pincher is skeuomorphic, tactile and a little quirky: think of an earlier, more vibrant, less
+standardized web, even a Flash game. The Sort view is a room. Things in it are objects you can pick up,
+throw, drag and put away, and they react with motion and sound. Every new piece of UI must belong to
+that room. Before you add one, look at its neighbours and match them.
+
+- **No generic web UI in the room.** No plain text boxes, pill buttons, dark rounded cards or other
+  Tailwind/Material-looking parts. A control is a physical thing: a light switch, an outlet, a calendar,
+  a chalkboard, a sticky note, a paper label, a rubber stamp, a kraft tag on a string. Inputs are lines
+  on paper, written on in the marker or note font (`--hand-font`, `--note-font`).
+- **Real 3D where the room is 3D.** Bins, the wastebasket, the closet and anything that moves between
+  them are three.js models drawn through the one shared eye (`src/scene/view.ts`). Never stand in a 2D
+  image or SVG for something that is 3D elsewhere: a tote is the same `buildTote` model everywhere.
+- **One perspective.** The floor and bins recede to the eye's vanishing point. Things on the wall are
+  front-on with upright verticals (`aimFlat`); their depth still recedes to that same point. Light comes
+  from the upper left. Check new art against what is already beside it in a screenshot.
+- **Interactions are physical.** Prefer drag, throw, pick up and put away over menus and dialogs. A held
+  thing follows the pointer, reacts to what it is over, and glides, bounces or settles when let go. The
+  same kind of object moves the same way everywhere (dragging a tote from the closet feels like dragging
+  a bin on the floor). Add a sound for a new physical action (`lib/sound.ts`).
+- **Check it on screen.** Take a screenshot of the change in place (test data, port 5191) before you call
+  a visual change done, and compare it with its surroundings.
+
+The other tabs (Ledger, Budget, Rules…) are plainer tools, but keep their existing style there too.
+
 ## Commands
 
 - `npm run dev`: Vite on port 5190. `npm run check`: typecheck + tests; run it before each commit.
@@ -28,6 +54,7 @@ One commit per cohesive change, each passing `npm run check`. You may commit to 
   `live` block embeds the app's real control (`LiveControls.tsx`). `tests/guide.test.ts` fails on a link to a target,
   page or heading that doesn't exist; a new target outside the header also needs its tab in `TARGET_VIEW`.
 - `src/components/`: UI. Visuals: `drag.ts`, `fx.ts`, `paper.ts`, `pile.ts`, `sport.ts`, `scene/` (see below).
+  The closet in the wall (`BinCloset` in `Room.tsx`) holds the spare bin and the bins put away (`archived`).
 - `voice/`, `server/voice.mjs`, `src/lib/voice.ts`, `src/voice.ts`: voice sorting.
 - `launcher/`: the Tools-launcher config (gitignored, kept locally). The launcher reads only the gitignored `.tool/`, so copy it there to list the app.
 
