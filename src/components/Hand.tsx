@@ -6,7 +6,9 @@ import { noteMenu } from './menus';
 import { CardFace, NoteFace } from './CardFace';
 import { beginDrag, deckEl, handEl, QUEUE, useDrag } from '../drag';
 import { cardEl, rectOf } from '../fx';
-import { focusTxn, skipTxn } from '../actions';
+import { focusTxn, skipTxn, splitTxn } from '../actions';
+import { splitByItems } from '../lib/quicksplit';
+import { money } from '../lib/money';
 import { binLabel } from '../lib/rules';
 import { useStore } from '../store';
 import { useSport } from '../sport';
@@ -165,21 +167,24 @@ export function Hand({
             }}
             extra={
               raised && (
-                <button
-                  className="card-split"
-                  data-help-target="card-split"
-                  data-tip="Split: 30, 50%, rest to rent  (/)"
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onDoubleClick={(e) => e.stopPropagation()}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onSplit(t);
-                  }}
-                >
-                  <svg viewBox="0 0 20 20" width="14" height="14" aria-hidden>
-                    <path d="M10 18V11M10 11L4.5 4.5M10 11l5.5-6.5M4.5 4.5v4M4.5 4.5h4M15.5 4.5v4M15.5 4.5h-4" stroke="currentColor" strokeWidth="2" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
-                </button>
+                <>
+                  <SplitByItem t={t} />
+                  <button
+                    className="card-split"
+                    data-help-target="card-split"
+                    data-tip="Split: 30, 50%, rest to rent  (/)"
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onDoubleClick={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSplit(t);
+                    }}
+                  >
+                    <svg viewBox="0 0 20 20" width="14" height="14" aria-hidden>
+                      <path d="M10 18V11M10 11L4.5 4.5M10 11l5.5-6.5M4.5 4.5v4M4.5 4.5h4M15.5 4.5v4M15.5 4.5h-4" stroke="currentColor" strokeWidth="2" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                  </button>
+                </>
               )
             }
           >
@@ -194,6 +199,33 @@ export function Hand({
         </div>
       )}
     </div>
+  );
+}
+
+/** The gold coin beside the split button, when the note lists priced items: one click makes a receipt of each. */
+function SplitByItem({ t }: { t: Txn }) {
+  // A part of a split can carry the whole receipt's note: its items are not this part's.
+  const parts = useMemo(() => (t.source === 'split' ? null : splitByItems(t.amount, t.note)), [t.source, t.amount, t.note]);
+  if (!parts) return null;
+  return (
+    <button
+      className="card-split by-item"
+      data-help-target="card-split-items"
+      aria-label={`Split into ${parts.length} items`}
+      data-tip={`Split into ${parts.length} items\n${parts.map((p) => `${p.note}  ${money(Math.abs(p.amount))}`).join('\n')}`}
+      onPointerDown={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => e.stopPropagation()}
+      onClick={(e) => {
+        e.stopPropagation();
+        splitTxn(t.id, parts.map((p) => ({ ...p, binId: null })));
+      }}
+    >
+      <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden>
+        <path d="M12 21.5V17.5L6.5 12.5M12 17.5l5.5-5M6.5 15.6v-3.1h3.1M17.5 15.6v-3.1h-3.1" stroke="currentColor" strokeWidth="1.9" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+        <text x="6" y="9.6" textAnchor="middle">$</text>
+        <text x="18" y="9.6" textAnchor="middle">$</text>
+      </svg>
+    </button>
   );
 }
 

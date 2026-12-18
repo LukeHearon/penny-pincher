@@ -67,7 +67,7 @@ export interface Part {
  */
 export const TARGET_VIEW: Record<string, GuideView> = {
   ...Object.fromEntries(
-    ['calendar', 'note-pad', 'voice-sign', 'scoreboard', 'todo', 'new-bin', 'snap', 'board', 'bin', 'trash', 'hand', 'card-split', 'deck', 'sport', 'mic', 'accept-all', 'unsorted', 'rollover'].map((t) => [t, 'sort' as const]),
+    ['calendar', 'note-pad', 'voice-sign', 'scoreboard', 'todo', 'new-bin', 'snap', 'board', 'bin', 'trash', 'hand', 'card-split', 'card-split-items', 'deck', 'sport', 'mic', 'accept-all', 'unsorted', 'rollover'].map((t) => [t, 'sort' as const]),
   ),
   ...Object.fromEntries(['budget-scope', 'budget-settings', 'budget-table', 'budget-foot', 'income'].map((t) => [t, 'budget' as const])),
   ...Object.fromEntries(['category-map', 'rule-list', 'rule-tester'].map((t) => [t, 'rules' as const])),

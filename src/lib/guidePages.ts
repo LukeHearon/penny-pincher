@@ -240,7 +240,7 @@ export const GUIDE: Part[] = [
           },
           {
             kind: 'p',
-            text: 'When the receipt’s note lists items with prices, _By item_ makes one receipt per item, each with its own name as its note. Type the note yourself, for example `soap 5, soldering iron 9.99` (cents and `$` are optional), or let the app fill it in for [Amazon receipts](@amazon). Tax, shipping and discounts are shared out by price, so the parts add up to the total. Any other split keeps the whole receipt’s note on every part, unless you give a part its own.',
+            text: 'When the receipt’s note lists items with prices, a shiny [gold coin](card-split-items) appears beside the split button. One click makes one receipt per item, each with its own name as its note. Type the note yourself, for example `soap 5, soldering iron 9.99` (cents and `$` are optional), or let the app fill it in for [Amazon receipts](@amazon). Tax, shipping and discounts are shared out by price, so the parts add up to the total. Any other split keeps the whole receipt’s note on every part, unless you give a part its own.',
           },
         ],
       },

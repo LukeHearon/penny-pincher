@@ -4,10 +4,9 @@ import { useStore, openModal } from '../store';
 import { binLive } from '../lib/budget';
 import { money } from '../lib/money';
 import { TRASH, type Txn } from '../lib/types';
-import { parseTypedSplit, resolveSplit, splitByItems } from '../lib/quicksplit';
+import { parseTypedSplit, resolveSplit } from '../lib/quicksplit';
 import { matchTyped, voiceTargets } from '../lib/voice';
 import { splitAndThrow } from '../fx';
-import { splitTxn } from '../actions';
 
 /**
  * Split the card by typing its parts: "30, 50%, rest to rent". Numbers are dollars, a percent is a
@@ -39,9 +38,6 @@ export function QuickSplit({ t, anchor, colorOf, onClose }: { t: Txn; anchor: DO
     if ('error' in parts) return parts;
     return parts.map((p) => ({ amount: p.amount, binId: p.spec >= 0 ? binIds[p.spec] : null }));
   }, [text, bins, month, t.amount]);
-
-  // A part of a split can carry the whole receipt's note: its items are not this part's.
-  const byItem = useMemo(() => (t.source === 'split' ? null : splitByItems(t.amount, t.note)), [t.source, t.amount, t.note]);
 
   const ok = plan && !('error' in plan);
   const apply = () => {
@@ -90,18 +86,6 @@ export function QuickSplit({ t, anchor, colorOf, onClose }: { t: Txn; anchor: DO
         >
           Detailed…
         </button>
-        {byItem && (
-          <button
-            className="btn small"
-            data-tip={`One receipt per item, tax included\n${byItem.map((p) => `${p.note}  ${money(p.amount)}`).join('\n')}`}
-            onClick={() => {
-              splitTxn(t.id, byItem.map((p) => ({ ...p, binId: null })));
-              onClose();
-            }}
-          >
-            By item ({byItem.length})
-          </button>
-        )}
         <span className="grow" />
         <button className="btn small primary" disabled={!ok} onClick={apply}>
           Split

@@ -3657,6 +3657,48 @@ body.is-dragging .new-bin {
   background: var(--accent);
   border-color: var(--accent);
 }
+/* Split by item: a gold coin, left of the split button, with a glint that keeps passing over it. */
+.card-split.by-item {
+  right: 24px;
+  padding: 0;
+  overflow: hidden;
+  color: #4a2c02;
+  background: radial-gradient(circle at 32% 26%, #fff3b8, #f7cf4e 45%, #d5961c 100%);
+  border-color: #a86f10;
+  animation: pop-in 0.3s var(--spring) both, coin-glow 2.6s ease-in-out 0.3s infinite;
+}
+.card-split.by-item:hover {
+  color: #2d1a00;
+  background: radial-gradient(circle at 32% 26%, #fffbe0, #ffdf6e 45%, #e6a828 100%);
+  border-color: #a86f10;
+}
+.card-split.by-item::after {
+  content: '';
+  position: absolute;
+  inset: -30%;
+  background: linear-gradient(115deg, transparent 40%, rgba(255, 255, 255, 0.95) 50%, transparent 60%);
+  transform: translateX(-75%);
+  animation: coin-glint 2.6s ease-in-out 0.3s infinite;
+  pointer-events: none;
+}
+.card-split.by-item text {
+  font: 900 10px ui-sans-serif, system-ui, sans-serif;
+  fill: currentColor;
+}
+@keyframes coin-glint {
+  0%, 45% { transform: translateX(-75%); }
+  85%, 100% { transform: translateX(75%); }
+}
+@keyframes coin-glow {
+  0%, 45%, 100% { box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35), 0 0 4px rgba(255, 207, 78, 0.35); }
+  68% { box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35), 0 0 15px rgba(255, 221, 110, 0.95); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .card-split.by-item,
+  .card-split.by-item::after {
+    animation: none;
+  }
+}
 .qsplit-pop .qs-head {
   display: flex;
   justify-content: space-between;
