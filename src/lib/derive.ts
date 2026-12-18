@@ -158,7 +158,7 @@ export function applyState(
   const expand = (t: Txn) => {
     const parts = state.splits[t.id];
     if (parts?.length) {
-      // Edits to the parent (description, date) carry into its parts.
+      // Edits to the parent (description, date, note) carry into its parts.
       const pm = state.meta[t.id];
       if (pm?.hidden) return;
       parts.forEach((p, i) =>
@@ -168,7 +168,7 @@ export function applyState(
           date: pm?.date ?? t.date,
           id: `${t.id}~${i + 1}`,
           amount: p.amount,
-          note: p.note || t.note,
+          note: p.note || pm?.note || t.note,
           source: 'split',
           splitFrom: t.id,
         }),

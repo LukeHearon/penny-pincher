@@ -16,6 +16,7 @@ import {
   trashTxns,
   updateTxn,
 } from '../actions';
+import { splitByItems } from '../lib/quicksplit';
 import { SyncPanel, UpdatePanel } from './Sharing';
 import { binLabel } from '../lib/rules';
 import { VoiceSettingsPanel } from './Voice';
@@ -227,6 +228,8 @@ function SplitModal({ id }: { id: string }) {
     if (!src) return [];
     if (src.parts.length >= 2)
       return src.parts.map((p, i) => ({ amt: centsToInput(p.amount), binId: src.binIds[i], note: p.note ?? '' }));
+    const byItem = splitByItems(src.parent.amount, src.parent.note);
+    if (byItem) return byItem.map((p) => ({ amt: centsToInput(p.amount), binId: null, note: p.note }));
     const half = Math.round(src.parent.amount / 2);
     return [
       { amt: centsToInput(half), binId: null, note: '' },

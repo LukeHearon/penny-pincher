@@ -186,16 +186,17 @@ describe('derive', () => {
       [b.id]: { binId: TRASH },
       [c.id]: { description: 'Edited', hidden: false },
     };
-    state.splits = { [base[3].id]: [{ amount: 1000 }, { amount: base[3].amount - 1000 }] };
+    state.splits = { [base[3].id]: [{ amount: 1000, note: 'own' }, { amount: base[3].amount - 1000 }] };
+    state.meta[base[3].id] = { note: 'whole receipt' };
     state.meta[`${base[3].id}~2`] = { binId: 'home' };
     state.recurring = [{ id: 'r', description: 'Rent', amount: 150000, binId: 'home', startMonth: '2025-06', day: 31, endMonth: '2025-07' }];
     const txns = applyState(base, state);
     expect(txns.find((x) => x.id === a.id)).toMatchObject({ binId: 'groceries', note: 'hi' });
     expect(txns.find((x) => x.id === b.id)?.binId).toBe(TRASH);
     expect(txns.find((x) => x.id === c.id)).toMatchObject({ description: 'Edited', edited: true, binId: null });
-    expect(txns.filter((x) => x.splitFrom === base[3].id).map((x) => [x.amount, x.binId])).toEqual([
-      [1000, null],
-      [base[3].amount - 1000, 'home'],
+    expect(txns.filter((x) => x.splitFrom === base[3].id).map((x) => [x.amount, x.binId, x.note])).toEqual([
+      [1000, null, 'own'],
+      [base[3].amount - 1000, 'home', 'whole receipt'],
     ]);
     const rent = txns.filter((x) => x.recurringId === 'r');
     expect(rent.map((x) => x.date)).toEqual(['2025-06-30', '2025-07-31']);

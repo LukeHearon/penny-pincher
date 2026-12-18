@@ -4,6 +4,7 @@
 // up the total and nothing says "rest", the remainder becomes one more (unsorted) part.
 
 import type { Cents } from './types';
+import { parseMoney } from './money';
 
 export type SplitAmount = { kind: 'cents'; cents: Cents } | { kind: 'share'; fraction: number; text: string } | { kind: 'rest' };
 
@@ -229,4 +230,63 @@ export function amountLabel(a: SplitAmount): string {
   if (a.kind === 'rest') return 'rest';
   if (a.kind === 'cents') return `$${(a.cents / 100).toFixed(a.cents % 100 ? 2 : 0)}`;
   return a.text;
+}
+
+const PRICE = String.raw`(\d[\d,]*(?:\.\d\d?)?|\.\d\d)`;
+/** "soap 6.99", "soap $6.99", "soap: 6.99", "soap - $7" */
+const PRICE_LAST = new RegExp(String.raw`^(.*?\S)(?:\s*[:=–-]\s*\$?|\s*\$|\s+)\s*${PRICE}$`);
+/** "$7 soap", "6.99 soap". A bare whole number first is a count ("2 soaps"), not a price. */
+const PRICE_FIRST = /^(?:\$\s*(\d[\d,]*(?:\.\d\d?)?)|(\d[\d,]*\.\d\d))\s+(?:for\s+)?(.*\S)$/;
+
+/**
+ * The priced items in a note, typed by hand or written by the Amazon import: "soap 6.99, iron 9.99",
+ * "$7 soap + $10 iron", "Soldering Iron Kit $9.99, Hand Soap $16.85", or one per line. Text without a
+ * price belongs to the next item ("Nuts, bolts 4.50"). Null unless there are at least two items and
+ * nothing is left over.
+ */
+export function noteItems(note: string | undefined): { name: string; price: Cents }[] | null {
+  if (!note) return null;
+  const items: { name: string; price: Cents }[] = [];
+  let carry = '';
+  // A comma inside a number ("1,016.85") doesn't separate items.
+  for (const raw of note.split(/[;\n]|\s\+\s|,(?!\d{3}(?!\d))/)) {
+    const part = (carry ? `${carry}, ` : '') + raw.trim();
+    if (!raw.trim()) continue;
+    const last = part.match(PRICE_LAST);
+    const first = last ? null : part.match(PRICE_FIRST);
+    if (!last && !first) {
+      carry = part;
+      continue;
+    }
+    const name = last ? last[1] : first![3];
+    const price = parseMoney(last ? last[2] : (first![1] ?? first![2])) ?? 0;
+    // Two prices in one part: this isn't a list of items.
+    if (name.includes('$') || price <= 0) return null;
+    items.push({ name, price });
+    carry = '';
+  }
+  return items.length >= 2 && !carry ? items : null;
+}
+
+/**
+ * One part per priced item in the note. Tax, shipping and discounts are spread by price, and the
+ * parts add up to the total exactly. Null when the prices are nowhere near the total.
+ */
+export function splitByItems(total: Cents, note: string | undefined): { amount: Cents; note: string }[] | null {
+  const items = noteItems(note);
+  if (!items) return null;
+  const sum = items.reduce((a, i) => a + i.price, 0);
+  const ratio = total / sum;
+  if (Math.abs(ratio) < 0.5 || Math.abs(ratio) > 1.5) return null;
+  // Round the running total, so the cents always come out even.
+  let before = 0;
+  let given = 0;
+  const parts = items.map((i) => {
+    before += i.price;
+    const upTo = before === sum ? total : Math.round(before * ratio);
+    const amount = upTo - given;
+    given = upTo;
+    return { amount, note: i.name };
+  });
+  return parts.every((p) => p.amount !== 0) ? parts : null;
 }

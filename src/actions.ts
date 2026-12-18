@@ -227,7 +227,7 @@ export function splitSource(id: string): { parent: Txn; parts: SplitPart[]; binI
   const raw = getBase(st).base.find((b) => b.id === parentId) ?? st.state.manual.find((m) => m.id === parentId);
   if (!raw) return null;
   const pm = st.state.meta[parentId];
-  const parent: Txn = { ...raw, description: pm?.description ?? raw.description, amount: pm?.amount ?? raw.amount, date: pm?.date ?? raw.date };
+  const parent: Txn = { ...raw, description: pm?.description ?? raw.description, amount: pm?.amount ?? raw.amount, date: pm?.date ?? raw.date, note: pm?.note ?? raw.note };
   const parts = st.state.splits[parentId] ?? [];
   const binIds = parts.map((_, i) => st.state.meta[`${parentId}~${i + 1}`]?.binId ?? null);
   return { parent, parts, binIds };

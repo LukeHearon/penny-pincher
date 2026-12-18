@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseSpokenSplit, parseTypedSplit, resolveSplit, type SplitSpec } from '../src/lib/quicksplit';
+import { noteItems, parseSpokenSplit, parseTypedSplit, resolveSplit, splitByItems, type SplitSpec } from '../src/lib/quicksplit';
 
 const spoken = (t: string) => parseSpokenSplit(t)?.specs.map((s) => [s.amount.kind === 'cents' ? s.amount.cents : s.amount.kind === 'share' ? +s.amount.fraction.toFixed(4) : 'rest', s.bin]);
 
@@ -65,5 +65,25 @@ describe('resolveSplit', () => {
   it('refuses parts that add up to too much, or one part', () => {
     expect(amounts(1000, '8, 5')).toMatch(/more than 10.00/);
     expect(amounts(1000, '10')).toMatch(/two parts/);
+  });
+});
+
+describe('split by the items in a note', () => {
+  it('reads priced items, commas in names and prices included', () => {
+    expect(noteItems('Soldering Iron Kit $9.99, Nuts, Bolts $1,016.85')).toEqual([{ name: 'Soldering Iron Kit', price: 999 }, { name: 'Nuts, Bolts', price: 101685 }]);
+    const soapAndIron = [{ name: 'soap', price: 699 }, { name: 'iron', price: 1000 }];
+    for (const n of ['soap 6.99, iron 10', 'soap 6.99,iron 10', 'soap $6.99 + iron $10', 'soap: 6.99; iron - 10', '$6.99 soap, $10 for iron', 'soap 6.99\niron 10.00', 'soap $6.99, iron $10,']) expect(noteItems(n)).toEqual(soapAndIron);
+    expect(splitByItems(756, 'soap 5, iron 2')).toEqual([{ amount: 540, note: 'soap' }, { amount: 216, note: 'iron' }]);
+    expect(noteItems('2 soaps 8, 12-pack batteries 9.5')).toEqual([{ name: '2 soaps', price: 800 }, { name: '12-pack batteries', price: 950 }]);
+    for (const n of [undefined, '2 soaps, 3 sponges', 'Hand soap', 'Hand soap $4', 'Soap $4, for Sam', 'Owes $5 and $6, rest $7']) expect(noteItems(n)).toBeNull();
+  });
+  it('shares out the tax and always adds up', () => {
+    const note = 'A $6.99, B $4.99, C $16.85, D $9.99, E $9.99, F $16.99';
+    const parts = splitByItems(7107, note)!;
+    expect(parts.map((p) => p.note)).toEqual(['A', 'B', 'C', 'D', 'E', 'F']);
+    expect(parts.reduce((a, p) => a + p.amount, 0)).toBe(7107);
+    expect(parts[0].amount).toBe(755);
+    expect(splitByItems(-7107, note)!.reduce((a, p) => a + p.amount, 0)).toBe(-7107);
+    expect(splitByItems(20000, note)).toBeNull();
   });
 });
