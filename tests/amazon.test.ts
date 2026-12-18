@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeReceipts, itemsFor, matchCharges, needsName, oldestLoaded, parseCharges, parseOrder, shortName, type RawOrder } from '../src/lib/amazon';
+import { describeReceipts, itemsFor, itemsNote, matchCharges, needsName, noteLines, oldestLoaded, parseCharges, parseOrder, shortName, type RawOrder } from '../src/lib/amazon';
 import type { Txn } from '../src/lib/types';
 
 const txn = (id: string, date: string, amount: number, extra: Partial<Txn> = {}): Txn => ({ id, date, amount, description: `AMAZON MKTPL*${id}`, source: 'import', ...extra });
@@ -67,6 +67,13 @@ describe('orders', () => {
     expect(names(1834)).toEqual([['Cejiuga Soap Dispenser', 'Soldering Iron Kit']]);
     expect(names(755)).toEqual([['Cejiuga Soap Dispenser']]);
     expect(names(-1079)).toEqual([['Soldering Iron Kit']]);
+  });
+  it('lists every item with its price, and a single item by name', () => {
+    const { items } = parseOrder(twoPackages);
+    expect(itemsNote(items)).toBe('Cejiuga Soap Dispenser $6.99, Soldering Iron Kit $9.99, Botanicals Liquid Dish Soap $18.99');
+    expect(noteLines(itemsNote(items)).split('\n')).toEqual(['Cejiuga Soap Dispenser $6.99', 'Soldering Iron Kit $9.99', 'Botanicals Liquid Dish Soap $18.99']);
+    expect(itemsNote(items.slice(0, 1))).toBe('Cejiuga Soap Dispenser');
+    expect(itemsNote([items[0], items[0]])).toBe('Cejiuga Soap Dispenser');
   });
   it('offers every item when nothing adds up, and skips orders it could not read', () => {
     const t = txn('x', '2026-12-14', 500);

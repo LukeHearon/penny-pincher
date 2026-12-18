@@ -4,7 +4,7 @@
 // It only describes receipts that exist. A charge without a receipt is ignored.
 import { TRASH, type Cents, type Txn } from './types';
 import { parseDate } from './dates';
-import { parseMoney } from './money';
+import { money, parseMoney } from './money';
 
 /** One line of Amazon's Transactions page. A cost is positive, a refund negative (as in Txn). */
 export interface AmazonCharge {
@@ -157,10 +157,19 @@ export function parseOrder(raw: RawOrder): AmazonOrder {
 
 const MAX_OPTIONS = 6;
 
-function label(items: AmazonItem[]): string {
-  const names = [...new Set(items.map((i) => i.name))];
-  return names.length > 3 ? `${names.slice(0, 2).join(', ')} +${names.length - 2} more` : names.join(', ');
+/** The note: the item's name, or every item with its price before tax (the card clips it, its tooltip doesn't). */
+export function itemsNote(items: AmazonItem[]): string {
+  const costs = new Map<string, Cents>();
+  for (const i of items) costs.set(i.name, (costs.get(i.name) ?? 0) + i.cost);
+  if (costs.size === 1) return items[0].name;
+  return [...costs].map(([name, cost]) => `${name} ${money(cost)}`).join(', ');
 }
+
+/** About how much of a note the two lines on a receipt card hold. */
+export const NOTE_FITS = 40;
+
+/** A long note for reading: priced items one per line. */
+export const noteLines = (note: string) => note.replace(/(\$[\d,]+(?:\.\d\d)?), /g, '$1\n');
 
 /** The sets of items that a charge could have paid for: one when it is clear, several when it isn't. */
 export function itemsFor(order: AmazonOrder, amount: Cents): AmazonItem[][] {
@@ -202,7 +211,7 @@ export function describeReceipts(matches: ChargeMatch[], orders: AmazonOrder[]):
     const unsure = !sets.length;
     // Nothing adds up (a coupon on one item, say): offer the order's items one by one.
     if (unsure) sets = found.flatMap((o) => o.items.map((i) => [i]));
-    const options = [...new Set(sets.map(label))].filter(Boolean);
+    const options = [...new Set(sets.map(itemsNote))].filter(Boolean);
     return options.length ? [{ txn, options: options.slice(0, unsure ? 12 : MAX_OPTIONS) }] : [];
   });
 }

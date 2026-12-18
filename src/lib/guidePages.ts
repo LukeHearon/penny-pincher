@@ -92,7 +92,7 @@ export const GUIDE: Part[] = [
           },
           {
             kind: 'p',
-            text: 'The app finds the order behind each receipt by its amount and date, and works out which items that charge paid for. It writes them on the receipt as a note, for example “Gel Hand Soap Refill”. When more than one set of items fits, it asks you to pick. You can undo all of it with `⌘Z`.',
+            text: 'The app finds the order behind each receipt by its amount and date, and works out which items that charge paid for. It writes them on the receipt as a note, for example “Gel Hand Soap Refill”. If the charge paid for several items, the note lists each one with its price before tax. The receipt shows the first two lines; hover over it to read the rest. When more than one set of items fits, it asks you to pick. You can undo all of it with `⌘Z`.',
           },
           {
             kind: 'p',

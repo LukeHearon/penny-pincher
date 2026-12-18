@@ -1,3 +1,4 @@
+import { NOTE_FITS, noteLines } from '../lib/amazon';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { Suggestion, Txn } from '../lib/types';
 import { openMenu } from './overlays';
@@ -144,6 +145,7 @@ export function Hand({
             key={it.id}
             {...shared}
             kind="receipt"
+            tip={t.note && t.note.length > NOTE_FITS ? noteLines(t.note) : undefined}
             active={raised}
             onPointerDown={(e) =>
               beginDrag(e, {
