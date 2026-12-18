@@ -88,7 +88,7 @@ export const GUIDE: Part[] = [
         blocks: [
           {
             kind: 'p',
-            text: 'Amazon charges your card once per shipment, so one order can become several receipts that all say “AMAZON MKTPL”. The desktop app can look up what each one was for. Click [Name Amazon receipts…](amazon) on the [Statements tab](tab-statements), choose how far back to go, and sign in to Amazon in the window that opens.',
+            text: 'Amazon charges your card once per shipment, so one order can become several receipts that all say “AMAZON MKTPL”. The desktop app can look up what each one was for. Click [Name Amazon receipts…](amazon) on the [Statements tab](tab-statements), choose how far back to go, and sign in to Amazon in the window that opens. It scrolls back through your Amazon charges by itself, and tells you if Amazon’s list stopped before your oldest receipt.',
           },
           {
             kind: 'p',

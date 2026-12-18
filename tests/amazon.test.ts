@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeReceipts, itemsFor, matchCharges, needsName, parseCharges, parseOrder, shortName, type RawOrder } from '../src/lib/amazon';
+import { describeReceipts, itemsFor, matchCharges, needsName, oldestLoaded, parseCharges, parseOrder, shortName, type RawOrder } from '../src/lib/amazon';
 import type { Txn } from '../src/lib/types';
 
 const txn = (id: string, date: string, amount: number, extra: Partial<Txn> = {}): Txn => ({ id, date, amount, description: `AMAZON MKTPL*${id}`, source: 'import', ...extra });
@@ -27,6 +27,10 @@ describe('charges', () => {
       { date: '2026-12-14', orderId: A, amount: 863 },
       { date: '2026-10-03', orderId: B, amount: -101289 },
     ]);
+  });
+  it('knows how far back the page was loaded', () => {
+    expect(oldestLoaded(lines)).toBe('2026-10-03');
+    expect(oldestLoaded(['View'])).toBeNull();
   });
   it('pairs by amount and nearest date, each charge once', () => {
     const charges = [{ date: '2026-12-13', orderId: A, amount: 863 }, { date: '2026-10-02', orderId: B, amount: 863 }];

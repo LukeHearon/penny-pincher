@@ -49,6 +49,13 @@ const dayNumber = (iso: string) => Date.parse(`${iso}T00:00:00Z`) / 86400000;
 /** `n` days before a date. */
 export const daysBefore = (iso: string, n: number) => new Date((dayNumber(iso) - n) * 86400000).toISOString().slice(0, 10);
 
+const toISO = (l: string) => parseDate(l) ?? new Date(`${l.replace('.', '')} UTC`).toISOString().slice(0, 10);
+
+/** The oldest date the Transactions page had loaded. Receipts before it could not be looked up. */
+export function oldestLoaded(lines: string[]): string | null {
+  return lines.filter((l) => DATE.test(l)).map(toISO).sort()[0] ?? null;
+}
+
 /** The charges in the Transactions page's texts: date, shop, card, order number(s), amount, status. */
 export function parseCharges(lines: string[]): AmazonCharge[] {
   const out: AmazonCharge[] = [];
@@ -57,7 +64,7 @@ export function parseCharges(lines: string[]): AmazonCharge[] {
   let gift = false;
   for (const l of lines) {
     if (DATE.test(l)) {
-      date = parseDate(l) ?? new Date(`${l.replace('.', '')} UTC`).toISOString().slice(0, 10);
+      date = toISO(l);
       ids = [];
       gift = false;
       continue;

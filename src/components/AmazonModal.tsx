@@ -4,14 +4,14 @@ import { getTxns } from '../derived';
 import { describeTxns } from '../actions';
 import { addMonths, monthLabel, shortDate } from '../lib/dates';
 import { money } from '../lib/money';
-import { DATE_SLACK, daysBefore, describeReceipts, matchCharges, needsName, parseCharges, parseOrder, type Described } from '../lib/amazon';
+import { DATE_SLACK, daysBefore, describeReceipts, matchCharges, needsName, oldestLoaded, parseCharges, parseOrder, type Described } from '../lib/amazon';
 import { closeAmazon, openAmazon, readCharges, readOrders, waitForTransactions } from '../amazon/window';
 
 type Step =
   | { kind: 'start' }
   | { kind: 'busy'; text: string }
   | { kind: 'failed'; text: string }
-  | { kind: 'done'; named: number; missing: number; unsure: Described[] };
+  | { kind: 'done'; named: number; missing: number; unreached: number; loadedTo: string; unsure: Described[] };
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
@@ -59,7 +59,11 @@ export function AmazonModal() {
       const described = describeReceipts(matches, orders.map(parseOrder));
       ctl.signal.throwIfAborted();
       const named = describeTxns(Object.fromEntries(described.filter((d) => d.options.length === 1).map((d) => [d.txn.id, d.options[0]])));
-      setStep({ kind: 'done', named, missing: chosen.length - described.length, unsure: described.filter((d) => d.options.length > 1) });
+      // Amazon's list can end or stop loading early: those receipts weren't checked, which is not the same as not found.
+      const loadedTo = oldestLoaded(lines) ?? '';
+      const done = new Set(described.map((d) => d.txn.id));
+      const unreached = chosen.filter((t) => t.date < loadedTo && !done.has(t.id)).length;
+      setStep({ kind: 'done', named, missing: chosen.length - described.length - unreached, unreached, loadedTo, unsure: described.filter((d) => d.options.length > 1) });
     } catch (e) {
       if (!ctl.signal.aborted) setStep({ kind: 'failed', text: e instanceof Error ? e.message : String(e) });
     } finally {
@@ -105,6 +109,11 @@ export function AmazonModal() {
             {step.named ? `Named ${plural(step.named, 'receipt')}.` : 'No receipts were named.'}
             {step.missing > 0 && ` ${plural(step.missing, 'receipt')} had no matching order in this Amazon account.`}
           </p>
+          {step.unreached > 0 && (
+            <p className="warn">
+              Amazon’s list stopped at {shortDate(step.loadedTo)}, {step.loadedTo.slice(0, 4)}, so {plural(step.unreached, 'older receipt')} could not be checked. Run it again to retry.
+            </p>
+          )}
           {step.unsure.length > 0 && (
             <>
               <p className="muted">These could be more than one thing. Pick one, or leave it blank.</p>
