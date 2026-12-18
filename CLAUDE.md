@@ -55,6 +55,8 @@ One commit per cohesive change, each passing `npm run check`. You may commit to 
   page or heading that doesn't exist; a new target outside the header also needs its tab in `TARGET_VIEW`.
 - `src/components/`: UI. Visuals: `drag.ts`, `fx.ts`, `paper.ts`, `pile.ts`, `sport.ts`, `scene/` (see below).
   The closet in the wall (`BinCloset` in `Room.tsx`) holds the spare bin and the bins put away (`archived`).
+- `src/amazon/`, `src/lib/amazon.ts`: item names for Amazon receipts, read in a separate window of the desktop app. It only writes
+  notes on existing receipts; it must never add transactions.
 - `voice/`, `server/voice.mjs`, `src/lib/voice.ts`, `src/voice.ts`: voice sorting.
 - `launcher/`: the Tools-launcher config (gitignored, kept locally). The launcher reads only the gitignored `.tool/`, so copy it there to list the app.
 

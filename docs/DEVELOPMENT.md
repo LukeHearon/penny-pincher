@@ -98,6 +98,10 @@ Code map:
   builds the totes, the can, the closet and the balls, `renderer.ts` draws every bin on one canvas behind the board.
   The closet in the wall (`BinCloset` in `Room.tsx`) is drawn front-on with `aimFlat`; a tote taken out of it
   is `CarriedTote.tsx`
+- `src/amazon/`, `src/lib/amazon.ts`: naming Amazon receipts (desktop app only). `window.ts` drives a second window that
+  shows Amazon's site, `reader.js` runs inside that page and only reads, and `lib/amazon.ts` matches charges to receipts.
+  The Amazon window has no Tauri capability, so Amazon's pages can't call the app's commands. Keep it that way, and never
+  pass budget data into that window.
 - `src/components/`: the UI
 - `src/lib/guide.ts`, `src/lib/guidePages.ts`, `src/components/guide/`: the in-app guide. A guide link
   outlines every element with a matching `data-help-target`; `tests/guide.test.ts` checks the links.

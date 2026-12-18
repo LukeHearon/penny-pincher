@@ -741,6 +741,13 @@ export function setNote(id: string, note: string) {
   updateTxn(id, { note });
 }
 
+/** Write notes on several receipts at once. A receipt that is gone or already has a note is left alone. */
+export function describeTxns(notes: Record<string, string>): number {
+  const ids = getTxns().filter((t) => notes[t.id] && !t.note).map((t) => t.id);
+  if (ids.length) commit(`describe ${ids.length} receipt${ids.length === 1 ? '' : 's'}`, (st) => setMeta(st, ids, (m, id) => ({ ...m, note: notes[id] })));
+  return ids.length;
+}
+
 // ---------------------------------------------------------------------------
 // Sticky notes (WallNote): stuck on the wall, or thrown into a bin or the trash for a month.
 // ---------------------------------------------------------------------------

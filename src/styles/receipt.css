@@ -129,9 +129,10 @@
   font-size: 10.5px;
   line-height: 13px;
   font-style: italic;
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 .rc-stamp {
   align-self: center;

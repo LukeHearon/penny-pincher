@@ -1,0 +1,160 @@
+import { useEffect, useRef, useState } from 'react';
+import { closeModal, useStore } from '../store';
+import { getTxns } from '../derived';
+import { describeTxns } from '../actions';
+import { addMonths, monthLabel, shortDate } from '../lib/dates';
+import { money } from '../lib/money';
+import { DATE_SLACK, daysBefore, describeReceipts, matchCharges, needsName, parseCharges, parseOrder, type Described } from '../lib/amazon';
+import { closeAmazon, openAmazon, readCharges, readOrders, waitForTransactions } from '../amazon/window';
+
+type Step =
+  | { kind: 'start' }
+  | { kind: 'busy'; text: string }
+  | { kind: 'failed'; text: string }
+  | { kind: 'done'; named: number; missing: number; unsure: Described[] };
+
+const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
+
+/** Names Amazon receipts from the user's own Amazon orders (desktop app only). Never adds transactions. */
+export function AmazonModal() {
+  const month = useStore((s) => s.ui.month);
+  const [receipts] = useState(() => getTxns().filter(needsName));
+  const [range, setRange] = useState<'month' | 'quarter' | 'all'>('month');
+  const [step, setStep] = useState<Step>({ kind: 'start' });
+  const [picks, setPicks] = useState<Record<string, string>>({});
+  const abort = useRef<AbortController | null>(null);
+
+  useEffect(
+    () => () => {
+      if (!abort.current) return;
+      abort.current.abort();
+      void closeAmazon();
+    },
+    [],
+  );
+
+  const inRange = (r: typeof range) => {
+    const from = r === 'all' ? '' : `${r === 'month' ? month : addMonths(month, -2)}-01`;
+    const to = `${month}-31`;
+    return receipts.filter((t) => r === 'all' || (t.date >= from && t.date <= to));
+  };
+  const chosen = inRange(range);
+
+  const start = async () => {
+    const ctl = new AbortController();
+    abort.current = ctl;
+    const busy = (text: string) => !ctl.signal.aborted && setStep({ kind: 'busy', text });
+    try {
+      busy('Sign in to Amazon in the window that opened. Reading starts by itself.');
+      await openAmazon();
+      await waitForTransactions(ctl.signal);
+      const oldest = chosen.reduce((a, t) => (t.date < a ? t.date : a), chosen[0].date);
+      busy('Reading your Amazon charges…');
+      const lines = await readCharges(daysBefore(oldest, DATE_SLACK), ctl.signal, (p) => busy(`Reading your Amazon charges${p ? `, back to ${p}` : ''}…`));
+      const charges = parseCharges(lines);
+      if (!charges.length) throw new Error('No charges found on the Amazon page. Amazon may have changed it.');
+      const matches = matchCharges(chosen, charges);
+      const ids = [...new Set(matches.flatMap((m) => m.orderIds))];
+      const orders = ids.length ? await readOrders(ids, ctl.signal, (p) => busy(`Reading orders${p ? `: ${p}` : ''}…`)) : [];
+      const described = describeReceipts(matches, orders.map(parseOrder));
+      ctl.signal.throwIfAborted();
+      const named = describeTxns(Object.fromEntries(described.filter((d) => d.options.length === 1).map((d) => [d.txn.id, d.options[0]])));
+      setStep({ kind: 'done', named, missing: chosen.length - described.length, unsure: described.filter((d) => d.options.length > 1) });
+    } catch (e) {
+      if (!ctl.signal.aborted) setStep({ kind: 'failed', text: e instanceof Error ? e.message : String(e) });
+    } finally {
+      if (abort.current === ctl) {
+        abort.current = null;
+        void closeAmazon();
+      }
+    }
+  };
+
+  const picked = Object.values(picks).filter(Boolean).length;
+  return (
+    <div className="modal amazon-modal">
+      <div className="modal-head">
+        <h2>Name Amazon receipts</h2>
+        <button className="icon-btn" onClick={closeModal} aria-label="Close">
+          ×
+        </button>
+      </div>
+
+      {step.kind === 'start' && (
+        <>
+          <p>Amazon opens in its own window, and you sign in there. Penny Pincher finds the order behind each Amazon receipt and writes the items on it as a note. It never adds transactions or changes a note you wrote.</p>
+          <label className="field">
+            <span>Receipts without a note</span>
+            <select value={range} onChange={(e) => setRange(e.target.value as typeof range)}>
+              <option value="month">
+                {monthLabel(month)} ({inRange('month').length})
+              </option>
+              <option value="quarter">
+                {monthLabel(addMonths(month, -2), 'short')} – {monthLabel(month, 'short')} ({inRange('quarter').length})
+              </option>
+              <option value="all">All ({receipts.length})</option>
+            </select>
+          </label>
+        </>
+      )}
+      {step.kind === 'busy' && <p role="status">{step.text}</p>}
+      {step.kind === 'failed' && <p className="warn">{step.text}</p>}
+      {step.kind === 'done' && (
+        <>
+          <p role="status">
+            {step.named ? `Named ${plural(step.named, 'receipt')}.` : 'No receipts were named.'}
+            {step.missing > 0 && ` ${plural(step.missing, 'receipt')} had no matching order in this Amazon account.`}
+          </p>
+          {step.unsure.length > 0 && (
+            <>
+              <p className="muted">These could be more than one thing. Pick one, or leave it blank.</p>
+              <div className="amazon-unsure">
+                {step.unsure.map(({ txn, options }) => (
+                  <label key={txn.id}>
+                    <span className="muted">{shortDate(txn.date)}</span>
+                    <span className="mono">{money(txn.amount)}</span>
+                    <select value={picks[txn.id] ?? ''} onChange={(e) => setPicks({ ...picks, [txn.id]: e.target.value })}>
+                      <option value="">Not sure</option>
+                      {options.map((o) => (
+                        <option key={o}>{o}</option>
+                      ))}
+                    </select>
+                  </label>
+                ))}
+              </div>
+            </>
+          )}
+        </>
+      )}
+
+      <div className="modal-foot">
+        <span className="grow" />
+        {step.kind === 'done' && !picked ? (
+          <button className="btn primary" onClick={closeModal}>
+            Done
+          </button>
+        ) : (
+          <button className="btn" onClick={closeModal}>
+            Cancel
+          </button>
+        )}
+        {(step.kind === 'start' || step.kind === 'failed') && (
+          <button className="btn primary" disabled={!chosen.length} onClick={() => void start()}>
+            {step.kind === 'failed' ? 'Try again' : 'Open Amazon'}
+          </button>
+        )}
+        {step.kind === 'done' && picked > 0 && (
+          <button
+            className="btn primary"
+            onClick={() => {
+              describeTxns(picks);
+              closeModal();
+            }}
+          >
+            Name {plural(picked, 'receipt')}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}

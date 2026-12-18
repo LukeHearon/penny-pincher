@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Core events and window control. The main window closes itself after it saves (src/budgets.ts). Everything else is an app command in src/lib.rs.",
-  "windows": ["*"],
+  "description": "Core events and window control. The main window closes itself after it saves (src/budgets.ts). Everything else is an app command in src/lib.rs. Only the main window: the Amazon window shows a website and must not get any.",
+  "windows": ["main"],
   "permissions": ["core:default", "core:window:allow-destroy"]
 }

@@ -81,6 +81,29 @@ export const GUIDE: Part[] = [
           },
         ],
       },
+      {
+        id: 'amazon',
+        title: 'Naming Amazon receipts',
+        target: 'amazon',
+        blocks: [
+          {
+            kind: 'p',
+            text: 'Amazon charges your card once per shipment, so one order can become several receipts that all say “AMAZON MKTPL”. The desktop app can look up what each one was for. Click [Name Amazon receipts…](amazon) on the [Statements tab](tab-statements), choose how far back to go, and sign in to Amazon in the window that opens.',
+          },
+          {
+            kind: 'p',
+            text: 'The app finds the order behind each receipt by its amount and date, and works out which items that charge paid for. It writes them on the receipt as a note, for example “Gel Hand Soap Refill”. When more than one set of items fits, it asks you to pick. You can undo all of it with `⌘Z`.',
+          },
+          {
+            kind: 'p',
+            text: 'It only writes notes on receipts you already imported. It never adds a transaction, and it leaves receipts alone that already have a note. Receipts from another Amazon account are skipped: run it again and sign in to that account.',
+          },
+          {
+            kind: 'note',
+            text: 'You sign in on Amazon’s own page. Penny Pincher does not read or save your password, and it only reads your charges and orders. If Amazon changes its pages, this can stop working until the app is updated.',
+          },
+        ],
+      },
     ],
   },
   {

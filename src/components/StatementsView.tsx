@@ -9,6 +9,7 @@ import { monthLabel } from '../lib/dates';
 import { removeStatement, statementRemovalImpact, refreshStatements, deleteFormat, setFileFormat, addCard } from '../actions';
 import { budgetDir } from '../budgets';
 import { ask } from '../lib/dialogs';
+import { isApp } from '../lib/backend';
 
 export const span = (months: string[]) =>
   months.length === 0 ? '' : months.length === 1 ? monthLabel(months[0], 'short') : `${monthLabel(months[0], 'short')} – ${monthLabel(months[months.length - 1], 'short')}`;
@@ -64,6 +65,11 @@ export function StatementsView() {
         </span>
         <span className="grow" />
         <input className="search" placeholder="Search files, cards, formats" value={query} onChange={(e) => setQuery(e.target.value)} />
+        {isApp() && (
+          <button className="btn" data-help-target="amazon" data-tip="Write what you bought on your Amazon receipts" onClick={() => openModal({ kind: 'amazon' })}>
+            Name Amazon receipts…
+          </button>
+        )}
         {onDisk && (
           <button className="btn" onClick={() => void refreshStatements(false)}>
             Rescan

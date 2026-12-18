@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useStore, closeModal, openModal, setView } from '../store';
 import { binLive } from '../lib/budget';
 import { ImportModal } from './ImportModal';
+import { AmazonModal } from './AmazonModal';
 import { CASH, TRASH } from '../lib/types';
 import { getBase, getTxns, useDerived } from '../derived';
 import { centsToInput, money, parseMoney } from '../lib/money';
@@ -38,6 +39,9 @@ export function ModalHost() {
       break;
     case 'data':
       body = <DataModal />;
+      break;
+    case 'amazon':
+      body = <AmazonModal />;
       break;
     case 'statement':
       body = <StatementModal file={modal.file} highlight={modal.highlight} />;

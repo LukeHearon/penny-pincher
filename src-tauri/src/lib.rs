@@ -7,7 +7,9 @@ use serde_json::{Map, Value};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::time::UNIX_EPOCH;
-use tauri::{AppHandle, Manager};
+use std::sync::mpsc;
+use std::time::Duration;
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_updater::UpdaterExt;
 
@@ -220,6 +222,54 @@ async fn update_install(app: AppHandle) -> Res<()> {
     app.restart();
 }
 
+// ---------------------------------------------------------------------------
+// The Amazon window (src/amazon/window.ts). It shows Amazon's own site and has no capability, so
+// Amazon's pages can't call any command here. The main window reads it by running scripts in it.
+// ---------------------------------------------------------------------------
+
+const AMAZON: &str = "amazon";
+const AMAZON_URL: &str = "https://www.amazon.com/cpe/yourpayments/transactions";
+
+#[tauri::command]
+async fn amazon_open(app: AppHandle) -> Res<()> {
+    let url: tauri::Url = AMAZON_URL.parse().map_err(err)?;
+    if let Some(w) = app.get_webview_window(AMAZON) {
+        w.navigate(url).map_err(err)?;
+        return w.set_focus().map_err(err);
+    }
+    WebviewWindowBuilder::new(&app, AMAZON, WebviewUrl::External(url))
+        .title("Amazon")
+        .inner_size(1000.0, 800.0)
+        .build()
+        .map_err(err)?;
+    Ok(())
+}
+
+/// Runs a script in the Amazon window and returns its value as JSON. None while the window shows
+/// another site or is between pages; an error once it is closed.
+#[tauri::command]
+async fn amazon_eval(app: AppHandle, script: String) -> Res<Option<String>> {
+    let w = app.get_webview_window(AMAZON).ok_or("The Amazon window was closed")?;
+    let url = w.url().map_err(err)?;
+    if url.scheme() != "https" || url.host_str() != Some("www.amazon.com") {
+        return Ok(None);
+    }
+    let (tx, rx) = mpsc::channel();
+    w.eval_with_callback(script, move |v| {
+        let _ = tx.send(v);
+    })
+    .map_err(err)?;
+    Ok(rx.recv_timeout(Duration::from_secs(10)).ok())
+}
+
+#[tauri::command]
+async fn amazon_close(app: AppHandle) -> Res<()> {
+    match app.get_webview_window(AMAZON) {
+        Some(w) => w.destroy().map_err(err),
+        None => Ok(()),
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -238,7 +288,10 @@ pub fn run() {
             message_dialog,
             save_file,
             update_check,
-            update_install
+            update_install,
+            amazon_open,
+            amazon_eval,
+            amazon_close
         ])
         .run(tauri::generate_context!())
         .expect("error while running Penny Pincher");

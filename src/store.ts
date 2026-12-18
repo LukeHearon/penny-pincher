@@ -12,6 +12,7 @@ export type Modal =
   | { kind: 'txn'; id?: string }
   | { kind: 'split'; id: string }
   | { kind: 'data' }
+  | { kind: 'amazon' }
   | { kind: 'statement'; file: string; highlight?: string }
   | { kind: 'bin'; binId: string };
 
