@@ -10,6 +10,7 @@ import { beginDrag, useDrag } from '../drag';
 import { addBin, addRecurring, addTxn, deleteNote, noteToWall, setNote, unfile } from '../actions';
 import type { WallNote } from '../lib/types';
 import { CardFace, PeekAmount } from './CardFace';
+import { CARD_H } from '../lib/hand';
 import { txnMenu } from './menus';
 import { toast, undo } from '../store';
 import { boardApi } from './Board';
@@ -120,7 +121,7 @@ function PeekRow({ t, colorOf, onNote }: { t: Txn; colorOf: (binId: string | nul
   const sheetRef = useRef<HTMLDivElement>(null);
   const [shift, setShift] = useState(0);
   // Where the strip starts in the receipt (centered on the name line), and how tall the receipt is.
-  const [geo, setGeo] = useState({ top: 9, h: 264 });
+  const [geo, setGeo] = useState({ top: 9, h: CARD_H });
 
   useLayoutEffect(() => {
     const paper = sheetRef.current?.querySelector<HTMLElement>('.rc-paper');

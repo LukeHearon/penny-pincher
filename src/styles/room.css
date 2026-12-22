@@ -13,7 +13,7 @@
   --ink: #2b2620;
   --ink-dim: #7d7464;
   position: relative;
-  grid-template-rows: var(--wall-h) minmax(0, 1fr) 300px;
+  grid-template-rows: var(--wall-h) minmax(0, 1fr) 320px;
 }
 
 /* ---------------------------------------------------------------- the room */

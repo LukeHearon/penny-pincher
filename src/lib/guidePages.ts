@@ -252,7 +252,8 @@ export const GUIDE: Part[] = [
             kind: 'ul',
             items: [
               '**Edit**: double-click a receipt, or press `E`. You can change the description, amount and date. The statement file does not change. **View in statement** opens the statement file it came from, with its row highlighted.',
-              '**Notes, splits, more**: right-click any receipt or row.',
+              '**Write a note**: click the [space under the total](card-note) on the selected receipt and write. Press `Enter` or click away to keep it, `Shift+Enter` for a new line, `Esc` to leave it as it was. You can still drag the receipt from there.',
+              '**Splits, more**: right-click any receipt or row.',
               '**Add a transaction**: the **+** on a [bin](bin), or the **+** at the top right of its open list of transactions, adds one there. [+](new-txn) in the header, or `N`, adds one anywhere.',
               '**Money in**: start the amount with a plus sign, for example `+50` for a gift, a sale or a refund. A plain number is a cost. Money in that belongs to no bin goes to _Extra cash_.',
               '**Undo and redo**: `⌘Z` and `⇧⌘Z`. Every change to the budget can be undone, also one made from this guide. Settings, such as sport mode, are not part of undo.',

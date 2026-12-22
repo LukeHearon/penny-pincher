@@ -6,7 +6,8 @@ import { noteMenu } from './menus';
 import { CardFace, NoteFace } from './CardFace';
 import { beginDrag, deckEl, handEl, QUEUE, useDrag } from '../drag';
 import { cardEl, rectOf } from '../fx';
-import { focusTxn, skipTxn, splitTxn } from '../actions';
+import { focusTxn, setNote, skipTxn, splitTxn } from '../actions';
+import { getTxns } from '../derived';
 import { splitByItems } from '../lib/quicksplit';
 import { money } from '../lib/money';
 import { binLabel } from '../lib/rules';
@@ -47,6 +48,8 @@ export function Hand({
   const notes = useStore((s) => s.state.notes);
   const flying = useSport((s) => s.flying);
   const items = useMemo(() => handItems(queue, notes, flying), [queue, notes, flying]);
+  // The receipt whose note is being written, in place.
+  const [writing, setWriting] = useState<string | null>(null);
   const dragId = useDrag((s) => s.session?.txn.id);
   const dropHere = useDrag((s) => s.target === QUEUE);
 
@@ -111,7 +114,8 @@ export function Hand({
           raised,
           hidden: dragId === it.id,
           style,
-          onHover: () => !dragId && !raised && focusTxn(it.id),
+          // While a note is being written, passing over another card doesn't take the receipt away.
+          onHover: () => !dragId && !raised && !writing && focusTxn(it.id),
         };
         if (it.kind === 'note') {
           const nt = it.note;
@@ -147,19 +151,26 @@ export function Hand({
             key={it.id}
             {...shared}
             kind="receipt"
-            tip={t.note && t.note.length > NOTE_FITS ? noteLines(t.note) : undefined}
+            tip={t.note && writing !== t.id && t.note.length > NOTE_FITS ? noteLines(t.note) : undefined}
             active={raised}
-            onPointerDown={(e) =>
+            onPointerDown={(e) => {
+              // Pressing the paper puts the pencil down first, so the receipt leaves with what was just written.
+              if (writing) (document.activeElement as HTMLElement | null)?.blur();
+              // The note is part of the paper: a click writes on it, a drag from it moves the receipt.
+              const onNote = raised && writing !== t.id && !!(e.target as HTMLElement).closest('.rc-note');
               beginDrag(e, {
-                txn: t,
+                txn: getTxns().find((x) => x.id === t.id) ?? t,
                 origin: 'hand',
                 variant: 'card',
                 color: colorOf,
-                onClick: () => focusTxn(t.id),
+                onClick: () => {
+                  focusTxn(t.id);
+                  if (onNote) setWriting(t.id);
+                },
                 onStart: () => focusTxn(t.id),
                 onDeck: () => skipTxn(t.id, nextReceipt(i)),
-              })
-            }
+              });
+            }}
             onDoubleClick={() => onEdit(t)}
             onContextMenu={(e) => {
               focusTxn(t.id);
@@ -188,7 +199,14 @@ export function Hand({
               )
             }
           >
-            <CardFace t={t} suggestion={s} suggestionColor={s ? colorOf(s.binId) : undefined} suggestionName={s ? binLabel(s.binId, bins) : undefined} active={raised} />
+            <CardFace t={t} suggestion={s} suggestionColor={s ? colorOf(s.binId) : undefined} suggestionName={s ? binLabel(s.binId, bins) : undefined} active={raised} onNote={
+              writing === t.id
+                ? (text) => {
+                    setWriting(null);
+                    if (text !== null) setNote(t.id, text);
+                  }
+                : undefined
+            } />
           </HandSlot>
         );
       })}

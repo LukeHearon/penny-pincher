@@ -622,7 +622,7 @@ kbd {
 .sort-view {
   height: 100%;
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) 300px;
+  grid-template-rows: auto minmax(0, 1fr) 320px;
 }
 
 .scoreboard {
@@ -2694,7 +2694,7 @@ body.is-dragging .new-bin {
 
 @media (max-height: 760px) {
   .sort-view {
-    grid-template-rows: auto minmax(0, 1fr) 290px;
+    grid-template-rows: auto minmax(0, 1fr) 310px;
   }
   .bin {
     height: 96px;

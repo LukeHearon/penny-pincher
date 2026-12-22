@@ -1,18 +1,22 @@
 /**
  * The printed receipt drawn on a canvas, to be folded up by the crumple mesh. It follows the
- * receipt in CardFace (src/styles/receipt.css): 168 × 264, thermal paper, monospace ink.
+ * receipt in CardFace (src/styles/receipt.css): 168 × 288, thermal paper, monospace ink, and the
+ * note in pencil.
  */
 import { vendorOf, effectiveCategory } from './rules';
 import { weekdayOrdinal } from './dates';
 import type { Txn } from './types';
 
 export const RW = 168;
-export const RH = 264;
+export const RH = 288;
 const SCALE = 2;
 const INK = 'rgba(43,42,46,0.88)';
 const FONT = "ui-monospace, 'SF Mono', Menlo, monospace";
+/** As --note-font and --pencil in CSS. */
+const PENCIL_FONT = "'Noteworthy', 'Bradley Hand', 'Segoe Print', 'Marker Felt', cursive";
+const PENCIL = 'rgba(74, 76, 88, 0.86)';
 
-type Info = Pick<Txn, 'description' | 'amount' | 'date'> & Partial<Pick<Txn, 'account' | 'type' | 'category' | 'myCategory' | 'source'>>;
+type Info = Pick<Txn, 'description' | 'amount' | 'date'> & Partial<Pick<Txn, 'account' | 'type' | 'category' | 'myCategory' | 'source' | 'note'>>;
 
 /**
  * What kind of line this is, when it is not a plain card purchase: the statement's type
@@ -134,6 +138,18 @@ export function receiptTexture(info: Info | null, seed = 0): HTMLCanvasElement {
   g.fillText(credit ? 'MONEY IN' : 'TOTAL', 12, y + 11);
   g.textAlign = 'right';
   g.fillText((credit ? '+$' : '$') + amt.replace('+', ''), RW - 12, y + 11);
+
+  // The note, in pencil (.rc-note).
+  if (info?.note) {
+    g.save();
+    g.translate(12, y + 22 + 4);
+    g.rotate((-1.2 * Math.PI) / 180);
+    g.font = `400 13px ${PENCIL_FONT}`;
+    g.fillStyle = PENCIL;
+    g.textAlign = 'left';
+    wrap(g, info.note, inner, 2).forEach((l, i) => g.fillText(l, 0, 2 + 8.5 + i * 17));
+    g.restore();
+  }
 
   // Card name, centered above the barcode.
   const by = RH - 14 - 18;

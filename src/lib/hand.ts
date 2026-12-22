@@ -9,7 +9,7 @@ import { noteSpot } from './notes';
 
 /** A receipt card in the hand. */
 export const CARD_W = 168;
-export const CARD_H = 264;
+export const CARD_H = 288;
 /** A sticky note in the hand: a square sheet as wide as a receipt (on the wall it is NOTE_SIZE). */
 export const HAND_NOTE = CARD_W;
 /** The most cards shown at once; the rest wait at either end. */
