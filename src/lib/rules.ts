@@ -1,4 +1,5 @@
 import { CASH, TRASH, type Bin, type Rule, type RuleField, type Suggestion, type Txn } from './types';
+import { money } from './money';
 import { norm } from './text';
 import { vendorKey } from './vendor';
 
@@ -64,6 +65,7 @@ export function isValidRegex(src: string): boolean {
 
 export function ruleMatches(rule: Rule, t: Txn): boolean {
   if (!rule.enabled || !rule.value.trim()) return false;
+  if (rule.amount !== undefined && t.amount !== rule.amount) return false;
   const raw = fieldValue(rule.field, t);
   if (!raw) return false;
   if (rule.op === 'regex') return getRegex(rule.value)?.test(raw) ?? false;
@@ -83,9 +85,9 @@ export function ruleMatches(rule: Rule, t: Txn): boolean {
 /** Lower number = checked first. History suggestions slot in at 2, between type and category rules. */
 const PRIORITY: Record<RuleField, number> = { vendor: 0, description: 0, type: 1, category: 3 };
 
-/** Rules in evaluation order: vendor/description, then type, then category; newest first within a group. */
+/** Rules in evaluation order: vendor/description, then type, then category; within a group, rules for one amount first, then newest first. */
 export function orderRules(rules: Rule[]): Rule[] {
-  return [...rules].sort((a, b) => PRIORITY[a.field] - PRIORITY[b.field] || b.createdAt - a.createdAt);
+  return [...rules].sort((a, b) => PRIORITY[a.field] - PRIORITY[b.field] || Number(b.amount !== undefined) - Number(a.amount !== undefined) || b.createdAt - a.createdAt);
 }
 
 export type History = Map<string, { binId: string; count: number; last: number }>;
@@ -131,7 +133,22 @@ export function binLabel(id: string, bins?: Bin[]): string {
 
 export function describeRule(r: Rule, bins?: Bin[]): string {
   const tail = bins ? ` → ${binLabel(r.binId, bins)}` : '';
-  return `${FIELD_LABEL[r.field].toLowerCase()} ${OP_LABEL[r.op]} “${r.value}”${tail}`;
+  return `${FIELD_LABEL[r.field].toLowerCase()} ${OP_LABEL[r.op]} “${r.value}”${r.amount !== undefined ? ` for ${money(r.amount)}` : ''}${tail}`;
+}
+
+/** Only these say who was paid. A category or type is too broad to file by. */
+export const canAuto = (r: Pick<Rule, 'field'>) => r.field === 'vendor' || r.field === 'description';
+
+/**
+ * The bin to file a new statement line into without asking, or null. The first rule that matches
+ * decides, and it must be marked `auto`. Money in is never filed: a refund or a deposit needs a look.
+ */
+export function autoBin(t: Txn, rules: Rule[], bins: Bin[]): string | null {
+  if (t.source !== 'import' || t.binId || t.payment || t.amount <= 0) return null;
+  const r = rules.find((x) => ruleMatches(x, t));
+  if (!r?.auto || !canAuto(r)) return null;
+  const bin = bins.find((b) => b.id === r.binId);
+  return bin && !bin.archived && (!bin.month || bin.month === t.date.slice(0, 7)) ? bin.id : null;
 }
 
 export function suggest(t: Txn, ctx: SuggestCtx): Suggestion | null {

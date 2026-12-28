@@ -5,14 +5,21 @@ import { buildHistory, orderRules, suggest } from './lib/rules';
 import { buildSpendIndex, summarize, type SpendIndex } from './lib/budget';
 import { monthOf } from './lib/dates';
 import { applyState, deriveBase, type BaseResult } from './lib/derive';
+import { bankHints, markPayments } from './lib/bank';
 import { binColors } from './lib/colors';
 
 // Module-level memoization so components and actions share one derivation.
-let baseMemo: { statements: unknown; formats: unknown; files: unknown; result: BaseResult } | null = null;
+let rawMemo: { deps: unknown[]; result: BaseResult } | null = null;
+let baseMemo: { deps: unknown[]; result: BaseResult } | null = null;
+const sameDeps = (a: unknown[], b: unknown[]) => a.every((x, i) => x === b[i]);
 export function getBase(s: Pick<Store, 'statements' | 'state'>): BaseResult {
   const { statements, state } = s;
-  if (!baseMemo || baseMemo.statements !== statements || baseMemo.formats !== state.formats || baseMemo.files !== state.files) {
-    baseMemo = { statements, formats: state.formats, files: state.files, result: deriveBase(statements, state) };
+  const rawDeps = [statements, state.formats, state.files];
+  if (!rawMemo || !sameDeps(rawDeps, rawMemo.deps)) rawMemo = { deps: rawDeps, result: deriveBase(statements, state) };
+  const raw = rawMemo.result;
+  const deps = [raw, state.cards, state.settings.autoIgnorePayments];
+  if (!baseMemo || !sameDeps(deps, baseMemo.deps)) {
+    baseMemo = { deps, result: { ...raw, base: markPayments(raw.base, state.cards, state.settings.autoIgnorePayments) } };
   }
   return baseMemo.result;
 }
@@ -44,7 +51,7 @@ function spendIndexFor(txns: Txn[]): SpendIndex {
 export function useDerived() {
   const txns = useTxns();
   const state = useStore((s) => s.state);
-  const { rules, bins, groups, settings } = state;
+  const { rules, bins, groups, settings, income } = state;
 
   const base = useMemo(() => {
     const unsortedByMonth = new Map<Month, number>();
@@ -65,9 +72,15 @@ export function useDerived() {
       history: settings.historySuggestions ? buildHistory(txns, bins) : null,
     };
     const map = new Map<string, Suggestion | null>();
-    for (const t of txns) if (!t.binId) map.set(t.id, suggest(t, ctx));
+    const hints = bankHints(txns, { income });
+    for (const t of txns) {
+      if (t.binId) continue;
+      const s = suggest(t, ctx);
+      const h = hints.get(t.id);
+      map.set(t.id, h && (h.twin || s?.source !== 'rule') ? h.hint : s);
+    }
     return map;
-  }, [txns, rules, bins, settings.historySuggestions]);
+  }, [txns, rules, bins, income, settings.historySuggestions]);
 
   const colors = useMemo(() => binColors(groups, bins), [groups, bins]);
 

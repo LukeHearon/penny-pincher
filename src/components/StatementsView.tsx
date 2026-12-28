@@ -5,7 +5,9 @@ import { getBase, useTxns } from '../derived';
 import { allFormats, type FileReport } from '../lib/derive';
 import { countTxns, coverage, fileYear, groupByCard, UNRECOGNIZED, type Count } from '../lib/coverage';
 import { cardLabel, type Card } from '../lib/types';
-import { monthLabel } from '../lib/dates';
+import { monthLabel, shortDate } from '../lib/dates';
+import { money } from '../lib/money';
+import { checkPayments } from '../lib/bank';
 import { removeStatement, statementRemovalImpact, refreshStatements, deleteFormat, setFileFormat, addCard } from '../actions';
 import { budgetDir } from '../budgets';
 import { ask } from '../lib/dialogs';
@@ -43,7 +45,7 @@ export function StatementsView() {
       <div className="page st-page">
         <div className="st-empty">
           <h2>No statements yet</h2>
-          <p className="muted">Import a credit card CSV to start sorting transactions.</p>
+          <p className="muted">Import a card or bank account CSV to start sorting transactions.</p>
           <button className="btn" onClick={() => openModal({ kind: 'import' })}>
             Import statements…
           </button>
@@ -58,7 +60,7 @@ export function StatementsView() {
       <div className="toolbar st-toolbar">
         <h2>Statements</h2>
         <span className="muted">
-          {reports.length} file{reports.length === 1 ? '' : 's'} · {cardCount} card{cardCount === 1 ? '' : 's'}
+          {reports.length} file{reports.length === 1 ? '' : 's'} · {cardCount} account{cardCount === 1 ? '' : 's'}
         </span>
         <span className="muted mono st-path" data-tip="Add, edit or remove CSVs here; the app re-reads them when you come back to it.">
           {onDisk ? `${budgetDir()}/statements` : 'Stored in this browser'}
@@ -82,6 +84,7 @@ export function StatementsView() {
         <CardSection key={key} index={i} account={key === UNRECOGNIZED ? null : key} reports={rs} query={q} matches={matches} fileCounts={fileCounts} />
       ))}
 
+      <PaymentsCheck />
       <CardList />
       <SavedFormats />
     </div>
@@ -250,6 +253,37 @@ export function FileRow({ r, count }: { r: FileReport; count?: Count }) {
   );
 }
 
+/** Card payments that one statement has and the other should have, but doesn't. Shown once a bank account is imported. */
+function PaymentsCheck() {
+  const statements = useStore((s) => s.statements);
+  const state = useStore((s) => s.state);
+  const { base } = getBase({ statements, state });
+  const check = useMemo(() => checkPayments(base, state.cards), [base, state.cards]);
+  if (!check) return null;
+  return (
+    <section className="st-card" data-help-target="payments-check">
+      <div className="st-card-head">
+        <h3>Card payments</h3>
+        <span className="muted small">
+          {check.matched} found on both the bank’s and the card’s statement
+          {check.waiting > 0 && ` · ${check.waiting} waiting for a newer statement`}
+        </span>
+      </div>
+      {check.missing.map((t) => (
+        <div key={t.id} className="rrow">
+          <span className="mono">{shortDate(t.date)}</span>
+          <span className="mono">{money(Math.abs(t.amount))}</span>
+          <span>{t.description}</span>
+          <span className="grow" />
+          <span className="warn">
+            {t.bank ? `Left ${t.account}, but isn’t on ${t.payment?.with ? `the ${t.payment.with}` : 'any card'} statement` : `Reached ${t.account} from an account you haven’t imported`}
+          </span>
+        </div>
+      ))}
+    </section>
+  );
+}
+
 function SavedFormats() {
   const state = useStore((s) => s.state);
   if (state.formats.length === 0) return null;
@@ -287,15 +321,15 @@ export function CardList() {
   return (
     <section className="st-card st-cards" data-help-target="cards">
       <div className="st-card-head">
-        <h3>Cards</h3>
-        <span className="muted small">The name is part of each imported transaction's identity, so it can't change after you import from a card.</span>
+        <h3>Cards and bank accounts</h3>
+        <span className="muted small">The name is part of each imported transaction's identity, so it can't change after you import from it.</span>
       </div>
       {state.cards.map((c) => {
         const used = Object.values(state.files).some((f) => f.account === cardLabel(c));
         return (
           <div key={c.id} className="rrow">
             <span className="card-chip">{cardLabel(c)}</span>
-            <select value={c.formatId ?? ''} onChange={(e) => update(c, { formatId: e.target.value || undefined })} data-tip="Statement layout this card exports">
+            <select value={c.formatId ?? ''} onChange={(e) => update(c, { formatId: e.target.value || undefined })} data-tip="Statement layout it exports">
               <option value="">Any layout</option>
               {formats.map((f) => (
                 <option key={f.id} value={f.id}>
@@ -308,7 +342,7 @@ export function CardList() {
             <button
               className="icon-btn"
               disabled={used}
-              data-tip={used ? 'Statements were imported from this card' : 'Remove card'}
+              data-tip={used ? 'Statements were imported from it' : 'Remove'}
               onClick={() => commit('removed card', (st) => ({ ...st, cards: st.cards.filter((x) => x.id !== c.id) }))}
             >
               ×
@@ -336,7 +370,7 @@ export function CardList() {
           ))}
         </select>
         <button className="btn small" disabled={!valid}>
-          + Card
+          + Add
         </button>
       </form>
     </section>

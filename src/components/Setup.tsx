@@ -133,10 +133,10 @@ export function Setup() {
     case 'Cards':
       body = (
         <>
-          <h1>Credit cards</h1>
+          <h1>Cards and bank accounts</h1>
           <p className="setup-lead">
-            Each card is named by its bank and last 4 digits. That name is part of every transaction's identity, so it stays fixed once you
-            import. You can also add cards later, when you import.
+            Each one is named by its bank and last 4 digits. That name is part of every transaction's identity, so it stays fixed once you
+            import. You can also add more later, when you import.
           </p>
           <div className="setup-list">
             {draft.cards.map((c, i) => (

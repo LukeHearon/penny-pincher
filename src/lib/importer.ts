@@ -90,6 +90,8 @@ export function guessFormat(table: Table): ImportFormat {
   const category = find((s) => /categ/.test(s) && norm(myCategory) !== s);
   const type = find((s) => s === 'type' || /transaction type/.test(s));
 
+  // Bank accounts usually list a running balance.
+  const kind = h.includes('balance') ? ('bank' as const) : undefined;
   // Sign: if most amounts are negative, purchases are probably negative.
   let sign: ImportFormat['sign'] = 'spend-positive';
   const ai = colIndex(table.headers, amount);
@@ -97,6 +99,9 @@ export function guessFormat(table: Table): ImportFormat {
     const vals = table.rows.map((r) => parseMoney(r[ai])).filter((v): v is number => v !== null && v !== 0);
     const neg = vals.filter((v) => v < 0).length;
     if (neg > vals.length / 2) sign = 'spend-negative';
+    // No negative amounts, and the type column says which way the money went.
+    const ti = colIndex(table.headers, type);
+    if (!neg && ti !== -1 && table.rows.some((r) => /^debit$/i.test(cleanText(r[ti]))) && table.rows.some((r) => /^credit$/i.test(cleanText(r[ti])))) sign = 'by-type';
   }
   return {
     id: uid('fmt-'),
@@ -114,6 +119,7 @@ export function guessFormat(table: Table): ImportFormat {
       type,
     },
     sign,
+    kind,
     dateFormat: 'auto',
   };
 }
@@ -150,6 +156,7 @@ export function applyFormat(table: Table, f: ImportFormat, account?: string): Ma
   if (idx.description === -1) errors.push({ row: 0, message: 'No description column selected' });
   if (idx.amount === -1 && idx.debit === -1 && idx.credit === -1)
     errors.push({ row: 0, message: 'No amount column selected' });
+  if (f.sign === 'by-type' && idx.type === -1) errors.push({ row: 0, message: 'No type column selected (it says Debit or Credit)' });
   if (errors.length) return { drafts, errors };
 
   const acct = (account ?? f.account ?? f.name).trim();
@@ -163,7 +170,9 @@ export function applyFormat(table: Table, f: ImportFormat, account?: string): Ma
     let amount: number | null;
     if (idx.amount !== -1) {
       const v = parseMoney(get(r, idx.amount));
-      amount = v === null ? null : f.sign === 'spend-negative' ? -v : v;
+      if (v === null) amount = null;
+      else if (f.sign === 'by-type') amount = /credit|deposit/i.test(get(r, idx.type)) ? -Math.abs(v) : Math.abs(v);
+      else amount = f.sign === 'spend-negative' ? -v : v;
     } else {
       const d = parseMoney(get(r, idx.debit)) ?? 0;
       const cr = parseMoney(get(r, idx.credit)) ?? 0;
@@ -192,13 +201,42 @@ export function applyFormat(table: Table, f: ImportFormat, account?: string): Ma
       type: cleanText(get(r, idx.type)) || undefined,
       note: memo || undefined,
       account: acct || undefined,
+      ...(f.kind === 'bank' ? { bank: true } : {}),
       dedupeKey: `${base}#${n}`,
     });
   });
   return { drafts, errors };
 }
 
-/** Flag drafts whose key already exists (already imported from another file, or deleted). */
+/**
+ * The last 4 digits of the card or account a file is from, read from an account column or from a name
+ * like "Chase1906_Activity.csv". `sure` is false for a card-number column: one card account can list
+ * several cards, so the digits may not be the ones it is saved under.
+ */
+export function fileLast4(table: Table, fileName: string): { last4: string; sure: boolean } | null {
+  const common = (i: number) => {
+    const n = new Map<string, number>();
+    for (const r of table.rows) {
+      const d = /(\d{4})\D*$/.exec(r[i] ?? '')?.[1];
+      if (d) n.set(d, (n.get(d) ?? 0) + 1);
+    }
+    return [...n].sort((a, b) => b[1] - a[1])[0]?.[0];
+  };
+  const h = table.headers.map(norm);
+  const account = common(h.findIndex((s) => /^account (number|no\.?|#)$/.test(s)));
+  if (account) return { last4: account, sure: true };
+  const card = common(h.findIndex((s) => /^card (number|no\.?|#)$/.test(s)));
+  if (card) return { last4: card, sure: false };
+  const named = /^[a-z ]+(\d{4})_/i.exec(fileName)?.[1];
+  return named ? { last4: named, sure: true } : null;
+}
+
+/** Turns a draft into the transaction it becomes once its file is imported. */
+export function draftTxn(d: DraftTxn): Txn {
+  const { row: _row, dedupeKey, duplicate: _dup, ...rest } = d;
+  return { ...rest, id: dedupeKey, source: 'import' };
+}
+
 /**
  * The index in `table.rows` of the row that produced transaction `id` (an import id, which is the
  * dedupe key), or -1. Uses the same format and account as the import, so the ids line up.
@@ -208,6 +246,7 @@ export function rowOfTxn(table: Table, f: ImportFormat, account: string | undefi
   return d ? d.row - 1 : -1;
 }
 
+/** Flag drafts whose key already exists (already imported from another file, or deleted). */
 export function markDuplicates(drafts: DraftTxn[], existingIds: Set<string>): DraftTxn[] {
   return drafts.map((d) => ({ ...d, duplicate: existingIds.has(d.dedupeKey) }));
 }

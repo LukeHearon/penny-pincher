@@ -25,7 +25,7 @@ export function BehaviorSettings() {
       </label>
       <label className="check">
         <input type="checkbox" checked={settings.autoIgnorePayments} onChange={(e) => setSettings({ autoIgnorePayments: e.target.checked })} />
-        Send card payments straight to the trash when importing
+        Put card payments in the trash, on card and bank statements
       </label>
       <div className="row-gap">
         <label className="check">

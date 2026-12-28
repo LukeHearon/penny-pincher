@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { cardLabel, type ImportFormat } from '../lib/types';
-import { applyFormat, detectFormat, guessFormat, markDuplicates, parseTable, type Table } from '../lib/importer';
+import { applyFormat, detectFormat, draftTxn, fileLast4, guessFormat, markDuplicates, parseTable, type Table } from '../lib/importer';
 import { allFormats } from '../lib/derive';
 import { closeModal, useStore } from '../store';
 import { getBase } from '../derived';
-import { commitImport, looksLikePayment } from '../actions';
+import { commitImport } from '../actions';
+import { markPayments } from '../lib/bank';
+import { squash } from '../lib/text';
 import { money } from '../lib/money';
 import { monthLabel, shortDate } from '../lib/dates';
 import { SAMPLE_CARD_A, SAMPLE_CARD_B } from '../lib/samples';
@@ -23,13 +25,23 @@ interface Job {
   newCard?: { bank: string; last4: string };
 }
 
-/** Card for a statement layout: the saved card that exports it, else the first card, else a new one. */
-function accountFor(format: ImportFormat): Pick<Job, 'account' | 'newCard'> {
+/**
+ * The card or bank account a file is from: the saved one with the file's last 4 digits, else the one
+ * that exports this layout, else a new one, filled in as far as the file tells.
+ */
+function accountFor(format: ImportFormat, table: Table, fileName: string): Pick<Job, 'account' | 'newCard'> {
   const cards = useStore.getState().state.cards;
-  const card = cards.find((c) => c.formatId === format.id) ?? (cards.length === 1 && !cards[0].formatId ? cards[0] : undefined);
+  const found = fileLast4(table, fileName);
+  const sameLayout = cards.filter((c) => c.formatId === format.id);
+  const card =
+    sameLayout.find((c) => c.last4 === found?.last4) ??
+    (found?.sure ? undefined : (sameLayout[0] ?? (cards.length === 1 && !cards[0].formatId ? cards[0] : undefined)));
   if (card) return { account: cardLabel(card), newCard: undefined };
-  const bank = /chase/i.test(format.name) ? 'Chase' : /discover/i.test(format.name) ? 'Discover' : '';
-  return { account: '', newCard: { bank, last4: '' } };
+  const name = ['Chase', 'Discover', 'Capital One'].find((b) => format.name.startsWith(b)) ?? '';
+  // Spelled as on a card you already have from the same bank.
+  const bank = cards.find((c) => squash(c.bank) === squash(name))?.bank ?? name;
+  const newCard = { bank, last4: found?.last4 ?? '' };
+  return { account: bank && newCard.last4 ? cardLabel(newCard) : '', newCard };
 }
 
 function makeJob(fileName: string, text: string, account?: string): Job {
@@ -45,7 +57,7 @@ function makeJob(fileName: string, text: string, account?: string): Job {
     format,
     custom: !detected,
     saveFormat: true,
-    ...(account ? { account, newCard: undefined } : accountFor(format)),
+    ...(account ? { account, newCard: undefined } : accountFor(format, table, fileName)),
   };
 }
 
@@ -75,15 +87,21 @@ export function ImportModal({ files, text, sample, account }: { files?: File[]; 
 
   // Map every job and flag rows that are already known (or repeated in an earlier job).
   const previews = useMemo(() => {
-    const known = new Set(getBase({ statements, state }).base.map((t) => t.id));
-    return jobs.map((j) => {
+    const { base } = getBase({ statements, state });
+    const known = new Set(base.map((t) => t.id));
+    const mapped = jobs.map((j) => {
       const { drafts, errors } = applyFormat(j.table, j.format, j.account);
       const marked = markDuplicates(drafts, known);
       for (const d of marked) known.add(d.dedupeKey);
       const fresh = marked.filter((d) => !d.duplicate);
       const months = [...new Set(fresh.map((d) => d.date.slice(0, 7)))].sort();
-      return { drafts: marked, errors, fresh, months, payments: fresh.filter((d) => d.amount < 0 && looksLikePayment(d)).length };
+      return { drafts: marked, errors, fresh, months };
     });
+    // Card payments, found across these files and everything imported before.
+    const cards = [...state.cards, ...jobs.flatMap((j) => (j.newCard && j.account ? [{ id: j.id, ...j.newCard }] : []))];
+    const all = markPayments([...base, ...mapped.flatMap((m) => m.fresh.map(draftTxn))], cards, false);
+    const payments = new Map(all.flatMap((t) => (t.payment ? [[t.id, t.payment] as const] : [])));
+    return mapped.map((m) => ({ ...m, payments: new Map(m.fresh.flatMap((d) => (payments.has(d.dedupeKey) ? [[d.dedupeKey, payments.get(d.dedupeKey)!] as const] : []))) }));
   }, [jobs, statements, state]);
 
   const update = (i: number, patch: Partial<Job>) => setJobs((js) => js.map((j, k) => (k === i ? { ...j, ...patch } : j)));
@@ -165,7 +183,7 @@ export function ImportModal({ files, text, sample, account }: { files?: File[]; 
                       if (v === '__custom') update(sel, { custom: true, format: { ...guessFormat(job.table), name: job.fileName.replace(/\.\w+$/, '') } });
                       else {
                         const f = allFormats(state).find((x) => x.id === v)!;
-                        update(sel, { custom: false, format: f, ...accountFor(f) });
+                        update(sel, { custom: false, format: f, ...accountFor(f, job.table, job.fileName) });
                       }
                     }}
                   >
@@ -181,10 +199,10 @@ export function ImportModal({ files, text, sample, account }: { files?: File[]; 
                 <div className="job-stats">
                   <strong>{prev.fresh.length}</strong> new
                   {prev.drafts.length - prev.fresh.length > 0 && <span className="muted"> · {prev.drafts.length - prev.fresh.length} known</span>}
-                  {prev.payments > 0 && state.settings.autoIgnorePayments && (
+                  {prev.payments.size > 0 && state.settings.autoIgnorePayments && (
                     <span className="muted" data-tip="Card payments go straight to the trash (change in Settings)">
                       {' '}
-                      · {prev.payments} payment{prev.payments === 1 ? '' : 's'}
+                      · {prev.payments.size} card payment{prev.payments.size === 1 ? '' : 's'}
                     </span>
                   )}
                   {prev.months.length > 0 && (
@@ -218,7 +236,9 @@ export function ImportModal({ files, text, sample, account }: { files?: File[]; 
                       <tr key={i} className={d.duplicate ? 'dup' : ''} data-tip={d.duplicate ? 'Already imported' : undefined}>
                         <td className="nowrap">{shortDate(d.date)}</td>
                         <td className="desc">{d.description}</td>
-                        <td className="muted">{d.myCategory || d.category}</td>
+                        <td className="muted">
+                          {prev.payments.has(d.dedupeKey) ? `Card payment${prev.payments.get(d.dedupeKey)!.with ? ` · ${prev.payments.get(d.dedupeKey)!.with}` : ''}` : d.myCategory || d.category}
+                        </td>
                         <td className={`num ${d.amount < 0 ? 'credit' : ''}`}>{d.amount < 0 ? `+${money(-d.amount)}` : money(d.amount)}</td>
                       </tr>
                     ))}
@@ -239,7 +259,7 @@ export function ImportModal({ files, text, sample, account }: { files?: File[]; 
             <button
               className="btn primary"
               disabled={busy || jobs.length === 0 || jobs.some((j) => !j.account.trim()) || previews.some((p) => p.drafts.length === 0 && p.errors.length > 0)}
-              data-tip={jobs.some((j) => !j.account.trim()) ? 'Pick the card each file is from' : undefined}
+              data-tip={jobs.some((j) => !j.account.trim()) ? 'Pick the card or account each file is from' : undefined}
               onClick={doImport}
             >
               {totalFresh ? `Import ${totalFresh}` : 'Save file'}
@@ -312,6 +332,14 @@ function FormatEditor({ job, onChange }: { job: Job; onChange: (f: ImportFormat,
           <select value={f.sign} onChange={(e) => onChange({ ...f, sign: e.target.value as ImportFormat['sign'] }, job.saveFormat)}>
             <option value="spend-negative">negative numbers</option>
             <option value="spend-positive">positive numbers</option>
+            <option value="by-type">marked Debit in the type column</option>
+          </select>
+        </label>
+        <label className="field small">
+          <span>Statement of</span>
+          <select value={f.kind ?? ''} onChange={(e) => onChange({ ...f, kind: e.target.value === 'bank' ? 'bank' : undefined }, job.saveFormat)}>
+            <option value="">a card</option>
+            <option value="bank">a bank account</option>
           </select>
         </label>
         <label className="field small">
@@ -341,8 +369,8 @@ function CardPicker({ job, onChange }: { job: Job; onChange: (p: Partial<Job>) =
   const setNew = (nc: { bank: string; last4: string }) =>
     onChange({ newCard: nc, account: nc.bank.trim() && /^\d{4}$/.test(nc.last4) ? cardLabel(nc) : '' });
   return (
-    <div className="field card-picker" data-tip="Which card this file is from. Its name is part of each transaction's identity, so it stays the same for every import from this card.">
-      <span>Card</span>
+    <div className="field card-picker" data-tip="Which card or bank account this file is from. Its name is part of each transaction's identity, so it stays the same for every import from it.">
+      <span>Card or account</span>
       <div className="cp-row">
         <select
           value={isNew ? '__new' : job.account}
@@ -358,7 +386,7 @@ function CardPicker({ job, onChange }: { job: Job; onChange: (p: Partial<Job>) =
             </option>
           ))}
           {other && <option value={job.account}>{job.account}</option>}
-          <option value="__new">New card…</option>
+          <option value="__new">New card or account…</option>
         </select>
         {isNew && (
           <>

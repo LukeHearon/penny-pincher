@@ -53,6 +53,8 @@ One commit per cohesive change, each passing `npm run check`. You may commit to 
   `[text](target)` outlines every element with `data-help-target="target"`; `(@page#heading)` opens a page. A
   `live` block embeds the app's real control (`LiveControls.tsx`). `tests/guide.test.ts` fails on a link to a target,
   page or heading that doesn't exist; a new target outside the header also needs its tab in `TARGET_VIEW`.
+- `src/lib/bank.ts`: bank accounts beside cards. Card payments are recognized and paired on every load, not stored: they
+  default to the trash, and the user's own assignment wins. Rules with `auto` file new lines, once, in `commitImport`.
 - `src/components/`: UI. Visuals: `drag.ts`, `fx.ts`, `paper.ts`, `pile.ts`, `sport.ts`, `scene/` (see below).
   The closet in the wall (`BinCloset` in `Room.tsx`) holds the spare bin and the bins put away (`archived`).
 - `src/amazon/`, `src/lib/amazon.ts`: item names for Amazon receipts, read in a separate window of the desktop app. It only writes

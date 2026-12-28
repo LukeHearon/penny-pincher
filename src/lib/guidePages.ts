@@ -15,7 +15,7 @@ export const GUIDE: Part[] = [
         blocks: [
           {
             kind: 'p',
-            text: 'Penny Pincher is a budget tracker built around one fast loop. You import your credit card statements, and each transaction becomes a paper receipt in your hand. You sort the receipts by throwing each one into a budget bin.',
+            text: 'Penny Pincher is a budget tracker built around one fast loop. You import your card and bank statements, and each transaction becomes a paper receipt in your hand. You sort the receipts by throwing each one into a budget bin.',
           },
           {
             kind: 'p',
@@ -65,19 +65,41 @@ export const GUIDE: Part[] = [
         blocks: [
           {
             kind: 'p',
-            text: 'Download a CSV statement from your card company’s website. Then click [Import](import) (or press `⌘O`), or drop the files anywhere on the window. You can also paste rows copied from a spreadsheet.',
+            text: 'Download a CSV statement from your card company’s or bank’s website. Then click [Import](import) (or press `⌘O`), or drop the files anywhere on the window. You can also paste rows copied from a spreadsheet.',
           },
           {
             kind: 'p',
-            text: 'The app recognizes Chase and Discover files. For any other bank, you map the file’s columns once, and the app recognizes files with the same headers from then on. See [Statement formats](@formats).',
+            text: 'The app recognizes Chase, Discover and Capital One card files, and Capital One bank account files. For any other bank, you map the file’s columns once, and the app recognizes files with the same headers from then on. See [Statement formats](@formats).',
           },
           {
             kind: 'p',
-            text: 'Each file belongs to a card, named by bank and last 4 digits, for example “Chase 4821”. The name is part of each transaction’s identity, so it cannot change after you import from that card. Add cards on the [Statements tab](tab-statements) or while importing. To import straight into one card, use the [Import… button](card-import) beside it. See [Cards](@cards).',
+            text: 'Each file belongs to a card or a bank account, named by bank and last 4 digits, for example “Chase 4821”. The name is part of each transaction’s identity, so it cannot change after you import from it. Add them on the [Statements tab](tab-statements) or while importing. To import straight into one card, use the [Import… button](card-import) beside it. See [Cards](@cards).',
           },
           {
             kind: 'note',
             text: 'Statements that overlap do not count twice. The same purchase in two files is one transaction. See [Duplicates](@formats#dedupe).',
+          },
+          { kind: 'h', id: 'payments', text: 'Card payments' },
+          {
+            kind: 'p',
+            text: 'Paying a card is not spending: the purchases on the card already are. So the app puts card payments in the [trash](trash) by itself, both the line on the card’s statement and the line on the bank’s. A bank line counts as a card payment only if it names the bank of a card you have added. A payment to any other card is a normal transaction, because the app does not have its purchases.',
+          },
+          {
+            kind: 'p',
+            text: 'If one is not a card payment, take it out of the trash and sort it: it stays where you put it. To sort all payments yourself, turn this off in Settings. The [Statements tab](tab-statements) lists payments that are [on one statement but missing from the other](payments-check).',
+          },
+          { kind: 'h', id: 'bank', text: 'Other bank transactions' },
+          {
+            kind: 'p',
+            text: 'Everything else on a bank statement becomes a receipt. Some of it is already in your budget, and the app then suggests the trash and says why:',
+          },
+          {
+            kind: 'ul',
+            items: [
+              'A paycheck, when the budget has regular income: the income already counts it.',
+              'A payment with the same amount as a [recurring item](@recurring) in that month.',
+              'Something with the same amount that you added by hand within a week.',
+            ],
           },
         ],
       },
@@ -199,7 +221,7 @@ export const GUIDE: Part[] = [
           },
           {
             kind: 'note',
-            text: 'Rules and suggestions never file a receipt for you. A suggestion only highlights a bin. You still file each receipt yourself: throw it, press `Enter` to accept the suggestion, or use [Accept all](accept-all).',
+            text: 'A suggestion only highlights a bin. You file each receipt yourself, except for [rules that sort for you](@suggestions#auto): throw it, press `Enter` to accept the suggestion, or use [Accept all](accept-all).',
           },
           { kind: 'h', id: 'learn', text: 'Teach a rule while you throw' },
           {
@@ -212,6 +234,15 @@ export const GUIDE: Part[] = [
           {
             kind: 'p',
             text: 'While you hold the key, the part of the receipt that will be learned is highlighted. This works with drags, flicks and bin keys. To see and change every rule, see [The Rules tab](@rules).',
+          },
+          { kind: 'h', id: 'auto', text: 'Rules that sort for you' },
+          {
+            kind: 'p',
+            text: 'For bills that always go to one bin, a rule can file the receipt when you import it. Turn on **Sort for me** beside a vendor or description rule on the [Rules tab](tab-rules). Give the rule an amount if the vendor gets other payments too: a rule for $1,600 to your landlord files the rent, and any other amount waits in your hand.',
+          },
+          {
+            kind: 'p',
+            text: 'When a vendor goes to the same bin twice with the same amount, the app offers to make this rule for you. Refunds, deposits, and payments that a [recurring item](@recurring) already counts are never sorted by a rule. Receipts you already have do not move.',
           },
         ],
       },
@@ -476,14 +507,14 @@ export const GUIDE: Part[] = [
         blocks: [
           {
             kind: 'p',
-            text: 'Some things are paid every month but never show up on a card, such as rent paid by Zelle or a phone bill. Add them as recurring items inside a bin. Each month gets its own copy, filed automatically.',
+            text: 'Some things are paid every month but never show up on a statement you import, such as rent paid from a bank account you do not import. Add them as recurring items inside a bin. Each month gets its own copy, filed automatically.',
           },
           {
             kind: 'ul',
             items: [
               'Add one with ↻ in a bin’s **+** popup, with right-click on a bin → _Add recurring item_, or with the ↻ button on a bin’s row on the [Budget tab](tab-budget).',
               'A price change applies from the month you edit it in, or to that month only. Earlier months keep the old amount.',
-              'If a card charge duplicates a recurring item in some month, trash one of them for that month.',
+              'If a card charge or bank payment duplicates a recurring item in some month, trash one of them for that month. If it does every month, delete the recurring item.',
             ],
           },
         ],
@@ -565,17 +596,17 @@ export const GUIDE: Part[] = [
       },
       {
         id: 'cards',
-        title: 'Cards',
+        title: 'Cards and bank accounts',
         view: 'statements',
         target: 'cards',
         blocks: [
           {
             kind: 'p',
-            text: 'Each card is named by bank and last 4 digits. The name is part of each imported transaction’s identity, so it cannot change after you import from that card. A card with imported statements cannot be removed.',
+            text: 'Each card or bank account is named by bank and last 4 digits. The name is part of each imported transaction’s identity, so it cannot change after you import from it. One with imported statements cannot be removed.',
           },
           {
             kind: 'p',
-            text: 'A card’s layout tells the importer which statement format the card exports, so files are matched to the right card. A card’s [Import… button](card-import) imports files to that card, whatever their layout.',
+            text: 'A card’s layout tells the importer which statement format the card exports, so files are matched to the right card. If the file or its name has the last 4 digits, those decide. A card’s [Import… button](card-import) imports files to that card, whatever their layout.',
           },
           { kind: 'live', control: 'cards' },
         ],
@@ -588,13 +619,13 @@ export const GUIDE: Part[] = [
         blocks: [
           {
             kind: 'p',
-            text: 'Rules decide which bin the app suggests. They never file a receipt by themselves: you still file each one. They are checked in this order: vendor and description rules, then the statement’s type, then your filing history, then card categories.',
+            text: 'Rules decide which bin the app suggests. You file each receipt yourself, unless the rule has [Sort for me](@suggestions#auto) on. They are checked in this order: vendor and description rules, then the statement’s type, then your filing history, then card categories.',
           },
           {
             kind: 'ul',
             items: [
               '[Card categories](category-map): every category your cards use, and its bin. New categories from any card appear here.',
-              '[Other rules](rule-list): vendor, description and type rules, with how many transactions each one matches.',
+              '[Other rules](rule-list): vendor, description and type rules, each for any amount or one exact amount, with how many transactions each one matches.',
               '[The tester](rule-tester): type a statement description to see which rule catches it.',
             ],
           },
@@ -704,12 +735,14 @@ export const GUIDE: Part[] = [
         id: 'formats',
         title: 'Statement formats',
         blocks: [
-          { kind: 'p', text: 'Two formats are built in:' },
+          { kind: 'p', text: 'Four formats are built in:' },
           {
             kind: 'ul',
             items: [
               '**Chase CSV**: Transaction Date, Post Date, Description, Category, Type, Amount. Purchases are negative.',
               '**Discover CSV**: Trans. Date, Post Date, Description, Amount, Category. Purchases are positive.',
+              '**Capital One card CSV**: Transaction Date, Posted Date, Card No., Description, Category, Debit, Credit.',
+              '**Capital One bank account CSV**: Account Number, Transaction Description, Transaction Date, Transaction Type, Transaction Amount, Balance. The type says Debit or Credit.',
             ],
           },
           {
@@ -719,7 +752,7 @@ export const GUIDE: Part[] = [
           { kind: 'h', id: 'new', text: 'Another bank' },
           {
             kind: 'p',
-            text: 'Import the file and pick _New format…_ in the Format menu. Map the columns (date, description, amount or debit and credit, categories, type), choose how purchases are signed, and import. The format is saved, and is listed on the [Statements tab](tab-statements).',
+            text: 'Import the file and pick _New format…_ in the Format menu. Map the columns (date, description, amount or debit and credit, categories, type), choose how purchases are signed and whether it is a card or a bank account, and import. The format is saved, and is listed on the [Statements tab](tab-statements).',
           },
           { kind: 'h', id: 'dedupe', text: 'Duplicates' },
           {

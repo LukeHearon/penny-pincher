@@ -1,11 +1,12 @@
 import { useMemo, useState, type CSSProperties } from 'react';
 import { useDerived } from '../derived';
 import { TRASH, type Rule, type Txn } from '../lib/types';
-import { FIELD_LABEL, OP_LABEL, isValidRegex, orderRules, ruleMatches, vendorOf, binLabel } from '../lib/rules';
+import { FIELD_LABEL, OP_LABEL, isValidRegex, orderRules, canAuto, ruleMatches, vendorOf, binLabel } from '../lib/rules';
 import { addRule, deleteRule, mapCategory, saveRule } from '../actions';
 import { effectiveCategory } from '../lib/rules';
 import { KNOWN_CATEGORIES } from '../lib/formats';
 import { CASH } from '../lib/types';
+import { centsToInput, parseMoney } from '../lib/money';
 
 const isCategoryMap = (r: Rule) => r.field === 'category' && r.op === 'is';
 
@@ -117,7 +118,7 @@ export function RulesView() {
       <CategoryMap />
       <div className="section-head rules-head">
         <h3>Vendor and other rules</h3>
-        <span className="muted small">Rules only suggest a bin; you still file each card. Checked in order: vendor and description rules, then type, then your filing history, then card categories.</span>
+        <span className="muted small">Rules suggest a bin, and you file the receipt. One with “Sort for me” files new receipts itself when you import. Checked in order: vendor and description rules, then type, then your filing history, then card categories.</span>
       </div>
       <div className="rule-list" data-help-target="rule-list">
         {rules.filter((r) => !isCategoryMap(r)).map((r) => (
@@ -150,6 +151,22 @@ function RuleRow({ r, count }: { r: Rule; count: number }) {
         ))}
       </select>
       <input className={`rule-value ${bad ? 'bad' : ''}`} value={r.value} onChange={(e) => set({ value: e.target.value })} />
+      <input
+        className="rule-amount"
+        key={r.amount ?? 'any'}
+        defaultValue={r.amount === undefined ? '' : centsToInput(r.amount)}
+        placeholder="any $"
+        inputMode="decimal"
+        aria-label="Amount"
+        data-tip="Only this exact amount. Leave empty for any amount."
+        onBlur={(e) => {
+          const text = e.target.value.trim();
+          const amount = text ? (parseMoney(text) ?? r.amount) : undefined;
+          if (amount !== r.amount) set({ amount });
+          else e.target.value = amount === undefined ? '' : centsToInput(amount);
+        }}
+        onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+      />
       <span className="arrow">→</span>
       <select value={r.binId} onChange={(e) => set({ binId: e.target.value })}>
         {state.bins
@@ -161,6 +178,10 @@ function RuleRow({ r, count }: { r: Rule; count: number }) {
           ))}
         <option value={TRASH}>Trash</option>
       </select>
+      <label className="rule-auto" data-tip={canAuto(r) ? 'File new receipts there when you import, without asking. Refunds and deposits still wait for you.' : 'Only vendor and description rules can sort'}>
+        <input type="checkbox" checked={!!r.auto && canAuto(r)} disabled={!canAuto(r) || r.binId === TRASH} onChange={(e) => set({ auto: e.target.checked || undefined })} />
+        Sort for me
+      </label>
       <span className="rule-count muted" data-tip={`Matches ${count} transaction${count === 1 ? '' : 's'}`}>
         {count}
       </span>

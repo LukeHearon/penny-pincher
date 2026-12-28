@@ -21,6 +21,7 @@ export function txnTip(t: Txn, extra?: string): string {
   }
   if (t.type && t.type.toLowerCase() !== 'sale') lines.push(`Type: ${t.type}`);
   if (t.account) lines.push(t.source === 'recurring' ? 'Recurring monthly' : t.source === 'manual' ? 'Added by you' : `Account: ${t.account}`);
+  if (t.payment) lines.push(`Card payment${t.payment.with ? `, ${t.bank ? 'to' : 'from'} ${t.payment.with}` : ''}`);
   if (t.source === 'split') lines.push('Part of a split transaction');
   if (t.edited) lines.push('Edited');
   if (t.note) lines.push(`Note: ${t.note}`);

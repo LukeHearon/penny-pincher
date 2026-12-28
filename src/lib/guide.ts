@@ -71,7 +71,7 @@ export const TARGET_VIEW: Record<string, GuideView> = {
   ),
   ...Object.fromEntries(['budget-scope', 'budget-settings', 'budget-table', 'budget-foot', 'income'].map((t) => [t, 'budget' as const])),
   ...Object.fromEntries(['category-map', 'rule-list', 'rule-tester'].map((t) => [t, 'rules' as const])),
-  ...Object.fromEntries(['cards', 'card-import', 'amazon'].map((t) => [t, 'statements' as const])),
+  ...Object.fromEntries(['cards', 'card-import', 'payments-check', 'amazon'].map((t) => [t, 'statements' as const])),
   ...Object.fromEntries(['calendar-legend', 'calendar-grid'].map((t) => [t, 'calendar' as const])),
   'ledger-export': 'ledger',
 };

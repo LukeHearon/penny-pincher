@@ -28,6 +28,9 @@ export function norm(s: string | undefined | null): string {
   return cleanText(s).toLowerCase();
 }
 
+/** Letters and digits only, for comparing names ("Capital One" = "CapitalOne"). */
+export const squash = (s: string) => norm(s).replace(/[^a-z0-9]/g, '');
+
 export function titleCase(s: string): string {
   return s.toLowerCase().replace(/(^|[\s\-/&+(])([a-z])/g, (_, p, c) => p + c.toUpperCase());
 }

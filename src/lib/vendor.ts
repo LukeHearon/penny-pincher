@@ -25,6 +25,10 @@ const STATES = new Set(
  */
 export function vendorKey(description: string): string {
   let s = cleanText(description).toUpperCase();
+  // Bank accounts: "WITHDRAWAL FROM X" and "DEPOSIT FROM X" are about X, and your own memo can stand in
+  // front. Transfers between your own accounts ("... XXXXXXX1234") keep their direction.
+  s = s.replace(/^.* - (?=((PREAUTHORIZED )?(WITHDRAWAL|DEPOSIT) (FROM|TO)|CHECK DEPOSIT|ZELLE MONEY) ?)/, '');
+  if (!/X{4,}\d+$/.test(s)) s = s.replace(/^(PREAUTHORIZED )?(WITHDRAWAL|DEPOSIT) FROM /, '');
   if (!s) return '';
 
   // Processor prefixes and "MERCHANT*REFERENCE" patterns.

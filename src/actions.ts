@@ -1,7 +1,7 @@
 import { CASH, TRASH, cardLabel, type AppState, type Card, type IncomeSource, type Bin, type Group, type ImportFormat, type Recurring, type Rule, type SplitPart, type StatementFile, type Txn, type TxnMeta, type WallNote } from './lib/types';
 import { commit, getState, setUI, toast, useStore, setView, undo } from './store';
 import { uid } from './lib/id';
-import { effectiveCategory, ruleMatches, vendorOf, describeRule, orderRules } from './lib/rules';
+import { autoBin, effectiveCategory, ruleMatches, vendorOf, describeRule, orderRules } from './lib/rules';
 import { binLive, recurringAmount, withBudget, withScheduled } from './lib/budget';
 import { money } from './lib/money';
 import { GROUP_COLORS } from './lib/defaults';
@@ -11,6 +11,7 @@ import { openFolder } from './budgets';
 import { sound } from './lib/sound';
 import { titleCase } from './lib/text';
 import { onlyInFile } from './lib/derive';
+import { bankHints } from './lib/bank';
 import { moveToIndex, placeBin as placeBinIn } from './lib/reorder';
 
 const binName = (s: AppState, id: string) =>
@@ -26,10 +27,10 @@ function setMeta(s: AppState, ids: string[], patch: (prev: TxnMeta | undefined, 
 
 function upsertRule(rules: Rule[], r: Omit<Rule, 'id' | 'createdAt'>): { rules: Rule[]; rule: Rule } {
   const existing = rules.find(
-    (x) => x.field === r.field && x.op === r.op && x.value.toLowerCase() === r.value.toLowerCase(),
+    (x) => x.field === r.field && x.op === r.op && x.amount === r.amount && x.value.toLowerCase() === r.value.toLowerCase(),
   );
   if (existing) {
-    const rule = { ...existing, binId: r.binId, enabled: true, source: r.source, createdAt: Date.now() };
+    const rule = { ...existing, binId: r.binId, auto: r.auto ?? existing.auto, enabled: true, source: r.source, createdAt: Date.now() };
     return { rules: rules.map((x) => (x.id === existing.id ? rule : x)), rule };
   }
   const rule: Rule = { ...r, id: uid('r-'), createdAt: Date.now() };
@@ -77,26 +78,31 @@ function maybeOfferRule(t: Txn, binId: string) {
   const probe = { ...t, binId: null };
   const ruled = orderRules(s.rules).find((r) => r.enabled && r.binId !== TRASH && ruleMatches(r, probe));
   if (ruled?.binId === binId) return;
-  const same = getTxns().filter((x) => x.binId === binId && vendorOf(x.description) === vk).length;
+  const there = getTxns().filter((x) => x.binId === binId && vendorOf(x.description) === vk);
+  const same = there.length;
   if (same < 2) return;
   offered.add(vk);
   const name = titleCase(vk);
+  const make = (extra: Partial<Rule> = {}) => {
+    let rule: Rule | null = null;
+    commit(`rule ${name}`, (st) => {
+      const r = upsertRule(st.rules, { field: 'vendor', op: 'is', value: vk, binId, source: 'learned', enabled: true, ...extra });
+      rule = r.rule;
+      return { ...st, rules: r.rules };
+    });
+    if (rule) announceRule(rule);
+  };
+  // The same amount every time is a fixed bill: safe to file by vendor and amount together.
+  const fixed = t.amount > 0 && there.every((x) => x.amount === t.amount && x.source === 'import');
   toast({
     message: `${name} went to ${binName(s, binId)} ${same}×. Always suggest it there?`,
     timeout: 9000,
     actions: [
       {
         label: 'Make rule',
-        run: () => {
-          let rule: Rule | null = null;
-          commit(`rule ${name}`, (st) => {
-            const r = upsertRule(st.rules, { field: 'vendor', op: 'is', value: vk, binId, source: 'learned', enabled: true });
-            rule = r.rule;
-            return { ...st, rules: r.rules };
-          });
-          if (rule) announceRule(rule);
-        },
+        run: () => make(),
       },
+      ...(fixed ? [{ label: `Sort ${money(t.amount)} for me`, run: () => make({ amount: t.amount, auto: true }) }] : []),
       {
         label: 'Never for this vendor',
         run: () => commit('no rule offer', (st) => ({ ...st, noRuleOffer: [...st.noRuleOffer, vk.toLowerCase()] })),
@@ -278,12 +284,8 @@ export async function commitImport(jobs: ImportJobCommit[]) {
   }
   const statements = await openFolder().listStatements();
   const now = Date.now();
-  const s = getState();
-  const paymentIds: string[] = [];
-  if (s.settings.autoIgnorePayments) {
-    for (const { job } of results)
-      for (const d of job.drafts) if (!d.duplicate && d.amount < 0 && looksLikePayment(d) && !s.meta[d.dedupeKey]) paymentIds.push(d.dedupeKey);
-  }
+  const isNew = new Set(results.flatMap((r) => r.job.drafts.filter((d) => !d.duplicate).map((d) => d.dedupeKey)));
+  let sorted = 0;
   commit(`import ${results.map((r) => r.name).join(', ')}`, (st) => {
     const files = { ...st.files };
     let formats = st.formats;
@@ -299,11 +301,24 @@ export async function commitImport(jobs: ImportJobCommit[]) {
       if (job.newCard && !cards.some((c) => cardLabel(c) === job.account)) cards.push({ id: uid('c-'), ...job.newCard });
     }
     const next = { ...st, files, formats, cards };
-    return paymentIds.length ? setMeta(next, paymentIds, (m) => ({ ...m, binId: TRASH, filedAt: now })) : next;
+    // Rules marked `auto` file the new lines, except one the budget already counts some other way.
+    const txns = getTxns({ statements, state: next });
+    const hints = bankHints(txns, next);
+    const rules = orderRules(next.rules);
+    const auto = new Map<string, string>();
+    for (const t of txns) {
+      if (!isNew.has(t.id) || st.meta[t.id] || hints.get(t.id)?.twin) continue;
+      const bin = autoBin(t, rules, next.bins);
+      if (bin) auto.set(t.id, bin);
+    }
+    sorted = auto.size;
+    return auto.size ? setMeta(next, [...auto.keys()], (m, id) => ({ ...m, binId: auto.get(id)!, filedAt: now })) : next;
   });
   useStore.setState({ statements });
   const fresh = results.reduce((a, r) => a + r.job.drafts.filter((d) => !d.duplicate).length, 0);
   const dupes = results.reduce((a, r) => a + r.job.drafts.filter((d) => d.duplicate).length, 0);
+  // Card payments are recognized once both sides are known (lib/bank.ts).
+  const payments = getTxns().filter((t) => t.payment && t.binId === TRASH && isNew.has(t.id)).length;
   const months = results.flatMap((r) => r.job.drafts.filter((d) => !d.duplicate).map((d) => d.date.slice(0, 7))).sort();
   const latest = months[months.length - 1];
   if (latest) setUI((ui) => ({ month: latest, monthDir: latest > ui.month ? 1 : -1, focusId: null }));
@@ -314,15 +329,9 @@ export async function commitImport(jobs: ImportJobCommit[]) {
     message:
       `Imported ${fresh} new transaction${fresh === 1 ? '' : 's'}` +
       (dupes ? ` · ${dupes} already known` : '') +
-      (paymentIds.length ? ` · ${paymentIds.length} card payment${paymentIds.length === 1 ? '' : 's'} trashed` : ''),
+      (sorted ? ` · ${sorted} sorted by your rules` : '') +
+      (payments ? ` · ${payments} card payment${payments === 1 ? '' : 's'} trashed` : ''),
   });
-}
-
-/** Card payments ("Payment Thank You", type Payment, "Payments and Credits"). */
-export function looksLikePayment(t: Pick<Txn, 'type' | 'description' | 'category' | 'myCategory'>): boolean {
-  if ((t.type || '').toLowerCase() === 'payment') return true;
-  if (effectiveCategory(t).toLowerCase().includes('payment')) return true;
-  return /payment\s*-?\s*thank\s*you|autopay|online payment|internet payment/i.test(t.description);
 }
 
 /**

@@ -27,6 +27,13 @@ export interface Txn {
   type?: string;
   /** Card / account label. */
   account?: string;
+  /** From a bank account's statement, not a card's. */
+  bank?: boolean;
+  /**
+   * Paying a card: on the card's statement or on the bank's. `with` is the account on the other side,
+   * `pair` the matching transaction there, when its statement has it (lib/bank.ts).
+   */
+  payment?: { with?: string; pair?: string };
   /** Assigned bin. Missing/null means it's still in the queue. */
   binId?: string | null;
   note?: string;
@@ -107,7 +114,7 @@ export interface IncomeSource {
   endMonth?: Month;
 }
 
-/** A credit card. Its label ("Chase 4821") is the account part of each imported transaction's id. */
+/** A credit card, or a bank account (its layout says which: ImportFormat.kind). Its label ("Chase 4821") is the account part of each imported transaction's id. */
 export interface Card {
   id: string;
   bank: string;
@@ -146,7 +153,11 @@ export interface Rule {
   field: RuleField;
   op: RuleOp;
   value: string;
+  /** Only for exactly this amount (rent, but not a smaller payment to the landlord). Missing = any. */
+  amount?: Cents;
   binId: string;
+  /** File matching receipts at import instead of only suggesting. Vendor and description rules only. */
+  auto?: boolean;
   source: 'learned' | 'manual' | 'default';
   enabled: boolean;
   createdAt: number;
@@ -177,8 +188,10 @@ export interface ImportFormat {
     type?: ColumnSpec;
     memo?: ColumnSpec;
   };
-  /** How the statement signs spending in the amount column. */
-  sign: 'spend-negative' | 'spend-positive';
+  /** How the statement signs spending in the amount column. 'by-type': no signs; the type column says Debit or Credit. */
+  sign: 'spend-negative' | 'spend-positive' | 'by-type';
+  /** A bank account's statement. Missing = a card's. */
+  kind?: 'bank';
   dateFormat: 'auto' | 'ymd' | 'mdy' | 'dmy';
 }
 
@@ -221,7 +234,7 @@ export interface Settings {
   queueOrder: 'oldest' | 'newest';
   /** Budget edits apply to this month onward, or only this month. */
   budgetScope: 'forward' | 'month';
-  /** Put card payments straight into the trash on import. */
+  /** Card payments, on the card's statement and the bank's, go straight to the trash. */
   autoIgnorePayments: boolean;
   /** Offer to make a vendor rule after the same vendor is filed into the same bin twice. */
   offerRules: boolean;
@@ -310,6 +323,6 @@ export interface AppState {
 export interface Suggestion {
   binId: string;
   reason: string;
-  source: 'rule' | 'history' | 'category';
+  source: 'rule' | 'history' | 'category' | 'bank';
   ruleId?: string;
 }

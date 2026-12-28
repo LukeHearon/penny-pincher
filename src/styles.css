@@ -2663,7 +2663,7 @@ body.is-dragging .new-bin {
 }
 .rule-row {
   display: grid;
-  grid-template-columns: 22px 170px 140px minmax(160px, 1fr) 16px 180px 40px 70px 30px;
+  grid-template-columns: 22px 150px 120px minmax(150px, 1fr) 76px 16px 160px 104px 36px 64px 30px;
   gap: 8px;
   align-items: center;
   padding: 5px 0;
@@ -2671,6 +2671,17 @@ body.is-dragging .new-bin {
 }
 .rule-row.off > *:not(input[type='checkbox']) {
   opacity: 0.45;
+}
+.rule-amount {
+  min-width: 0;
+  text-align: right;
+}
+.rule-auto {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  white-space: nowrap;
 }
 .rule-value.bad {
   border-color: var(--bad);

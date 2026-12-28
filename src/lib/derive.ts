@@ -1,7 +1,7 @@
 import type { AppState, ImportFormat, Month, Recurring, StatementFile, Txn } from './types';
 import { addMonths, currentMonth, monthRange } from './dates';
 import { budgetFor, recurringAmount } from './budget';
-import { applyFormat, detectFormat, parseTable } from './importer';
+import { applyFormat, detectFormat, draftTxn, parseTable } from './importer';
 import { BUILTIN_FORMATS } from './formats';
 
 export interface FileReport {
@@ -81,8 +81,7 @@ export function deriveBase(files: StatementFile[], state: Pick<AppState, 'format
       months.add(d.date.slice(0, 7));
       if (byKey.has(d.dedupeKey)) continue;
       unique++;
-      const { row: _row, dedupeKey, duplicate: _dup, ...rest } = d;
-      byKey.set(dedupeKey, { ...rest, id: dedupeKey, source: 'import', file: f.name });
+      byKey.set(d.dedupeKey, { ...draftTxn(d), file: f.name });
     }
     reports.push({ name: f.name, format, account, rows: drafts.length, unique, errors, months: [...months].sort() });
   }
@@ -171,6 +170,8 @@ export function applyState(
           note: p.note || pm?.note || t.note,
           source: 'split',
           splitFrom: t.id,
+          // Splitting a card payment means it wasn't only that: its parts get sorted.
+          ...(t.payment ? { payment: undefined, binId: null } : {}),
         }),
       );
     } else push(t);

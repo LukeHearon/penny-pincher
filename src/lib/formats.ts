@@ -6,7 +6,9 @@ import type { ImportFormat } from './types';
  *
  * - `match`: headers that must all appear for the format to be auto-detected.
  * - `columns`: which header feeds which field. A list means "first one present wins".
- * - `sign`: 'spend-negative' if purchases are negative numbers, 'spend-positive' if purchases are positive.
+ * - `sign`: 'spend-negative' if purchases are negative numbers, 'spend-positive' if purchases are positive,
+ *   'by-type' if amounts have no sign and the type column says Debit or Credit.
+ * - `kind`: 'bank' for a bank account.
  */
 export const BUILTIN_FORMATS: ImportFormat[] = [
   {
@@ -43,6 +45,41 @@ export const BUILTIN_FORMATS: ImportFormat[] = [
     sign: 'spend-positive',
     dateFormat: 'auto',
   },
+  {
+    id: 'builtin-capital-one-card',
+    name: 'Capital One card CSV (Posted Date · Card No. · Debit · Credit)',
+    builtin: true,
+    // No more headers than a mapping made by hand has (3): on a tie the user's own format wins, so
+    // files imported with one before this was built in keep their account and their transaction ids.
+    match: ['Posted Date', 'Card No.', 'Debit'],
+    columns: {
+      date: 'Transaction Date',
+      postDate: 'Posted Date',
+      description: 'Description',
+      category: ['Category (auto)', 'Category'],
+      myCategory: ['Category (me)', 'My Category'],
+      debit: 'Debit',
+      credit: 'Credit',
+    },
+    sign: 'spend-positive',
+    dateFormat: 'auto',
+  },
+  {
+    id: 'builtin-capital-one-bank',
+    name: 'Capital One bank account CSV (Account Number · Transaction Type · Balance)',
+    builtin: true,
+    kind: 'bank',
+    match: ['Account Number', 'Transaction Description', 'Transaction Date', 'Transaction Type', 'Transaction Amount'],
+    columns: {
+      date: 'Transaction Date',
+      description: 'Transaction Description',
+      myCategory: ['Category (me)', 'My Category'],
+      type: 'Transaction Type',
+      amount: 'Transaction Amount',
+    },
+    sign: 'by-type',
+    dateFormat: 'auto',
+  },
 ];
 
 /**
@@ -54,14 +91,19 @@ export const KNOWN_CATEGORIES = [
   'Supermarkets',
   'Food & Drink',
   'Restaurants',
+  'Dining',
   'Gas',
   'Gasoline',
+  'Gas/Automotive',
   'Automotive',
   'Bills & Utilities',
+  'Internet',
+  'Insurance',
   'Home',
   'Shopping',
   'Merchandise',
   'Services',
+  'Other Services',
   'Health & Wellness',
   'Personal',
   'Entertainment',
@@ -71,6 +113,7 @@ export const KNOWN_CATEGORIES = [
   'Education',
   'Fees & Adjustments',
   'Payments and Credits',
+  'Payment/Credit',
 ];
 
 /** Words in a bin name that suggest it fits a statement category (for first-guess mappings). */
@@ -79,6 +122,11 @@ export const CATEGORY_HINTS: Record<string, string[]> = {
   Supermarkets: ['grocer', 'supermarket', 'food'],
   'Food & Drink': ['dining', 'restaurant', 'eating', 'coffee', 'fun', 'food'],
   Restaurants: ['dining', 'restaurant', 'eating', 'coffee', 'fun'],
+  Dining: ['dining', 'restaurant', 'eating', 'coffee', 'fun'],
+  'Gas/Automotive': ['gas', 'fuel', 'transport', 'car'],
+  Internet: ['internet', 'utilit', 'bill'],
+  Insurance: ['insurance', 'bill'],
+  'Other Services': ['services', 'sundry', 'misc'],
   Gas: ['gas', 'fuel', 'transport'],
   Gasoline: ['gas', 'fuel', 'transport'],
   Automotive: ['car', 'auto', 'vehicle', 'sundry', 'misc'],
