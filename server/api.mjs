@@ -160,7 +160,7 @@ export function createApi({ projectDir, envDataDir }) {
       if (route === 'local' && req.method === 'PUT') {
         const patch = JSON.parse(await readBody(req));
         const config = { ...(await readConfig()) };
-        for (const k of ['device', 'lastOpened', 'sync']) {
+        for (const k of ['device', 'lastOpened', 'sync', 'amazon']) {
           if (!(k in patch)) continue;
           if (patch[k] === null) delete config[k];
           else if (typeof patch[k] === 'string' || (typeof patch[k] === 'object' && !Array.isArray(patch[k]))) config[k] = patch[k];

@@ -67,7 +67,7 @@ fn app_info(app: AppHandle) -> Res<AppInfo> {
 #[tauri::command]
 fn local_set(app: AppHandle, patch: Map<String, Value>) -> Res<Map<String, Value>> {
     let mut config = read_config(&app);
-    for key in ["device", "lastOpened", "sync"] {
+    for key in ["device", "lastOpened", "sync", "amazon"] {
         match patch.get(key) {
             Some(Value::Null) => {
                 config.remove(key);
@@ -232,18 +232,76 @@ async fn update_install(app: AppHandle) -> Res<()> {
 const AMAZON: &str = "amazon";
 const AMAZON_URL: &str = "https://www.amazon.com/cpe/yourpayments/transactions";
 
-#[tauri::command]
-async fn amazon_open(app: AppHandle) -> Res<()> {
-    let url: tauri::Url = AMAZON_URL.parse().map_err(err)?;
-    if let Some(w) = app.get_webview_window(AMAZON) {
-        w.navigate(url).map_err(err)?;
-        return w.set_focus().map_err(err);
+/// An account's own browser storage: 32 hex digits, or None for "default", the storage the main
+/// window also uses (src/lib/amazonAccounts.ts).
+fn amazon_profile(account: &str) -> Res<Option<[u8; 16]>> {
+    if account == "default" {
+        return Ok(None);
     }
-    WebviewWindowBuilder::new(&app, AMAZON, WebviewUrl::External(url))
+    if account.len() != 32 || !account.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("Bad Amazon account".into());
+    }
+    u128::from_str_radix(account, 16).map(|n| Some(n.to_be_bytes())).map_err(err)
+}
+
+/// Closes the Amazon window and waits until it is gone: its name and its storage are in use until then.
+fn amazon_shut(app: &AppHandle) -> Res<()> {
+    let Some(w) = app.get_webview_window(AMAZON) else { return Ok(()) };
+    w.destroy().map_err(err)?;
+    for _ in 0..40 {
+        if app.get_webview_window(AMAZON).is_none() {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    Err("The Amazon window did not close. Try again.".into())
+}
+
+#[tauri::command]
+async fn amazon_open(app: AppHandle, account: String) -> Res<()> {
+    let url: tauri::Url = AMAZON_URL.parse().map_err(err)?;
+    let profile = amazon_profile(&account)?;
+    // An open window may belong to another account.
+    amazon_shut(&app)?;
+    let mut window = WebviewWindowBuilder::new(&app, AMAZON, WebviewUrl::External(url))
         .title("Amazon")
-        .inner_size(1000.0, 800.0)
-        .build()
-        .map_err(err)?;
+        .inner_size(1000.0, 800.0);
+    if let Some(id) = profile {
+        window = window.profile_identifier(id);
+    }
+    window.build().map_err(err)?;
+    Ok(())
+}
+
+/// Signs an account out on this computer by deleting its cookies.
+#[tauri::command]
+async fn amazon_forget(app: AppHandle, account: String) -> Res<()> {
+    let profile = amazon_profile(&account)?;
+    amazon_shut(&app)?;
+    if let Some(id) = profile {
+        // Never opened: there is nothing to delete.
+        if !app.fetch_profile_identifiers().await.map_err(err)?.contains(&id) {
+            return Ok(());
+        }
+        // The storage stays in use for a moment after its window closes.
+        let mut last = Ok(());
+        for _ in 0..10 {
+            last = app.remove_profile(id).await.map_err(err);
+            if last.is_ok() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(300));
+        }
+        return last;
+    }
+    // The main window's storage also holds the app's own data, so only Amazon's cookies go.
+    let main = app.get_webview_window("main").ok_or("The main window is closed")?;
+    for cookie in main.cookies().map_err(err)? {
+        let domain = cookie.domain().unwrap_or("").trim_start_matches('.').to_string();
+        if domain == "amazon.com" || domain.ends_with(".amazon.com") {
+            main.delete_cookie(cookie).map_err(err)?;
+        }
+    }
     Ok(())
 }
 
@@ -294,6 +352,7 @@ pub fn run() {
             amazon_open,
             amazon_eval,
             amazon_close,
+            amazon_forget,
             voice::voice_status,
             voice::voice_recognize,
             voice::voice_download,

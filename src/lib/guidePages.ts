@@ -110,7 +110,7 @@ export const GUIDE: Part[] = [
         blocks: [
           {
             kind: 'p',
-            text: 'Amazon charges your card once per shipment, so one order can become several receipts that all say “AMAZON MKTPL”. The desktop app can look up what each one was for. Click **Name Amazon receipts…** in the [Import](import) window, or [the same button](amazon) on the [Statements tab](tab-statements), choose how far back to go, and sign in to Amazon in the window that opens. It scrolls back through your Amazon charges by itself, and tells you if Amazon’s list stopped before your oldest receipt.',
+            text: 'Amazon charges your card once per shipment, so one order can become several receipts that all say “AMAZON MKTPL”. The desktop app can look up what each one was for. Click **Name Amazon receipts…** in the [Import](import) window, or [the same button](amazon) on the [Statements tab](tab-statements), choose how far back to go, and sign in to Amazon in the window that opens if it asks. It scrolls back through your Amazon charges by itself, and tells you if Amazon’s list stopped before your oldest receipt.',
           },
           {
             kind: 'p',
@@ -118,7 +118,11 @@ export const GUIDE: Part[] = [
           },
           {
             kind: 'p',
-            text: 'It only writes notes on receipts you already imported. It never adds a transaction, and it leaves receipts alone that already have a note. Receipts from another Amazon account are skipped: run it again and sign in to that account.',
+            text: 'It only writes notes on receipts you already imported. It never adds a transaction, and it leaves receipts alone that already have a note. Receipts from another Amazon account are skipped: run it again with that account.',
+          },
+          {
+            kind: 'p',
+            text: 'If you use more than one Amazon account, click **Add…** beside **Amazon account** and give each one a name. Each account keeps its own sign-in on this computer, so you can switch without signing out. Amazon can still ask for the password again. **Forget…** signs an account out here and removes it from the list. Separate sign-ins need macOS 14 or later.',
           },
           {
             kind: 'note',

@@ -29,7 +29,10 @@ async function run<T>(expression: string): Promise<T | null> {
   return (v || null) as T | null;
 }
 
-export const openAmazon = () => invoke<void>('amazon_open');
+/** Opens the window with an account's own cookies (an id from lib/amazonAccounts.ts). */
+export const openAmazon = (account: string) => invoke<void>('amazon_open', { account });
+/** Deletes an account's cookies from this computer. */
+export const forgetAmazon = (account: string) => invoke<void>('amazon_forget', { account });
 export const closeAmazon = () => invoke<void>('amazon_close');
 
 const PROBE = `{ ready: location.pathname.startsWith('/cpe/yourpayments/transactions') && document.readyState === 'complete' }`;

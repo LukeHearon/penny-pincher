@@ -93,6 +93,21 @@
   margin: 0 0 12px;
   line-height: 1.5;
 }
+.amazon-account {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+.amazon-account .field {
+  flex: 1;
+  min-width: 180px;
+}
+.amazon-account .warn {
+  flex-basis: 100%;
+  margin: 0;
+}
 .amazon-unsure {
   max-height: 45vh;
   overflow: auto;

@@ -1,4 +1,5 @@
 import { get, set, del, keys } from 'idb-keyval';
+import type { AmazonAccounts } from './amazonAccounts';
 import type { FileEntry, FileStore } from './files';
 
 export type { BudgetInfo } from './storage';
@@ -10,6 +11,8 @@ export interface LocalConfig {
   lastOpened?: string;
   /** The pairing code of the sync server this computer uses (see syncer.ts). */
   sync?: { code: string } | null;
+  /** The Amazon accounts signed in to on this computer. Read it with readAccounts (lib/amazonAccounts.ts). */
+  amazon?: AmazonAccounts;
 }
 
 /**

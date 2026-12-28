@@ -108,6 +108,8 @@ Code map:
   is `CarriedTote.tsx`
 - `src/amazon/`, `src/lib/amazon.ts`: naming Amazon receipts (desktop app only). `window.ts` drives a second window that
   shows Amazon's site, `reader.js` runs inside that page and only reads, and `lib/amazon.ts` matches charges to receipts.
+  `lib/amazonAccounts.ts` lists the named accounts (`amazon` in this computer's `config.json`); each has its own webview
+  profile, except `default`, which shares the main window's storage: never clear that one whole, only Amazon's cookies.
   The Amazon window has no Tauri capability, so Amazon's pages can't call the app's commands. Keep it that way, and never
   pass budget data into that window.
 - `src/components/`: the UI
