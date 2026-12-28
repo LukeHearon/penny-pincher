@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bankHints, cardsPaidBy, checkPayments, isPaymentReceived, markPayments } from '../src/lib/bank';
+import { bankHints, cardsPaidBy, isTransfer, checkPayments, isPaymentReceived, markPayments } from '../src/lib/bank';
 import { BUILTIN_FORMATS } from '../src/lib/formats';
 import { applyFormat, detectFormat, draftTxn, fileLast4, guessFormat, parseTable } from '../src/lib/importer';
 import { applyState } from '../src/lib/derive';
@@ -76,6 +76,7 @@ describe('card payments', () => {
     const b = bank('CHASE CREDIT CRD EPAY', 25010);
     const out = markPayments([a, b], cards, true);
     expect(out.map((t) => t.binId)).toEqual(['trash', 'trash']);
+    expect(out.map((t) => t.note)).toEqual(['Payment from Bank 5555', 'Payment to Chase 1111']);
     expect(out[0].payment).toEqual({ with: 'Bank 5555', pair: b.id });
     expect(out[1].payment).toEqual({ with: 'Chase 1111', pair: a.id });
     const state = { ...createDefaultState(), meta: { [a.id]: { binId: null } } };
@@ -136,5 +137,23 @@ describe('rules that sort', () => {
     expect(bin({ ...rent, payment: {} }, r)).toBeNull();
     expect(bin(rent, rule({ auto: true, binId: 'nope' }))).toBeNull();
     expect(bin({ ...rent, category: 'Home' }, rule({ auto: true, field: 'category', value: 'Home' }))).toBeNull();
+  });
+});
+
+describe('transfers and savings bins', () => {
+  it('turns a transfer around in a savings bin only', () => {
+    const base = createDefaultState();
+    const bins = base.bins.map((b) => (b.id === 'misc' ? { ...b, saving: true } : b));
+    const out = bank('Withdrawal from VANGUARD PAYMENTS', 100000);
+    const back = bank('Deposit from Travel XXXXXXX1234', -5000);
+    const bill = bank('Withdrawal from ROOF REPAIR', 30000);
+    const file = (binId: string, edit = {}) => {
+      const meta = Object.fromEntries([out, back, bill].map((t) => [t.id, { binId, ...edit }]));
+      return applyState([out, back, bill], { ...base, bins, meta }).map((t) => t.amount);
+    };
+    expect(file('misc')).toEqual([-100000, 5000, 30000]);
+    expect(file('home')).toEqual([100000, -5000, 30000]);
+    expect(file('misc', { amount: 7 })).toEqual([7, 7, 7]);
+    expect(isTransfer({ description: 'VANGUARD', bank: undefined })).toBe(false);
   });
 });

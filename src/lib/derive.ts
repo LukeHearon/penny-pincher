@@ -3,6 +3,7 @@ import { addMonths, currentMonth, monthRange } from './dates';
 import { budgetFor, recurringAmount } from './budget';
 import { applyFormat, detectFormat, draftTxn, parseTable } from './importer';
 import { BUILTIN_FORMATS } from './formats';
+import { isTransfer } from './bank';
 
 export interface FileReport {
   name: string;
@@ -133,6 +134,9 @@ export function applyState(
   state: Pick<AppState, 'meta' | 'splits' | 'manual' | 'recurring' | 'bins' | 'budgets'>,
 ): Txn[] {
   const out: Txn[] = [];
+  const savings = new Set(state.bins.filter((b) => b.saving).map((b) => b.id));
+  /** An amount as its bin sees it; one that you typed yourself is kept as typed. */
+  const signed = (t: Txn, binId: string | null) => (binId && savings.has(binId) && isTransfer(t) ? -t.amount : t.amount);
   const push = (t: Txn) => {
     const m = state.meta[t.id];
     if (m?.hidden) return;
@@ -146,7 +150,7 @@ export function applyState(
     out.push({
       ...t,
       description: m.description ?? t.description,
-      amount: m.amount ?? t.amount,
+      amount: m.amount ?? signed(t, binId),
       date: m.date ?? t.date,
       note: m.note ?? t.note,
       binId,

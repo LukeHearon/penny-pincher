@@ -93,7 +93,7 @@ function maybeOfferRule(t: Txn, binId: string) {
     if (rule) announceRule(rule);
   };
   // The same amount every time is a fixed bill: safe to file by vendor and amount together.
-  const fixed = t.amount > 0 && there.every((x) => x.amount === t.amount && x.source === 'import');
+  const fixed = t.amount > 0 && there.every((x) => Math.abs(x.amount) === t.amount && x.source === 'import');
   toast({
     message: `${name} went to ${binName(s, binId)} ${same}×. Always suggest it there?`,
     timeout: 9000,
@@ -188,6 +188,8 @@ export function updateTxn(id: string, patch: Partial<Pick<Txn, 'description' | '
       const base = getBase(useStore.getState()).base.find((b) => b.id === id);
       for (const k of ['description', 'amount', 'date'] as const) {
         if (patch[k] === undefined) continue;
+        // Left as shown: a transfer's sign follows its bin (applyState), so it isn't an edit.
+        if (m?.[k] === undefined && patch[k] === t[k]) continue;
         // Store only real changes vs. the statement, so "un-editing" clears the override.
         if (base && base[k] === patch[k]) delete next[k];
         else (next as Record<string, unknown>)[k] = patch[k];

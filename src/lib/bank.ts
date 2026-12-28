@@ -90,7 +90,9 @@ export function markPayments(base: Txn[], cards: Card[], trash: boolean): Txn[] 
   if (!marks.size) return base;
   return base.map((t) => {
     const payment = marks.get(t.id);
-    return payment ? { ...t, payment, ...(trash ? { binId: TRASH } : {}) } : t;
+    if (!payment) return t;
+    const memo = payment.with ? `Payment ${t.bank ? 'to' : 'from'} ${payment.with}` : undefined;
+    return { ...t, payment, note: t.note ?? memo, ...(trash ? { binId: TRASH } : {}) };
   });
 }
 
@@ -135,6 +137,15 @@ export function checkPayments(base: Txn[], cards: Card[]): PaymentCheck | null {
   out.missing.sort((a, b) => a.date.localeCompare(b.date));
   return out;
 }
+
+/** Your own other accounts ("Withdrawal to Travel XXXXXXX1234"), and companies that hold savings rather than sell things. */
+const TRANSFER = /X{4,}\d{2,}\s*$|\b(vanguard|fidelity|fid bkg|treasury ?direct|treas drct|schwab|e\W?trade|betterment|wealthfront|robinhood)\b/i;
+
+/**
+ * Money moved between the bank and savings. In a savings bin its sign turns around: what leaves the bank
+ * arrives in savings. Any other bank line filed there is a bill paid out of savings, and stays a cost.
+ */
+export const isTransfer = (t: Pick<Txn, 'bank' | 'description'>): boolean => !!t.bank && TRANSFER.test(t.description);
 
 const PAYCHECK = /\b(payroll|direct dep(osit)?|dir dep|salary)\b/i;
 const INTEREST = /\binterest (paid|payment|earned)\b/i;

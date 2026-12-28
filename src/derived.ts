@@ -28,7 +28,7 @@ let txnMemo: { deps: unknown[]; txns: Txn[] } | null = null;
 export function getTxns(s: Pick<Store, 'statements' | 'state'> = useStore.getState()): Txn[] {
   const { base } = getBase(s);
   const { meta, splits, manual, recurring, bins, budgets } = s.state;
-  const deps = [base, meta, splits, manual, recurring, recurring.length ? bins : null, recurring.length ? budgets : null];
+  const deps = [base, meta, splits, manual, recurring, bins, recurring.length ? budgets : null];
   if (!txnMemo || txnMemo.deps.some((d, i) => d !== deps[i])) {
     txnMemo = { deps, txns: applyState(base, s.state) };
   }

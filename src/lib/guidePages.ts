@@ -86,7 +86,7 @@ export const GUIDE: Part[] = [
           },
           {
             kind: 'p',
-            text: 'If one is not a card payment, take it out of the trash and sort it: it stays where you put it. To sort all payments yourself, turn this off in Settings. The [Statements tab](tab-statements) lists payments that are [on one statement but missing from the other](payments-check).',
+            text: 'Each one gets a note that names the other side, for example “Payment to Chase 4821”. If one is not a card payment, take it out of the trash and sort it: it stays where you put it. To sort all payments yourself, turn this off in Settings. The [Statements tab](tab-statements) lists payments that are [on one statement but missing from the other](payments-check).',
           },
           { kind: 'h', id: 'bank', text: 'Other bank transactions' },
           {
@@ -496,6 +496,7 @@ export const GUIDE: Part[] = [
             items: [
               'The bin shows what went in this month against its monthly target. It is red until the target is reached.',
               'Below that is its running balance, which carries over every month. This is useful for tracking a bank account.',
+              'A bank transfer turns around by itself: money that leaves your bank for an investment company or another of your accounts raises the savings. Any other bank payment you drop there is a bill paid from savings. If the app gets it wrong, edit the amount: type `+` in front for money in, or leave it out for a cost.',
               'Money put into savings counts as leaving the month’s money. Costs paid from savings do not touch the month.',
             ],
           },
