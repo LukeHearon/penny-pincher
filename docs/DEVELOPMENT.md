@@ -38,6 +38,14 @@ git or terminal needed.
 - `npm run app:build`: build it for this computer. `APPLE_SIGNING_IDENTITY="Penny Pincher Self-Signed"`
   signs it with the certificate; without it, the app is ad-hoc signed.
 
+To install a build on this Mac without a release (quit the app first):
+
+```bash
+sh voice/bundle.sh
+APPLE_SIGNING_IDENTITY="Penny Pincher Self-Signed" npx tauri build --bundles app --config '{"bundle":{"createUpdaterArtifacts":false}}'
+ditto "src-tauri/target/release/bundle/macos/Penny Pincher.app" "/Applications/Penny Pincher.app"
+```
+
 ### Releasing
 
 1. From `main` with a clean tree, run `scripts/release.sh 1.2.3 [notes.md]`. It runs `npm run check`, bumps the

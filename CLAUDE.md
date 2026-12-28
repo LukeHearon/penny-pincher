@@ -35,7 +35,8 @@ The other tabs (Ledger, Budget, Rules…) are plainer tools, but keep their exis
 ## Commands
 
 - `npm run dev`: Vite on port 5190. `npm run check`: typecheck + tests; run it before each commit.
-- `npm start`, `npm run app`: the Node server and the desktop app. Other scripts are listed in `package.json`.
+- The desktop app is the product, and the Tools launcher opens the installed copy. `npm run app` runs it from source;
+  `npm start` (the browser version) is only for development. Install a local build: see `docs/DEVELOPMENT.md`. Other scripts are listed in `package.json`.
 - One test: `npx vitest run tests/rules.test.ts -t "name"`. Tests run in Node, so UI and canvas code has none.
   Pure logic lives in `src/lib/` and is tested; keep new logic there so it can be.
 
@@ -59,7 +60,7 @@ One commit per cohesive change, each passing `npm run check`. You may commit to 
   The closet in the wall (`BinCloset` in `Room.tsx`) holds the spare bin and the bins put away (`archived`).
 - `src/amazon/`, `src/lib/amazon.ts`: item names for Amazon receipts, read in a separate window of the desktop app. It only writes
   notes on existing receipts; it must never add transactions.
-- `voice/`, `server/voice.mjs`, `src/lib/voice.ts`, `src/voice.ts`: voice sorting.
+- `voice/`, `src-tauri/src/voice.rs` (the app), `server/voice.mjs` (the browser version), `src/lib/voice.ts`, `src/voice.ts`: voice sorting.
 - `launcher/`: the Tools-launcher config (gitignored, kept locally). The launcher reads only the gitignored `.tool/`, so copy it there to list the app.
 
 ## Gotchas
