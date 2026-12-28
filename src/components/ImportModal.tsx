@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { cardLabel, type ImportFormat } from '../lib/types';
 import { applyFormat, detectFormat, draftTxn, fileLast4, guessFormat, markDuplicates, parseTable, type Table } from '../lib/importer';
 import { allFormats } from '../lib/derive';
-import { closeModal, useStore } from '../store';
+import { closeModal, openModal, useStore } from '../store';
+import { isApp } from '../lib/backend';
 import { getBase } from '../derived';
 import { commitImport } from '../actions';
 import { markPayments } from '../lib/bank';
@@ -149,6 +150,11 @@ export function ImportModal({ files, text, sample, account }: { files?: File[]; 
             rows={6}
           />
           <div className="modal-foot">
+            {isApp() && (
+              <button className="btn" data-tip="Write what you bought on the Amazon receipts you already imported" onClick={() => openModal({ kind: 'amazon' })}>
+                Name Amazon receipts…
+              </button>
+            )}
             <span className="grow" />
             <button
               className="btn primary"
