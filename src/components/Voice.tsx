@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { HotkeyInput } from './BudgetView';
-import { useStore } from '../store';
+import { toast, useStore } from '../store';
 import { setSettings } from '../actions';
-import { chooseVoice, level, pushEnd, pushStart, startVoice, stopVoice, useVoice, voiceStatus, type VoiceModelInfo, type VoiceStatusInfo } from '../voice';
+import { cancelDownload, chooseVoice, downloadModel, level, pushEnd, pushStart, startVoice, stopVoice, useVoice, voiceStatus, type VoiceModelInfo, type VoiceStatusInfo } from '../voice';
 import { isTypingTarget, keyFromEvent, keyLabel } from '../lib/keys';
 import { commandOf, tagWords } from '../lib/voice';
 
@@ -275,14 +275,44 @@ function modelLabel(m: VoiceModelInfo) {
   return `whisper ${m.file.replace(/^ggml-|\.bin$/g, '')} · ${m.mb} MB`;
 }
 
+/** The desktop app gets its speech model once, when asked. */
+function ModelDownload({ setup, refresh }: { setup: NonNullable<VoiceStatusInfo['setup']>; refresh: () => Promise<void> }) {
+  const mb = (n: number) => Math.round(n / 1e6);
+  const run = (f: () => Promise<void>) => () => void f().then(refresh, (e) => toast({ tone: 'warn', message: String(e) }));
+  if (setup.downloading) {
+    return (
+      <div className="row-gap">
+        <progress value={setup.got} max={setup.total} aria-label="Speech model download" />
+        <span className="muted">{setup.got >= setup.total ? 'Checking…' : `${mb(setup.got)} of ${mb(setup.total)} MB`}</span>
+        <button className="btn small" onClick={run(cancelDownload)}>
+          Cancel
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="row-gap">
+      <button className="btn small" onClick={run(downloadModel)}>
+        {setup.got ? 'Continue the download' : `Download the speech model (${mb(setup.total)} MB)`}
+      </button>
+      {setup.error && <span className="warn">{setup.error}</span>}
+    </div>
+  );
+}
+
 /** Voice section of the settings dialog. */
 export function VoiceSettingsPanel() {
   const v = useStore((s) => s.state.settings.voice);
   const set = (patch: Partial<typeof v>) => setSettings({ voice: { ...v, ...patch } });
   const [info, setInfo] = useState<VoiceStatusInfo | null>(null);
+  const refresh = () => voiceStatus().then((st) => setInfo({ models: [], whisperDir: '', ...st }));
+  useEffect(() => void refresh(), []);
+  const downloading = !!info?.setup?.downloading;
   useEffect(() => {
-    void voiceStatus().then((st) => setInfo({ models: [], whisperDir: '', ...st }));
-  }, []);
+    if (!downloading) return;
+    const t = window.setInterval(() => void refresh(), 700);
+    return () => window.clearInterval(t);
+  }, [downloading]);
   const bad = info && !info.available;
   return (
     <section className="voice-settings">
@@ -296,6 +326,7 @@ export function VoiceSettingsPanel() {
           {bad ? info.reason : `Local ${ENGINE_NAMES[info.engine ?? 'whisper']}, on this computer only. Audio never leaves it.`}
         </div>
       )}
+      {info?.setup && !info.available && <ModelDownload setup={info.setup} refresh={refresh} />}
       {info?.cohereNote && <div className="voice-status muted">{info.cohereNote}</div>}
       <div className="row-gap">
         <label>

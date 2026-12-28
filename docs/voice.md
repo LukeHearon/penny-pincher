@@ -6,6 +6,13 @@ up the speech engines when running from source, and how recognition works.
 Voice runs on this computer only. Two speech engines sit behind the same helper protocol; the app uses
 the one that owns the model chosen in Settings → Voice → *Model*. *Automatic* prefers Cohere.
 
+**In the Mac app**, `src-tauri/src/voice.rs` does the work of `server/voice.mjs`, with Cohere only. The helper
+ships inside the app: `voice/bundle.sh` builds it from a pinned transcribe.cpp plus our patch (`npm run app`,
+`npm run app:build` and the release workflow run it; the first time takes a few minutes and needs cmake). The nano
+model is downloaded when the user asks, into `voice/` in the app's data folder, and checked against a fixed
+checksum. Any other `cohere-transcribe-2*.gguf` put in that folder is listed too. Apple silicon only; elsewhere the
+settings say so. The rest of this page is about running from source in a browser (`npm run dev`).
+
 **Cohere Transcribe 2** (preferred) runs through [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp).
 It hears bin names and rejects conversation better than whisper `small.en`, and it is faster
 (about 0.1–0.2 s per utterance against 0.4–0.5 s on an M1, with Metal). Setup (macOS):

@@ -15,3 +15,4 @@ voice/build-cohere/
 sync-server/private/
 launcher/
 lab/
+src-tauri/binaries/

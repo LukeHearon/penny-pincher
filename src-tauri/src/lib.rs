@@ -1,6 +1,8 @@
 // The desktop app: the same web UI as `npm start`, with the file API of server/api.mjs done here
-// in Rust, plus native dialogs and the updater. All budget logic stays in TypeScript
+// in Rust, plus native dialogs, the updater and voice (voice.rs). All budget logic stays in TypeScript
 // (src/lib/storage.ts); these commands only move text files in and out of the data folder.
+
+mod voice;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -291,8 +293,23 @@ pub fn run() {
             update_install,
             amazon_open,
             amazon_eval,
-            amazon_close
+            amazon_close,
+            voice::voice_status,
+            voice::voice_recognize,
+            voice::voice_download,
+            voice::voice_download_cancel
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Penny Pincher");
+        .setup(|app| {
+            let voice = voice::Voice::default();
+            voice::watch_idle(&voice);
+            app.manage(voice);
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("error while running Penny Pincher")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                voice::shutdown(&app.state::<voice::Voice>());
+            }
+        });
 }

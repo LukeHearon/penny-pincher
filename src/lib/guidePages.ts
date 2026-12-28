@@ -397,7 +397,7 @@ export const GUIDE: Part[] = [
           { kind: 'live', control: 'voice-settings' },
           {
             kind: 'note',
-            text: 'Voice is not in the desktop app yet. It needs Penny Pincher run from source with a local speech model; `docs/voice.md` in the source explains the setup.',
+            text: 'Voice needs a speech model. Download it once with the button above (528 MB). It works on Macs with Apple silicon. The first time you turn voice on, macOS asks whether Penny Pincher may use the microphone.',
           },
         ],
       },

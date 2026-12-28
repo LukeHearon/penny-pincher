@@ -91,6 +91,21 @@ jobs:
       - name: Check
         run: npm run check
 
+      # The speech helper inside the Mac app (docs/voice.md). Slow to build, and it changes rarely.
+      - name: Cache the voice helper
+        if: matrix.platform == 'macos-latest'
+        uses: actions/cache@v4
+        with:
+          path: src-tauri/binaries
+          key: voice-helper-${{ hashFiles('voice/bundle.sh', 'voice/build-cohere.sh', 'voice/penny-cohere.cpp', 'voice/transcribe-scoring.patch', 'voice/third_party/**') }}
+
+      - name: Build the voice helper
+        if: matrix.platform == 'macos-latest'
+        run: |
+          # A cached helper is older than the files just checked out; its key says it is still right.
+          touch src-tauri/binaries/* 2>/dev/null || true
+          sh voice/bundle.sh
+
       # Signs the .app with a self-signed certificate. Gatekeeper still shows its warning once (that
       # needs a paid Developer ID), but the app gets a fixed identity, so macOS keeps the user's
       # approvals across launches and updates. Without the secret, tauri.conf.json's "-" ad-hoc signs it.

@@ -210,21 +210,31 @@ export interface VoiceStatusInfo {
   transcribeDir?: string | null;
   /** Why Cohere isn't in use (not set up, or a model that failed to run), when it isn't. */
   cohereNote?: string | null;
+  /** Desktop app: the download of its speech model. Missing where the app can't run voice. */
+  setup?: { downloading: boolean; got: number; total: number; error: string | null } | null;
 }
 
+async function appInvoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  return (await import('@tauri-apps/api/core')).invoke<T>(cmd, args);
+}
+
+export const downloadModel = () => appInvoke<void>('voice_download');
+export const cancelDownload = () => appInvoke<void>('voice_download_cancel');
+
 /**
- * The voice helper's status from the local server. `warm` also starts the helper (loading the model
- * takes a few seconds), and keeps it from stopping for being idle. The desktop app has no voice helper yet.
+ * The voice helper's status. `warm` also starts the helper (loading the model
+ * takes a few seconds), and keeps it from stopping for being idle. In the desktop app, src-tauri/src/voice.rs answers.
  */
 export async function voiceStatus(warm = false): Promise<VoiceStatusInfo> {
-  if (isApp()) return { available: false, reason: 'Voice works in the browser version (npm start), not in the desktop app yet.', models: [], whisperDir: '' };
   try {
+    if (isApp()) return await appInvoke<VoiceStatusInfo>('voice_status', { warm, model: settings().model || null });
     const q = new URLSearchParams();
     if (warm) q.set('warm', '1');
     if (settings().model) q.set('model', settings().model);
     const r = await fetch(`api/voice/status${q.size ? `?${q}` : ''}`, { cache: 'no-store', headers: { 'x-penny': '1' } });
     return r.ok ? await r.json() : { available: false, reason: NO_SERVER, models: [], whisperDir: '' };
-  } catch {
+  } catch (e) {
+    if (isApp()) return { available: false, reason: String(e), models: [], whisperDir: '' };
     return { available: false, reason: NO_SERVER, models: [], whisperDir: '' };
   }
 }
@@ -299,10 +309,15 @@ export function pushEnd() {
 
 // ---------- Recognition ----------
 
-async function ask(body: object): Promise<RecognizeResult & { ms?: { full: number; score: number } }> {
+async function askServer(body: object) {
   const res = await fetch('api/voice/recognize', { method: 'POST', headers: { 'content-type': 'application/json', 'x-penny': '1' }, body: JSON.stringify(body) });
   const json = await res.json();
   if (!res.ok || json.error) throw new Error(json.error || res.statusText);
+  return json;
+}
+
+async function ask(body: object): Promise<RecognizeResult & { ms?: { full: number; score: number } }> {
+  const json = isApp() ? await appInvoke<any>('voice_recognize', { body }).catch((e) => Promise.reject(new Error(String(e)))) : await askServer(body);
   const raw = String(json.text ?? '');
   json.text = stripAnnotations(raw);
   json.silent = !!raw.trim() && !json.text;
